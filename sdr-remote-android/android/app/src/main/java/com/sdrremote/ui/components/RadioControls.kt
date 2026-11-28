@@ -71,6 +71,11 @@ private const val CONTROL_DIVERSITY = 0x40
 fun RadioControls(
     powerOn: Boolean,
     thetisStarting: Boolean,
+    radioTakesPower: Boolean,
+    radioTakesThetisAutostart: Boolean,
+    // The radio software's name for the autostart line ("hpsdr" or "Thetis").
+    radioSoftwareName: String = "Thetis",
+    radioTakesDiversity: Boolean,
     thetisTuneShown: Boolean,
     thetisTuneWaiting: Boolean,
     thetisTuneCanPress: Boolean,
@@ -102,6 +107,7 @@ fun RadioControls(
     // the gesture handler would use stale powerOn/thetisStarting after recomposition)
     val currentPowerOn by rememberUpdatedState(powerOn)
     val currentThetisStarting by rememberUpdatedState(thetisStarting)
+    val currentTakesPower by rememberUpdatedState(radioTakesPower)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         // Power, NR, ANF row
@@ -118,8 +124,15 @@ fun RadioControls(
             // Timer: when holding 2s, trigger shutdown (ZZBY).
             // Works in both power on and power off state; ZZBY when already off is harmless,
             // and this prevents long-press on red from accidentally toggling power on.
-            LaunchedEffect(holdingPower) {
-                if (holdingPower) {
+            // Keyed on radioTakesPower too: a press that began before the button
+            // went grey (the flag comes with the first heartbeat after
+            // connecting) loses its gesture loop, so holdingPower would stay
+            // true and this timer would still send the shutdown.
+            LaunchedEffect(holdingPower, radioTakesPower) {
+                if (!radioTakesPower) {
+                    holdingPower = false
+                    shuttingDown = false
+                } else if (holdingPower) {
                     delay(2000L)
                     shuttingDown = true
                     if (!shutdownSent) {
@@ -144,10 +157,13 @@ fun RadioControls(
                 else -> stringResource(R.string.radio_power_off)
             }
 
+            // Greyed out, and deaf to presses, when the radio software behind
+            // the server does not take it (hpsdr-rs: no START/STOP/shutdown).
             Button(
                 onClick = { }, // handled by pointerInput
+                enabled = radioTakesPower,
                 colors = ButtonDefaults.buttonColors(containerColor = powerColor),
-                modifier = Modifier.pointerInput(Unit) {
+                modifier = if (!radioTakesPower) Modifier else Modifier.pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         holdStartMs = System.currentTimeMillis()
@@ -165,7 +181,7 @@ fun RadioControls(
                         holdingPower = false
                         shuttingDown = false
                         // Short click (<1.5s) = toggle power, long hold = ignore
-                        if (!wasShutdown && holdMs < 1500 && !currentThetisStarting) {
+                        if (currentTakesPower && !wasShutdown && holdMs < 1500 && !currentThetisStarting) {
                             val newVal = if (currentPowerOn) 0 else 1
                             onControl(CONTROL_POWER, newVal)
                         }
@@ -236,12 +252,17 @@ fun RadioControls(
         ) {
             Checkbox(
                 checked = autostart,
+                enabled = radioTakesThetisAutostart,
                 onCheckedChange = {
                     autostart = it
                     prefs.edit().putBoolean("thetis_autostart", it).apply()
                 },
             )
-            Text(stringResource(R.string.radio_thetis_autostart), fontSize = 13.sp)
+            Text(
+                stringResource(R.string.radio_thetis_autostart, radioSoftwareName),
+                fontSize = 13.sp,
+                color = if (radioTakesThetisAutostart) Color.Unspecified else Color.Gray,
+            )
         }
 
         // Row 2: NB cycle (OFF → NB1 → NB2 → OFF)
@@ -266,6 +287,7 @@ fun RadioControls(
                 onClick = {
                     onControl(CONTROL_DIVERSITY, if (diversityEnabled) 0 else 1)
                 },
+                enabled = radioTakesDiversity,
                 colors = if (diversityEnabled) {
                     ButtonDefaults.buttonColors(containerColor = Color(0xFF5078B4))
                 } else {
@@ -277,7 +299,10 @@ fun RadioControls(
         }
 
         // Diversity circle plot (visible when diversity enabled)
-        AnimatedVisibility(visible = diversityEnabled) {
+        // Not while the radio software does not take diversity: a state left by
+        // an earlier program would otherwise open a live null search under a
+        // grey DIV.
+        AnimatedVisibility(visible = diversityEnabled && radioTakesDiversity) {
             DiversityCirclePlot(
                 phase = diversityPhase,
                 gainRx1 = diversityGainRx1,

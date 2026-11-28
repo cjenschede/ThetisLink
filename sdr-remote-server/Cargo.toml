@@ -73,6 +73,10 @@ windows = { version = "0.58", features = [
     "Win32_Security",
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
+    # The USB identity of a COM port (build 14): SetupAPI, CfgMgr32 and the
+    # registry value PortName.
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_System_Registry",
 ] }
 
 [build-dependencies]

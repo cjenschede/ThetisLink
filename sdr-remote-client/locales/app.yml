@@ -202,11 +202,16 @@ dev_mem_field_not_stored:
   nl: "De radio geeft dit geheugenveld niet door via CAT, of het speelt niet in deze mode"
   de: "Das Funkgerät meldet dieses Speicherfeld nicht über CAT, oder es gilt in diesem Modus nicht"
   fr: "La radio ne transmet pas ce champ mémoire via CAT, ou il ne s'applique pas dans ce mode"
+screen_not_in_hpsdr:
+  en: "hpsdr-rs does not take this (yet)"
+  nl: "hpsdr-rs ondersteunt dit (nog) niet"
+  de: "hpsdr-rs unterstützt das (noch) nicht"
+  fr: "hpsdr-rs ne le prend pas (encore) en charge"
 screen_thetis_autostart:
-  en: "Start Thetis automatically"
-  nl: "Thetis automatisch starten"
-  de: "Thetis automatisch starten"
-  fr: "Démarrer Thetis automatiquement"
+  en: "Start %{radio} automatically"
+  nl: "%{radio} automatisch starten"
+  de: "%{radio} automatisch starten"
+  fr: "Démarrer %{radio} automatiquement"
 screen_thetis_autostart_hover:
   en: "When this client starts and Thetis is not running on the server PC, launch it once. A later manual power-off is not undone."
   nl: "Als deze client opstart en Thetis draait niet op de server-PC, start hem dan eenmalig. Een latere handmatige uitschakeling wordt niet ongedaan gemaakt."
@@ -554,10 +559,10 @@ radio_usb_lost:
   de: "USB WEG"
   fr: "USB PERDU"
 screen_multi_tx_tooltip:
-  en: "Off: one transmitter at a time. Whoever is already transmitting keeps it: click another and you briefly see 'TX elsewhere' and nothing happens. Hold a PTT key down and it starts as soon as the first one frees up. On: the same microphone goes to every keyed transmitter, so Thetis and both Yaesus together. Desktop only; the phone always keys one radio."
-  nl: "Uit: een zender tegelijk. Wie al zendt houdt hem: klik je op een andere, dan zie je kort 'TX op andere radio' en gebeurt er verder niets. Houd je een PTT-toets ingedrukt, dan begint die zodra de eerste vrijkomt. Aan: dezelfde microfoon gaat naar elke gekeyde zender, dus Thetis en beide Yaesu's samen. Alleen op de desktop; de telefoon keyt altijd een radio."
-  de: "Aus: ein Sender zur Zeit. Wer schon sendet, behaelt ihn: Eine andere Taste zeigt kurz 'TX auf anderem Geraet' und sonst passiert nichts. Ein: dasselbe Mikrofon geht an jeden getasteten Sender, also Thetis und beide Yaesu gleichzeitig. Nur Desktop; das Telefon tastet immer ein Geraet."
-  fr: "Desactive : un emetteur a la fois. Celui qui emet deja le garde : appuyer sur un autre affiche brievement 'TX sur un autre poste' et rien de plus. Active : le meme microphone va vers chaque emetteur en TX, donc Thetis et les deux Yaesu ensemble. Bureau uniquement ; le telephone n'active qu'un poste."
+  en: "Off: one transmitter at a time. Whoever is already transmitting keeps it: click another and you briefly see 'TX elsewhere' and nothing happens. Hold a PTT key down and it starts as soon as the first one frees up. On: the same microphone goes to every keyed transmitter, so %{radio} and both Yaesus together. Desktop only; the phone always keys one radio."
+  nl: "Uit: een zender tegelijk. Wie al zendt houdt hem: klik je op een andere, dan zie je kort 'TX op andere radio' en gebeurt er verder niets. Houd je een PTT-toets ingedrukt, dan begint die zodra de eerste vrijkomt. Aan: dezelfde microfoon gaat naar elke gekeyde zender, dus %{radio} en beide Yaesu's samen. Alleen op de desktop; de telefoon keyt altijd een radio."
+  de: "Aus: ein Sender zur Zeit. Wer schon sendet, behaelt ihn: Eine andere Taste zeigt kurz 'TX auf anderem Geraet' und sonst passiert nichts. Ein: dasselbe Mikrofon geht an jeden getasteten Sender, also %{radio} und beide Yaesu gleichzeitig. Nur Desktop; das Telefon tastet immer ein Geraet."
+  fr: "Desactive : un emetteur a la fois. Celui qui emet deja le garde : appuyer sur un autre affiche brievement 'TX sur un autre poste' et rien de plus. Active : le meme microphone va vers chaque emetteur en TX, donc %{radio} et les deux Yaesu ensemble. Bureau uniquement ; le telephone n'active qu'un poste."
 screen_rec_needs_audio:
   en: "Switch this channel's audio on first. Recording writes what this client receives, so a channel it is not listening to would give an empty file."
   nl: "Zet eerst de audio van dit kanaal aan. Opnemen schrijft weg wat deze client ontvangt, dus een kanaal waar hij niet naar luistert levert een leeg bestand op."
@@ -697,20 +702,20 @@ screen_builtin_speaker_mic_tooltip:
   de: "Für Tablets/Laptops, bei denen der eingebaute Lautsprecher und das Mic in einem Gehäuse sitzen. Bei PTT wird der Lautsprecher sofort stummgeschaltet und die ersten paar ms des Mics verworfen, sodass der Einschalt-Spike nicht gesendet wird. Bei einem Headset oder gut isolierter Audio aus lassen (0 ms, keine zusätzliche Latenz)."
   fr: "Pour les tablettes/portables où le haut-parleur et le micro intégrés partagent un même châssis. En PTT, le haut-parleur est coupé instantanément et les premières ms du micro sont ignorées, afin que le pic d'enclenchement ne soit pas transmis. Laissez désactivé pour un casque ou un audio bien isolé (0 ms, aucune latence ajoutée)."
 screen_mic_gate_delay_thetis:
-  en: "Mic gate-delay Thetis:"
-  nl: "Mic gate-delay Thetis:"
-  de: "Mic-Gate-Delay Thetis:"
-  fr: "Délai de gate micro Thetis :"
+  en: "Mic gate-delay %{radio}:"
+  nl: "Mic gate-delay %{radio}:"
+  de: "Mic-Gate-Delay %{radio}:"
+  fr: "Délai de gate micro %{radio} :"
 screen_mic_gate_delay_yaesu:
   en: "Mic gate-delay Yaesu:"
   nl: "Mic gate-delay Yaesu:"
   de: "Mic-Gate-Delay Yaesu:"
   fr: "Délai de gate micro Yaesu :"
 screen_gate_delay_hint:
-  en: "Thetis is usually clean at 0 ms; Yaesu around 100 ms."
-  nl: "Thetis is meestal schoon bij 0 ms; Yaesu rond 100 ms."
-  de: "Thetis ist meist bei 0 ms sauber; Yaesu bei etwa 100 ms."
-  fr: "Thetis est généralement propre à 0 ms ; Yaesu autour de 100 ms."
+  en: "%{radio} is usually clean at 0 ms; Yaesu around 100 ms."
+  nl: "%{radio} is meestal schoon bij 0 ms; Yaesu rond 100 ms."
+  de: "%{radio} ist meist bei 0 ms sauber; Yaesu bei etwa 100 ms."
+  fr: "%{radio} est généralement propre à 0 ms ; Yaesu autour de 100 ms."
 
 # --- screens.rs (Audio levels / recording) ---
 screen_audio_levels:
@@ -874,6 +879,51 @@ screen_link_loss:
   nl: "Verbindingsverlies"
   de: "Verbindungsverlust"
   fr: "Perte de la liaison"
+screen_down_per_stream:
+  en: "Down per stream"
+  nl: "Omlaag per stroom"
+  de: "Runter je Strom"
+  fr: "Descendant par flux"
+screen_buffers_live:
+  en: "Live buffers"
+  nl: "Buffers live"
+  de: "Puffer live"
+  fr: "Tampons en direct"
+screen_buffers_no_server:
+  en: "This server does not send its transmit buffers (an older version)"
+  nl: "Deze server stuurt zijn zendbuffers niet (een oudere versie)"
+  de: "Dieser Server sendet seine Sendepuffer nicht (eine ältere Version)"
+  fr: "Ce serveur n'envoie pas ses tampons d'émission (une version plus ancienne)"
+screen_buffer_1:
+  en: "TX 1 client"
+  nl: "TX 1 client"
+  de: "TX 1 Client"
+  fr: "TX 1 client"
+screen_buffer_2:
+  en: "TX 2 network"
+  nl: "TX 2 netwerk"
+  de: "TX 2 Netz"
+  fr: "TX 2 réseau"
+screen_buffer_3:
+  en: "TX 3 radio"
+  nl: "TX 3 radio"
+  de: "TX 3 Funkgerät"
+  fr: "TX 3 radio"
+screen_buffer_rx_server:
+  en: "RX 1 server"
+  nl: "RX 1 server"
+  de: "RX 1 Server"
+  fr: "RX 1 serveur"
+screen_buffer_rx_jitter:
+  en: "RX 2 network"
+  nl: "RX 2 netwerk"
+  de: "RX 2 Netz"
+  fr: "RX 2 réseau"
+screen_buffer_rx_ring:
+  en: "RX 3 playback"
+  nl: "RX 3 afspelen"
+  de: "RX 3 Wiedergabe"
+  fr: "RX 3 lecture"
 screen_no_audio_stream_yet:
   en: "No audio stream yet"
   nl: "Nog geen audiostroom"
@@ -902,10 +952,10 @@ screen_full_spectrum_row_hover:
   de: "Eine zusätzliche Voll-DDC-Zeile pro Kette, gemeinsam genutzt von RX1+VRX1 und von RX2+VRX2. Hält den Wasserfallverlauf nach Abstimmen oder Zoomen gefüllt und die Anzeige beim schnellen Abstimmen ruhig. Aus: jeder Wasserfall folgt seiner eigenen Ansicht, mit etwa halb so vielen Spektrumdaten."
   fr: "Une ligne DDC complète supplémentaire par chaîne, partagée par RX1+VRX1 et par RX2+VRX2. Garde l'historique de la cascade rempli après un accord ou un zoom, et stabilise le tracé pendant l'accord rapide. Désactivé : chaque cascade suit sa propre vue, avec environ moitié moins de données spectre."
 screen_wideband_thetis_audio:
-  en: "Wideband Thetis audio (FM/AM clearer, ~2x data)"
-  nl: "Breedband Thetis-audio (FM/AM helderder, ~2x data)"
-  de: "Breitband-Thetis-Audio (FM/AM klarer, ~2x Daten)"
-  fr: "Audio Thetis large bande (FM/AM plus clair, ~2x de données)"
+  en: "Wideband %{radio} audio (FM/AM clearer, ~2x data)"
+  nl: "Breedband %{radio}-audio (FM/AM helderder, ~2x data)"
+  de: "Breitband-%{radio}-Audio (FM/AM klarer, ~2x Daten)"
+  fr: "Audio %{radio} large bande (FM/AM plus clair, ~2x de données)"
 screen_vrx1_rate:
   en: "VRX1 rate:"
   nl: "VRX1-rate:"
@@ -1742,10 +1792,10 @@ dev_log:
   de: "Log"
   fr: "Journal"
 dev_jc4s_title:
-  en: "JC-4s Antenna Tuner"
-  nl: "JC-4s antennetuner"
-  de: "JC-4s Antennentuner"
-  fr: "Coupleur d'antenne JC-4s"
+  en: "JC-Xs Antenna Tuner(s)"
+  nl: "JC-Xs antennetuner(s)"
+  de: "JC-Xs Antennentuner"
+  fr: "Coupleur(s) d'antenne JC-Xs"
 dev_tuning:
   en: "Tuning..."
   nl: "Tuning..."
@@ -1796,6 +1846,96 @@ dev_tuner_not_available:
   nl: "Tuner niet beschikbaar op huidige antenne"
   de: "Tuner auf aktueller Antenne nicht verfügbar"
   fr: "Coupleur non disponible sur l'antenne actuelle"
+dev_tuner_live:
+  en: "Live:"
+  nl: "Live:"
+  de: "Live:"
+  fr: "Direct :"
+dev_tuner_yellow:
+  en: "yellow"
+  nl: "geel"
+  de: "gelb"
+  fr: "jaune"
+dev_tuner_no_sample:
+  en: "(no sample)"
+  nl: "(geen meting)"
+  de: "(kein Messwert)"
+  fr: "(pas de mesure)"
+dev_tuner_threshold:
+  en: "Threshold:"
+  nl: "Drempel:"
+  de: "Schwelle:"
+  fr: "Seuil :"
+dev_tuner_hysteresis:
+  en: "Hysteresis:"
+  nl: "Hysterese:"
+  de: "Hysterese:"
+  fr: "Hystérésis :"
+dev_tuner_min_press:
+  en: "Min press:"
+  nl: "Min. druktijd:"
+  de: "Min. Druckzeit:"
+  fr: "Appui min. :"
+dev_tuner_min_tune:
+  en: "Min tune time:"
+  nl: "Min. afstemtijd:"
+  de: "Min. Abstimmzeit:"
+  fr: "Accord min. :"
+dev_tuner_tuned_below:
+  en: "Tuned below:"
+  nl: "Afgestemd onder:"
+  de: "Abgestimmt unter:"
+  fr: "Accordé sous :"
+dev_tuner_edges:
+  en: "Edges:"
+  nl: "Randen:"
+  de: "Kanten:"
+  fr: "Seuils :"
+dev_tuner_active:
+  en: "active <"
+  nl: "actief <"
+  de: "aktiv <"
+  fr: "actif <"
+dev_tuner_idle:
+  en: "idle >"
+  nl: "rust >"
+  de: "Ruhe >"
+  fr: "repos >"
+dev_tuner_clamped:
+  en: "! clamped"
+  nl: "! begrensd"
+  de: "! begrenzt"
+  fr: "! limité"
+dev_tuner_threshold_hover:
+  en: "Switch level on the yellow wire. Below threshold minus half the hysteresis the tuner counts as tuning, above threshold plus half as idle."
+  nl: "Schakelniveau op de gele draad. Onder de drempel min de halve hysterese telt de tuner als bezig met afstemmen, boven de drempel plus de helft als in rust."
+  de: "Schaltpegel am gelben Draht. Unter Schwelle minus halbe Hysterese gilt der Tuner als abstimmend, über Schwelle plus Hälfte als in Ruhe."
+  fr: "Niveau de commutation sur le fil jaune. Sous le seuil moins la moitié de l'hystérésis, le coupleur est en accord ; au-dessus du seuil plus la moitié, au repos."
+dev_tuner_hysteresis_hover:
+  en: "Width of the dead band around the threshold, so a noisy yellow wire does not flip between tuning and idle."
+  nl: "Breedte van de dode zone rond de drempel, zodat een onrustige gele draad niet heen en weer springt tussen afstemmen en rust."
+  de: "Breite der Totzone um die Schwelle, damit ein unruhiger gelber Draht nicht zwischen Abstimmen und Ruhe springt."
+  fr: "Largeur de la zone morte autour du seuil, pour qu'un fil jaune bruité ne bascule pas entre accord et repos."
+dev_tuner_min_press_hover:
+  en: "Keep the start button pressed at least this long, counted from the press; it is never released before the tuner acknowledges it. Right after power-on the tuner needs about a quarter second. 0 = release on the acknowledgement."
+  nl: "Houd de startknop minstens zo lang ingedrukt, gerekend vanaf het indrukken; hij wordt nooit losgelaten voordat de tuner het bevestigt. Vlak na het aanzetten heeft de tuner ongeveer een kwart seconde nodig. 0 = loslaten bij de bevestiging."
+  de: "Den Startknopf mindestens so lange gedrückt halten, ab dem Drücken gezählt; er wird nie losgelassen, bevor der Tuner es bestätigt. Direkt nach dem Einschalten braucht der Tuner etwa eine Viertelsekunde. 0 = bei der Bestätigung loslassen."
+  fr: "Maintenir le bouton de départ au moins aussi longtemps, compté depuis l'appui ; il n'est jamais relâché avant que le coupleur l'acquitte. Juste après la mise sous tension, le coupleur a besoin d'environ un quart de seconde. 0 = relâcher à l'acquittement."
+dev_tuner_min_tune_hover:
+  en: "Wait at least this long after the press before a return to idle counts as the end of the tune. It only delays: it does not judge whether the tuner tuned. 0 = take the first return to idle."
+  nl: "Wacht minstens zo lang na het indrukken voordat een terugkeer naar rust telt als het einde van het afstemmen. Het stelt alleen uit: het oordeelt niet of de tuner afstemde. 0 = de eerste terugkeer naar rust nemen."
+  de: "Mindestens so lange nach dem Drücken warten, bevor eine Rückkehr in Ruhe als Ende der Abstimmung gilt. Es verzögert nur: es beurteilt nicht, ob der Tuner abgestimmt hat. 0 = die erste Rückkehr in Ruhe nehmen."
+  fr: "Attendre au moins aussi longtemps après l'appui avant qu'un retour au repos compte comme la fin de l'accord. Cela retarde seulement : cela ne juge pas si le coupleur a accordé. 0 = prendre le premier retour au repos."
+dev_tuner_tuned_below_hover:
+  en: "After a tune the yellow wire must settle under this level, or the tune counts as failed. The tuner rests around 5 V before its first real tune and clearly lower after one (around 3.3 V on a JC-4s that was measured; it depends on the tuner and the wiring). To pick it, read Live right after power-on and after a tune that really tuned, and set it between the two. 0 = no check."
+  nl: "Na het afstemmen moet de gele draad onder dit niveau zakken, anders telt het afstemmen als mislukt. De tuner rust rond 5 V voor zijn eerste echte afstemming en duidelijk lager erna (rond 3,3 V op een gemeten JC-4s; het hangt af van de tuner en de bedrading). Lees Live vlak na het aanzetten en na een afstemming die echt lukte, en zet het ertussen. 0 = geen controle."
+  de: "Nach dem Abstimmen muss der gelbe Draht unter diesen Pegel fallen, sonst gilt die Abstimmung als fehlgeschlagen. Der Tuner ruht vor seiner ersten echten Abstimmung um 5 V und danach deutlich tiefer (um 3,3 V bei einem gemessenen JC-4s; es hängt vom Tuner und der Verdrahtung ab). Live direkt nach dem Einschalten und nach einer wirklich gelungenen Abstimmung ablesen und dazwischen setzen. 0 = keine Prüfung."
+  fr: "Après un accord, le fil jaune doit descendre sous ce niveau, sinon l'accord compte comme échoué. Le coupleur repose vers 5 V avant son premier vrai accord et nettement plus bas après (vers 3,3 V sur un JC-4s mesuré ; cela dépend du coupleur et du câblage). Lire Direct juste après la mise sous tension et après un accord réussi, et le régler entre les deux. 0 = pas de contrôle."
+dev_tuner_clamped_hover:
+  en: "Threshold and hysteresis fall outside the reachable yellow range. Lower the hysteresis or move the threshold further from the boundary."
+  nl: "Drempel en hysterese vallen buiten het bereikbare gebied van de gele draad. Verlaag de hysterese of zet de drempel verder van de grens."
+  de: "Schwelle und Hysterese liegen außerhalb des erreichbaren Bereichs des gelben Drahts. Hysterese verringern oder die Schwelle weiter von der Grenze weg setzen."
+  fr: "Le seuil et l'hystérésis sortent de la plage atteignable du fil jaune. Réduire l'hystérésis ou éloigner le seuil de la limite."
 dev_active_upper:
   en: "ACTIVE"
   nl: "ACTIEF"
@@ -2811,10 +2951,10 @@ screen_cw_edges:
   de: "Flanken"
   fr: "fronts"
 screen_cw_paddle_note:
-  en: "The paddle keys the transmitter chosen under Key to: Thetis or a connected Yaesu. Every key edge is written to the log."
-  nl: "De peddel sleutelt de zender die je onder Sleutel naar hebt gekozen: Thetis of een aangesloten Yaesu. Elke sleutelflank komt in het log."
-  de: "Das Paddle tastet den unter Taste an gewaehlten Sender: Thetis oder ein angeschlossenes Yaesu-Geraet. Jede Tastflanke steht im Log."
-  fr: "Le manipulateur pilote l'émetteur choisi sous Manipuler vers : Thetis ou un Yaesu connecté. Chaque front est écrit dans le journal."
+  en: "The paddle keys the transmitter chosen under Key to: %{radio} or a connected Yaesu. Every key edge is written to the log."
+  nl: "De peddel sleutelt de zender die je onder Sleutel naar hebt gekozen: %{radio} of een aangesloten Yaesu. Elke sleutelflank komt in het log."
+  de: "Das Paddle tastet den unter Taste an gewaehlten Sender: %{radio} oder ein angeschlossenes Yaesu-Geraet. Jede Tastflanke steht im Log."
+  fr: "Le manipulateur pilote l'émetteur choisi sous Manipuler vers : %{radio} ou un Yaesu connecté. Chaque front est écrit dans le journal."
 screen_cw_sidetone:
   en: "Sidetone"
   nl: "Zijtoon"

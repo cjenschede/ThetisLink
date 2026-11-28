@@ -21,6 +21,55 @@ pub fn edges_fit_mode(mode: u8, low: i32, high: i32) -> bool {
     }
 }
 
+/// Filter edges as a TX passband: two positive edges, Hz from the carrier,
+/// low first, whatever the mode. The one place this rule lives: the server
+/// reads the radio software's `tx_filter_band_ex` with it (hpsdr-rs signs it
+/// as `rx_filter_band`: -3000,-50 in LSB), and the client turns the RX filter
+/// into a TX band with it for "follow RX bandwidth". One-sided edges become
+/// their magnitudes, sorted; edges around the carrier (AM, SAM, DSB, FM)
+/// become 0 to the wider side. Total: any pair gives a sorted pair of
+/// non-negative edges, `i32::MIN` included.
+pub fn tx_band_from_edges(low: i32, high: i32) -> (i32, i32) {
+    let (a, b) = (low.saturating_abs(), high.saturating_abs());
+    if low < 0 && high > 0 {
+        (0, a.max(b))
+    } else {
+        (a.min(b), a.max(b))
+    }
+}
+
+#[cfg(test)]
+mod tx_band_tests {
+    use super::tx_band_from_edges as band;
+
+    /// The forms the radio software sends (hpsdr-rs 1d9619c's TCI log, Thetis)
+    /// and the RX filters of every mode.
+    #[test]
+    fn edges_become_a_positive_band_in_every_mode() {
+        assert_eq!(band(100, 2900), (100, 2900), "Thetis, and USB");
+        assert_eq!(band(-3000, -50), (50, 3000), "LSB");
+        assert_eq!(band(-3150, -1), (1, 3150), "LSB with the low edge at 1 Hz");
+        assert_eq!(band(-2800, 3000), (0, 3000), "AM: the wider side");
+        assert_eq!(band(-3200, 2700), (0, 3200), "AM, wider below");
+        assert_eq!(band(0, 0), (0, 0), "hpsdr-rs at connect, before a mode");
+        assert_eq!(band(0, 3000), (0, 3000));
+        assert_eq!(band(-8000, -8000), (8000, 8000), "equal edges");
+    }
+
+    /// The forms no radio sends (reversed, one edge across the carrier, MIN):
+    /// still a sorted pair of non-negative edges, and no overflow.
+    #[test]
+    fn any_pair_gives_a_sorted_pair_of_non_negative_edges() {
+        assert_eq!(band(3000, 100), (100, 3000), "reversed");
+        assert_eq!(band(100, 0), (0, 100));
+        assert_eq!(band(100, -100), (100, 100));
+        assert_eq!(band(0, -3000), (0, 3000));
+        assert_eq!(band(-50, -3000), (50, 3000), "reversed below the carrier");
+        assert_eq!(band(0, i32::MIN), (0, i32::MAX), "no overflow");
+        assert_eq!(band(i32::MIN, i32::MAX), (0, i32::MAX));
+    }
+}
+
 #[cfg(test)]
 mod fit_tests {
     use super::edges_fit_mode;

@@ -236,6 +236,7 @@ pub fn route(app: &Arc<App>, req: &Request, now: i64) -> Reply {
         ("POST", "/chat/consent") => consent(app, req, now),
         ("POST", "/chat/leave") => leave(app, req, now),
         ("GET", "/chat/messages") => messages(app, req, now),
+        ("POST", "/chat/read") => read(app, req, now),
         ("POST", "/chat/message") => post_message(app, req, now),
         ("POST", "/chat/message/edit") => edit_message(app, req, now),
 
@@ -288,13 +289,24 @@ fn state(app: &Arc<App>, req: &Request, now: i64) -> Reply {
     // writes one - being told at the send button, after typing a description
     // and reading a log, is being told too late.
     let left = crate::postbox::remaining_today(&store.conn, t.station_id, now);
+    // What this station has not read yet, on whichever client it reads
+    // (build 21): the "(N)" on every client's chat button.
+    let unread = if name.is_some() {
+        store.unread_of(t.station_id, now).unwrap_or_else(|e| {
+            warn!("counting the unread messages failed: {}", e);
+            0
+        })
+    } else {
+        0
+    };
     drop(store);
     match name {
         Some(n) => ok(format!(
-            "{{\"consented\":true,\"display_name\":{},\"consent_text_version\":{},\"reports_left\":{}}}",
+            "{{\"consented\":true,\"display_name\":{},\"consent_text_version\":{},\"reports_left\":{},\"unread\":{}}}",
             json_string(&n),
             CONSENT_TEXT_VERSION,
-            left
+            left,
+            unread
         )),
         None => ok(format!(
             "{{\"consented\":false,\"consent_text_version\":{},\"reports_left\":{}}}",
@@ -415,10 +427,17 @@ fn messages(app: &Arc<App>, req: &Request, now: i64) -> Reply {
                 .iter()
                 .map(message_json)
                 .collect();
+            // What this station has not read, on every poll (build 21): a
+            // member polls messages and not the state, and the button counts.
+            let unread = store.unread_of(t.station_id, now).unwrap_or_else(|e| {
+                warn!("counting the unread messages failed: {}", e);
+                0
+            });
             ok(format!(
-                "{{\"messages\":[{}],\"edited\":[{}]}}",
+                "{{\"messages\":[{}],\"edited\":[{}],\"unread\":{}}}",
                 items.join(","),
-                edited.join(",")
+                edited.join(","),
+                unread
             ))
         }
         Err(e) => {
@@ -690,6 +709,36 @@ fn dismiss_reply(app: &Arc<App>, req: &Request, now: i64) -> Reply {
         // for the caller: what it asked for is true afterwards.
         Ok(changed) => ok(format!("{{\"dismissed\":{},\"changed\":{}}}", id, changed)),
         Err(_) => refuse("500 Internal Server Error", "could not put that aside"),
+    }
+}
+
+/// Read up to a message (build 21): a client that has had the newest messages
+/// on screen for a while says so, and every client of the station then counts
+/// from there. Returns what is still unread.
+fn read(app: &Arc<App>, req: &Request, now: i64) -> Reply {
+    let t = match admit(app, req, now) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let v = match serde_json::from_str::<serde_json::Value>(&req.body) {
+        Ok(v) => v,
+        Err(_) => return refuse("400 Bad Request", "body is not JSON"),
+    };
+    let id = v.get("id").and_then(|x| x.as_i64()).unwrap_or(0);
+    if id <= 0 {
+        return refuse("400 Bad Request", "read up to which message?");
+    }
+    let store = app.store.lock().expect("store lock");
+    // Only a station in the chat has something to have read.
+    if store.consent_of(t.station_id).ok().flatten().is_none() {
+        return refuse("403 Forbidden", "not in the chat");
+    }
+    match store.mark_read(t.station_id, id, now) {
+        Ok(unread) => ok(format!("{{\"unread\":{}}}", unread)),
+        Err(e) => {
+            warn!("keeping a read mark failed: {}", e);
+            refuse("500 Internal Server Error", "could not keep that")
+        }
     }
 }
 
@@ -1369,6 +1418,33 @@ mod tests {
         assert_eq!(route(&a, &req("GET", "/chat/messages", Some(&t), ""), NOW).status, "403 Forbidden");
         let r = route(&a, &req("POST", "/chat/message", Some(&token(7, "j2", "chat:write")), r#"{"body":"hoi"}"#), NOW);
         assert_eq!(r.status, "403 Forbidden");
+    }
+
+    /// The count of what a station has not read travels on the state every
+    /// client polls, and reading on one client counts for all of them; a
+    /// station not in the chat cannot mark anything.
+    #[test]
+    fn the_unread_count_is_the_stations_on_every_client() {
+        let a = app();
+        agree(&a, 7, "c1");
+        agree_as(&a, 8, "c2", "PA1XYZ");
+        let r = route(&a, &req("GET", "/chat/state", Some(&token(7, "s1", "chat:read")), ""), NOW);
+        assert!(r.body.contains("\"unread\":0"), "{}", r.body);
+        let r = route(&a, &req("POST", "/chat/message", Some(&token(8, "m1", "chat:write")), r#"{"body":"hallo"}"#), NOW);
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+        let id: i64 = serde_json::from_str::<serde_json::Value>(&r.body).ok().and_then(|v| v.get("id").and_then(|x| x.as_i64())).unwrap_or(0);
+        assert!(id > 0, "{}", r.body);
+        let r = route(&a, &req("GET", "/chat/state", Some(&token(7, "s2", "chat:read")), ""), NOW);
+        assert!(r.body.contains("\"unread\":1"), "one from another station: {}", r.body);
+        // And on every poll: a member polls messages, not the state.
+        let r = route(&a, &req("GET", "/chat/messages?since=0", Some(&token(7, "p1", "chat:read")), ""), NOW);
+        assert!(r.body.contains("\"unread\":1"), "the poll carries it too: {}", r.body);
+        let r = route(&a, &req("POST", "/chat/read", Some(&token(7, "x1", "chat:read")), &format!("{{\"id\":{id}}}")), NOW);
+        assert_eq!((r.status, r.body.contains("\"unread\":0")), ("200 OK", true));
+        let r = route(&a, &req("GET", "/chat/state", Some(&token(7, "s3", "chat:read")), ""), NOW);
+        assert!(r.body.contains("\"unread\":0"), "read on one client, read on the next: {}", r.body);
+        let r = route(&a, &req("POST", "/chat/read", Some(&token(9, "x2", "chat:read")), r#"{"id":1}"#), NOW);
+        assert_eq!(r.status, "403 Forbidden", "not in the chat");
     }
 
     #[test]

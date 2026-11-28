@@ -290,12 +290,16 @@ impl SdrRemoteApp {
                             self.midi_set_contrast(matches!(action, MidiAction::Rx2WaterfallContrast), c.start() + frac * (c.end() - c.start()));
                         }
                         MidiAction::AgcGain => {
-                            // Slider: 0=-20, 127=120
-                            let gain = (-20.0 + frac * 140.0).round() as u16;
+                            // The whole `agc_gain_range`, dB as i16 on the wire
+                            // (until build 5 cast straight to u16, so the bottom
+                            // seventh of the knob all landed on 0).
+                            let range = sdr_remote_core::agc_gain_range(self.server_signed_agc_gain);
+                            let (lo, hi) = (*range.start(), *range.end());
+                            let gain = (lo + frac * (hi - lo)).round() as i16 as u16;
                             let _ = self.cmd_tx.send(Command::SetControl(ControlId::AgcGain, gain));
                         }
                         MidiAction::SqlLevel => {
-                            let level = (frac * 160.0).round() as u16;
+                            let level = (frac * sdr_remote_core::SQL_LEVEL_MAX as f32).round() as u16;
                             let _ = self.cmd_tx.send(Command::SetControl(ControlId::SqlLevel, level));
                         }
                         MidiAction::CwSpeed => {

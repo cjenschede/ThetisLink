@@ -202,6 +202,10 @@ pub trait AudioBackend: Send + 'static {
     /// Number of samples currently in the playback ring buffer.
     /// Used by the engine to pull extra frames when the buffer is low.
     fn playback_buffer_level(&self) -> usize { 0 }
+    /// Samples waiting in the microphone's ring before the engine reads it:
+    /// with the engine's own frame accumulator, buffer 1 of the live view
+    /// (build 5). `None` where the backend cannot say.
+    fn capture_buffer_level(&self) -> Option<usize> { None }
     /// True if backend supports stereo output (desktop). False = mono only (Android).
     fn supports_stereo(&self) -> bool { false }
     /// Write stereo playback (left + right interleaved into device channels).

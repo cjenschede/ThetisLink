@@ -3119,8 +3119,8 @@ async fn the_controls_of_a_session_and_its_replay_go_over_the_wire_once_in_order
 }
 
 /// The FFT size is the receiver's on the server, for every client: a client
-/// with its spectrum closed does not send it on a new session (the phone asks
-/// for 128K on every connect), and one with it open does. Live during a
+/// with its spectrum closed does not send it on a new session, and one with it
+/// open does. Live during a
 /// session the same: per receiver, only with that receiver's spectrum open.
 /// A spectrum that opens during a session sends the size its rows show, also
 /// one chosen while it was closed.
@@ -3205,6 +3205,55 @@ async fn the_fft_size_goes_on_a_new_session_only_with_the_spectrum_open() {
     assert_eq!(sizes(third), vec![rx2(32), rx2(16), rx1(512)], "RX2 open: its own, live too; RX1 opens with 512, {third:?}");
     assert!(after_open(third, ControlId::SpectrumEnable, rx1(512)), "{third:?}");
     assert!(fourth.contains(&rx1(512)) && fourth.contains(&rx2(16)), "both open: both remembered, {fourth:?}");
+}
+
+/// A client that never chose an FFT size, as the phone, opens both spectra
+/// and both VRX spectra and sends no size: the server's stays as it is, in the
+/// first session and in the next.
+#[tokio::test]
+async fn a_spectrum_that_opens_without_a_chosen_size_sends_none() {
+    use sdr_remote_core::protocol::ControlId;
+    let fake_server = FakeServer::start().await;
+    let server_addr = fake_server.local_addr().unwrap();
+    let (mut state_rx, cmd_tx, shutdown_tx, _handle) = spawn_engine();
+    let (re_tx, re_rx) = mpsc::unbounded_channel();
+    let (seen_tx, mut seen_rx) = mpsc::unbounded_channel();
+    tokio::spawn(recording_server(fake_server, re_rx, seen_tx, true));
+    let pause = || tokio::time::sleep(Duration::from_millis(300));
+    cmd_tx
+        .send(Command::Connect(server_addr.to_string(), Some("pw".to_string())))
+        .unwrap();
+    wait_for_status(&mut state_rx, 4_000, |s| matches!(s, ConnectStatus::Connected)).await;
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    cmd_tx.send(Command::EnableSpectrum(true)).unwrap();
+    cmd_tx.send(Command::EnableRx2Spectrum(true)).unwrap();
+    cmd_tx.send(Command::SetVrxHighResSpectrum(0, true, 48_000)).unwrap();
+    cmd_tx.send(Command::SetVrxHighResSpectrum(1, true, 48_000)).unwrap();
+    pause().await;
+    // The next session, all open.
+    let _ = re_tx.send(());
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    let _ = shutdown_tx.send(true);
+
+    let mut sessions: Vec<Vec<(ControlKey, u16)>> = vec![Vec::new()];
+    while let Ok(item) = seen_rx.try_recv() {
+        match item {
+            None => sessions.push(Vec::new()),
+            Some(c) => sessions.last_mut().unwrap().push(c),
+        }
+    }
+    assert_eq!(sessions.len(), 2, "two sessions");
+    let key = |id: ControlId| ControlKey::Control(id as u8);
+    for (i, s) in sessions.iter().enumerate() {
+        assert!(s.contains(&(key(ControlId::SpectrumEnable), 1)) && s.contains(&(key(ControlId::Rx2SpectrumEnable), 1)),
+            "session {i}: both opened, {s:?}");
+        if i == 0 {
+            assert!(s.contains(&(key(ControlId::VrxSpectrumEnable), 1)) && s.contains(&(key(ControlId::VrxSpectrumEnable2), 1)),
+                "both VRX spectra opened, {s:?}");
+        }
+        assert!(!s.iter().any(|(k, _)| *k == key(ControlId::SpectrumFftSize) || *k == key(ControlId::Rx2SpectrumFftSize)),
+            "session {i}: no size, {s:?}");
+    }
 }
 
 /// A VRX spectrum is cut from its receiver's: one that opens sends the size its

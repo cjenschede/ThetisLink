@@ -69,7 +69,7 @@
     <string name="settings_none">(keins)</string>
     <string name="settings_mic_tx_hint">Wechselt TX-Profil automatisch bei Mikrofonwechsel</string>
     <string name="settings_mic_gate_delay">Mic-Gate-Verzögerung (experimentell):</string>
-    <string name="settings_gate_thetis_mic">Thetis Telefon-Mikrofon</string>
+    <string name="settings_gate_radio_software_mic">%1$s Telefon-Mikrofon</string>
     <string name="settings_gate_yaesu_mic">Yaesu Telefon-Mikrofon</string>
     <string name="settings_mic_gate_hint">PTT ist sofort; Mikrofon-Audio öffnet nach dieser Verzögerung. Testbereich: 0-800 ms.</string>
     <string name="settings_dev_code">Code</string>
@@ -149,7 +149,7 @@
     <string name="radio_power_shutdown">HERUNTERFAHREN!</string>
     <string name="radio_power_hold">HALTEN...</string>
     <string name="radio_power_starting">STARTET...</string>
-    <string name="radio_thetis_autostart">Thetis automatisch starten</string>
+    <string name="radio_thetis_autostart">%1$s automatisch starten</string>
     <string name="radio_power_on">EIN</string>
     <string name="radio_power_off">AUS</string>
     <string name="radio_tx_profile">TX-Profil:</string>
@@ -177,6 +177,14 @@
     <string name="main_yaesu_active_hint">Yaesu aktiv: zu Geräte wechseln</string>
     <string name="main_yaesu_hint">Yaesu: zu Geräte für Bedienung</string>
     <string name="main_spectrum">Spektrum</string>
+    <string name="main_buffers">Puffer</string>
+    <string name="buffers_no_server">Dieser Server sendet seine Sendepuffer nicht (eine ältere Version)</string>
+    <string name="buffer_1">TX 1 Client</string>
+    <string name="buffer_2">TX 2 Netz</string>
+    <string name="buffer_3">TX 3 Funkgerät</string>
+    <string name="buffer_rx_server">RX 1 Server</string>
+    <string name="buffer_rx_jitter">RX 2 Netz</string>
+    <string name="buffer_rx_ring">RX 3 Wiedergabe</string>
     <string name="main_about">Über</string>
     <string name="main_wizard">Assistent</string>
     <string name="main_volume">Lautstärke:</string>
@@ -185,7 +193,25 @@
     <string name="dev_no_devices">Keine Geräte konfiguriert</string>
     <string name="dev_configure_hint">Geräte in den Servereinstellungen konfigurieren.</string>
     <string name="dev_amplitec_current">"  Aktuell: %1$s"</string>
-    <string name="dev_tuner_title">JC-4s Antennentuner</string>
+    <string name="dev_tuner_title">JC-Xs Antennentuner</string>
+    <string name="dev_tuner_live">Live:</string>
+    <string name="dev_tuner_yellow">gelb</string>
+    <string name="dev_tuner_no_sample">(kein Messwert)</string>
+    <string name="dev_tuner_threshold">Schwelle:</string>
+    <string name="dev_tuner_hysteresis">Hysterese:</string>
+    <string name="dev_tuner_min_press">Min. Druckzeit:</string>
+    <string name="dev_tuner_min_tune">Min. Abstimmzeit:</string>
+    <string name="dev_tuner_tuned_below">Abgestimmt unter:</string>
+    <string name="dev_tuner_edges">Kanten:</string>
+    <string name="dev_tuner_active">aktiv &lt;</string>
+    <string name="dev_tuner_idle">Ruhe &gt;</string>
+    <string name="dev_tuner_clamped">! begrenzt</string>
+    <string name="dev_tuner_threshold_hover">Schaltpegel am gelben Draht. Unter Schwelle minus halbe Hysterese gilt der Tuner als abstimmend, über Schwelle plus Hälfte als in Ruhe.</string>
+    <string name="dev_tuner_hysteresis_hover">Breite der Totzone um die Schwelle, damit ein unruhiger gelber Draht nicht zwischen Abstimmen und Ruhe springt.</string>
+    <string name="dev_tuner_min_press_hover">Den Startknopf mindestens so lange gedrückt halten, ab dem Drücken gezählt; er wird nie losgelassen, bevor der Tuner es bestätigt. Direkt nach dem Einschalten braucht der Tuner etwa eine Viertelsekunde. 0 = bei der Bestätigung loslassen.</string>
+    <string name="dev_tuner_min_tune_hover">Mindestens so lange nach dem Drücken warten, bevor eine Rückkehr in Ruhe als Ende der Abstimmung gilt. Es verzögert nur: es beurteilt nicht, ob der Tuner abgestimmt hat. 0 = die erste Rückkehr in Ruhe nehmen.</string>
+    <string name="dev_tuner_tuned_below_hover">Nach dem Abstimmen muss der gelbe Draht unter diesen Pegel fallen, sonst gilt die Abstimmung als fehlgeschlagen. Der Tuner ruht vor seiner ersten echten Abstimmung um 5 V und danach deutlich tiefer (um 3,3 V bei einem gemessenen JC-4s; es hängt vom Tuner und der Verdrahtung ab). Live direkt nach dem Einschalten und nach einer wirklich gelungenen Abstimmung ablesen und dazwischen setzen. 0 = keine Prüfung.</string>
+    <string name="dev_tuner_clamped_hover">Schwelle und Hysterese liegen außerhalb des erreichbaren Bereichs des gelben Drahts. Hysterese verringern oder die Schwelle weiter von der Grenze weg setzen.</string>
     <string name="dev_status_label">Status:</string>
     <string name="dev_abort">Abbrechen</string>
     <string name="dev_tuner_unavailable">Tuner an aktueller Antenne nicht verfügbar</string>
@@ -236,7 +262,7 @@
     <string name="dev_radio_locked">Radiowechsel während TX gesperrt</string>
     <string name="dev_yaesu_active_label">Yaesu aktiv:</string>
     <string name="dev_audio_label">Audio:</string>
-    <string name="dev_thetis_off">Thetis aus</string>
+    <string name="dev_radio_software_off">%1$s aus</string>
     <string name="dev_audio_on">Audio ein</string>
     <string name="dev_freq_title">Frequenz (MHz)</string>
     <string name="dev_scan">Scannen</string>
@@ -305,6 +331,21 @@
     <string name="chat_report_attach">Log und Einstellungen mitsenden</string>
     <string name="chat_report_reading">Log und Einstellungen werden gelesen...</string>
     <string name="chat_report_attach_shown">Das geht mit. Lesen Sie es vor dem Senden durch: Adressen, Namen und alles, was nach einem Passwort aussah, wurden entfernt; die letzte Kontrolle liegt bei Ihnen.</string>
+    <string name="chat_report_attach_server">Auch Log und Einstellungen des verbundenen Servers mitsenden</string>
+    <string name="chat_report_server_waiting">der Server wird gefragt...</string>
+    <string name="chat_report_server_ready">Server-Log empfangen (%1$d kB), auf dem Server selbst bereinigt</string>
+    <string name="chat_report_server_none">der Server hat nicht geantwortet: Er sendet einen Bericht pro 20 Sekunden; kurz warten und erneut lesen</string>
+    <string name="chat_report_server_failed">nur %1$d von %2$d Teilen angekommen: Nichts wird angehaengt; erneut versuchen</string>
+    <string name="chat_report_reread">erneut lesen</string>
+    <string name="chat_report_server_shown">Und das kommt vom Server. Es wurde dort bereinigt, bevor es hierher ging.</string>
+    <string name="chat_report_no_server">Nicht mit einem Server verbunden: das Log des Servers kann nicht mit. Fur eine gute Meldung sind beide Logs erwunscht; verbinden Sie zuerst.</string>
+    <string name="chat_report_confirm_title">Ohne das Log des Servers senden?</string>
+    <string name="chat_report_confirm_no_server">Sie sind nicht mit einem Server verbunden, also geht sein Log nicht mit. Verbinden Sie zuerst, dann geht es mit.</string>
+    <string name="chat_report_confirm_left_out">Das Hakchen fur das Log des Servers ist nicht gesetzt.</string>
+    <string name="chat_report_confirm_incomplete">Das Log des Servers ist nicht vollstandig angekommen. Lesen Sie es erneut, oder senden Sie ohne.</string>
+    <string name="chat_report_confirm_cost">Ein Fehler wird meist in beiden Logs nebeneinander gefunden: ohne das des Servers ist er schwerer aufzuspuren und schwerer gut zu beantworten.</string>
+    <string name="chat_report_confirm_back">Zuruck</string>
+    <string name="chat_report_confirm_send">Trotzdem senden</string>
     <string name="settings_roger">Rogerpiep</string>
     <string name="settings_roger_hint">Ein kurzer Ton am Ende der Aussendung. Der Sender bleibt so lange getastet, damit die Gegenstelle ihn hoert. Nie in Daten- oder Digitalmodi.</string>
     <string name="settings_roger_volume">Pegel</string>

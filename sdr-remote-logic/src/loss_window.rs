@@ -297,6 +297,20 @@ impl Expecting {
             vrx2,
         }
     }
+
+    /// While the radio software transmits (`RadioState::server_tx`), its
+    /// receive streams are not expected: hpsdr-rs stops its receive audio for
+    /// the whole transmission, and the virtual receivers ride the same
+    /// receivers. Without this every over read as total loss within a second,
+    /// and above 15% the server sends no spectrum at all (field 2026-11-26).
+    /// A stream that does arrive is still measured; only its absence is
+    /// excused. A Yaesu's streams are its own and stay expected.
+    pub fn while_radio_transmits(self, transmits: bool) -> Self {
+        if !transmits {
+            return self;
+        }
+        Self { thetis: false, vrx1: false, vrx2: false, ..self }
+    }
 }
 
 /// The five streams whose arrival says something about this client's link.
@@ -857,6 +871,77 @@ mod tests {
         );
     }
 
+    /// hpsdr-rs stops all its receive audio while it transmits. Both
+    /// positions: expected, that is total loss within a few windows (the
+    /// server then sends no spectrum above 15%); excused while the radio
+    /// transmits, it holds the figure, and the stream measures cleanly when it
+    /// comes back. A Yaesu stays expected, and a stream that does arrive while
+    /// transmitting is still measured.
+    #[test]
+    fn the_radio_softwares_silence_while_it_transmits_is_not_loss() {
+        let rx1 = Expecting::from_client(255, true, false, false, false, false, false);
+        // Without the excuse: the field fault.
+        let mut m = LossMeter::new();
+        run(&mut m.thetis, 0, 50);
+        m.step(rx1);
+        run(&mut m.thetis, 50, 50);
+        m.step(rx1);
+        let mut last = 0;
+        for _ in 0..4 {
+            last = m.step(rx1);
+        }
+        assert!(last > 15, "the silence of an over read as loss, got {last}");
+        // With it: the figure holds through the over, and the audio that comes
+        // back is measured from where it resumes.
+        let mut m = LossMeter::new();
+        run(&mut m.thetis, 0, 50);
+        m.step(rx1);
+        run(&mut m.thetis, 50, 50);
+        assert_eq!(m.step(rx1), 0);
+        for _ in 0..10 {
+            assert_eq!(m.step(rx1.while_radio_transmits(true)), 0, "an over is no loss");
+        }
+        run(&mut m.thetis, 100, 50);
+        assert_eq!(m.step(rx1), 0, "the audio after the over is clean");
+        // Only the radio software's streams are excused.
+        let all = Expecting::from_client(255, true, true, true, true, true, true).while_radio_transmits(true);
+        assert!(!all.thetis && !all.vrx1 && !all.vrx2);
+        assert!(all.radio1 && all.radio2, "a Yaesu's own audio stays expected");
+        assert_eq!(rx1.while_radio_transmits(false).thetis, rx1.thetis, "receiving: unchanged");
+    }
+
+    /// What decides "the radio software transmits", from the packet to the
+    /// figure: our PTT, or anything else the server says is on the air (a local
+    /// over on hpsdr-rs, a TUNE), read from every kind of S-meter packet so a
+    /// client on another source is not left with a flag that stays on.
+    #[test]
+    fn a_local_over_and_a_tune_are_transmitting_too() {
+        use sdr_remote_core::protocol::Flags;
+        let mut s = crate::state::RadioState::default();
+        assert!(!s.radio_transmits());
+        s.take_smeter_flags(Flags::PTT);
+        assert!(s.radio_transmits() && s.server_tx, "our own over");
+        s.take_smeter_flags(Flags::RADIO_ON_AIR);
+        assert!(s.radio_transmits() && !s.server_tx, "a local over or a TUNE: not our PTT, still on the air");
+        s.take_smeter_flags(Flags::NONE);
+        assert!(!s.radio_transmits(), "the next packet without it clears it, whatever kind it is");
+        s.take_smeter_flags(Flags(Flags::HELD_BY_OTHER.0 | Flags::RADIO_ON_AIR.0));
+        assert!(s.other_tx && s.radio_transmits());
+        // The three S-meter arms of the engine take their flags here (the
+        // server's side is pinned in its `network.rs`).
+        let engine = include_str!("engine.rs");
+        assert_eq!(engine.matches("state.take_smeter_flags(sm_pkt.flags);").count(), 3);
+        assert!(!engine.contains("state.server_tx = "), "one writer of server_tx: take_smeter_flags");
+        assert!(!engine.contains("state.radio_on_air = "), "one writer of radio_on_air: take_smeter_flags");
+        // Every source the client can choose keeps an RX1 bit, for only the
+        // RX1 packets carry the flags.
+        for source in 0..=3u8 {
+            assert_ne!(crate::state::smeter_source_mask(source) & 0x07, 0, "source {source}");
+        }
+        assert_eq!(engine.matches("crate::state::smeter_source_mask(").count(), 2, "the choice and the resend");
+        assert!(!engine.contains("0 => 0x11"), "a second table of the masks");
+    }
+
     #[test]
     fn the_meter_names_the_stream_that_lost_the_most() {
         let mut m = LossMeter::new();
@@ -1173,6 +1258,7 @@ mod tests {
             ("loss_meter.vrx1.reset()", "same for VRX1"),
             ("loss_meter.vrx2.reset()", "same for VRX2"),
             ("Expecting::from_client(", "the engine would state the subscriptions in its own words"),
+            (")\n                            .while_radio_transmits(state.radio_transmits()),", "every over of hpsdr-rs would read as total loss again, and the server would stop the spectrum"),
             ("loss_meter.stale_windows()", "a figure that stopped being refreshed would go back to being invisible"),
             ("loss_meter.has_measured()", "the log would call a starting value of zero a measurement"),
             ("STALE_AFTER_WINDOWS", "the threshold would be spelled out in the engine instead of taken from here"),

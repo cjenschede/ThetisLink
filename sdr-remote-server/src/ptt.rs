@@ -686,6 +686,7 @@ impl PttController {
             thetis_running: self.thetis_process_running(),
             thetis_starting: self.thetis_starting(),
             rx_only_unguarded: self.rx_only_unguarded.load(Ordering::Relaxed),
+            radio_is_hpsdr_rs: self.tci.sdr_identity.is_hpsdr_rs(),
         }
     }
 
@@ -1502,7 +1503,7 @@ impl PttController {
     pub fn agc_mode(&self) -> u8 {
         self.tci.agc_mode
     }
-    pub fn agc_gain(&self) -> u8 {
+    pub fn agc_gain(&self) -> i16 {
         self.tci.agc_gain
     }
     pub fn rit_enable(&self) -> bool {
@@ -1612,7 +1613,7 @@ impl PttController {
     pub fn rx2_agc_mode(&self) -> u8 {
         self.tci.rx2_agc_mode
     }
-    pub fn rx2_agc_gain(&self) -> u8 {
+    pub fn rx2_agc_gain(&self) -> i16 {
         self.tci.rx2_agc_gain
     }
     pub fn rx2_sql_enable(&self) -> bool {
@@ -1791,7 +1792,7 @@ impl PttController {
     pub async fn set_agc_mode(&mut self, mode: u8) {
         if let Some(t) = Some(&mut self.tci) { t.set_agc_mode(mode).await; }
     }
-    pub async fn set_agc_gain(&mut self, gain: u8) {
+    pub async fn set_agc_gain(&mut self, gain: i16) {
         if let Some(t) = Some(&mut self.tci) { t.set_agc_gain(gain).await; }
     }
     pub async fn set_rit_enable(&mut self, on: bool) {
@@ -1809,7 +1810,7 @@ impl PttController {
     pub async fn set_sql_enable(&mut self, on: bool) {
         if let Some(t) = Some(&mut self.tci) { t.set_sql_enable(on).await; }
     }
-    pub async fn set_sql_level(&mut self, level: i16) {
+    pub async fn set_sql_level(&mut self, level: u16) {
         if let Some(t) = Some(&mut self.tci) { t.set_sql_level(level).await; }
     }
     pub async fn set_nb(&mut self, level: u8) {
@@ -1838,13 +1839,13 @@ impl PttController {
     pub async fn set_rx2_agc_mode(&mut self, mode: u8) {
         if let Some(t) = Some(&mut self.tci) { t.set_rx2_agc_mode(mode).await; }
     }
-    pub async fn set_rx2_agc_gain(&mut self, gain: u8) {
+    pub async fn set_rx2_agc_gain(&mut self, gain: i16) {
         if let Some(t) = Some(&mut self.tci) { t.set_rx2_agc_gain(gain).await; }
     }
     pub async fn set_rx2_sql_enable(&mut self, on: bool) {
         if let Some(t) = Some(&mut self.tci) { t.set_rx2_sql_enable(on).await; }
     }
-    pub async fn set_rx2_sql_level(&mut self, level: i16) {
+    pub async fn set_rx2_sql_level(&mut self, level: u16) {
         if let Some(t) = Some(&mut self.tci) { t.set_rx2_sql_level(level).await; }
     }
     pub async fn set_rx2_nb(&mut self, level: u8) {
@@ -2460,6 +2461,8 @@ pub struct ThetisStatus {
     pub thetis_starting: bool,
     /// From the RX-only loop, not computed again here.
     pub rx_only_unguarded: bool,
+    /// The TCI link is to hpsdr-rs (`SdrIdentity::is_hpsdr_rs`), not Thetis.
+    pub radio_is_hpsdr_rs: bool,
 }
 
 /// "Receive only" in stock Thetis through CAT `ZZTI` over `run_cat_ex`
@@ -2852,5 +2855,26 @@ mod rx_only_unguarded_tests {
         assert!(!s.tci_connected && !s.thetis_starting, "no other field follows it");
         p.rx_only_unguarded_handle().store(false, Ordering::Relaxed);
         assert!(!p.thetis_status().rx_only_unguarded, "and back");
+    }
+
+    /// The heartbeat says hpsdr-rs only while the TCI link's identity says so,
+    /// and the flag goes with the link (a Thetis on the next connection).
+    #[test]
+    fn the_heartbeat_status_says_hpsdr_rs_from_the_tci_identity() {
+        use super::PttController;
+        use crate::tci_parser::IdentityLine;
+        let mut p = PttController::new_tci(None, None);
+        assert!(!p.thetis_status().radio_is_hpsdr_rs, "Thetis until told otherwise");
+        p.tci.sdr_identity.apply(IdentityLine::App { name: "hpsdr-rs".into(), version: "0.15.2".into() });
+        let s = p.thetis_status();
+        assert!(s.radio_is_hpsdr_rs);
+        assert!(!s.rx_only_unguarded && !s.tci_connected, "no other field follows it");
+        p.tci.sdr_identity = Default::default();
+        assert!(!p.thetis_status().radio_is_hpsdr_rs, "and back");
+        let net = include_str!("network.rs");
+        assert_eq!(net.matches(".with(sdr_remote_core::protocol::ServerStateFlags::RADIO_IS_HPSDR_RS);").count(), 1);
+        // The condition with it, not only the line: `if !radio_is_hpsdr_rs`
+        // would turn every Thetis into hpsdr-rs and keep the count above.
+        assert_eq!(net.matches("if radio_is_hpsdr_rs {\n                                state_flags = state_flags\n                                    .with(sdr_remote_core::protocol::ServerStateFlags::RADIO_IS_HPSDR_RS);").count(), 1);
     }
 }

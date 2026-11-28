@@ -46,55 +46,14 @@ pub fn list_output_devices() -> Vec<String> {
     names
 }
 
-/// A device name without the number Windows puts in front of a USB device
-/// ("Microphone (2- USB Audio CODEC)" -> "Microphone (USB Audio CODEC)"). Windows
-/// renumbers on replugging, and a stored name would stop matching the same
-/// microphone (build 188). Only that number is ignored.
-pub fn without_windows_number(name: &str) -> String {
-    let Some(open) = name.find('(') else { return name.to_string() };
-    let rest = &name[open + 1..];
-    let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
-    if digits > 0 && rest[digits..].starts_with("- ") {
-        format!("{}({}", &name[..open], &rest[digits + 2..])
-    } else {
-        name.to_string()
-    }
-}
-
-/// Which of these device names is the chosen one (builds 188, 189).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Choice {
-    /// The name itself.
-    Exact(usize),
-    /// The only one that differs just in the Windows number.
-    Renumbered(usize),
-    /// More than one differs just in the Windows number: two of the same
-    /// codec, and the number was what told them apart. None is taken (the first
-    /// in the list could be the other codec).
-    Ambiguous(usize),
-    Missing,
-}
-
-/// The chosen name among the names there are: exactly, or else the one and
-/// only name that differs just in the Windows number.
-pub fn choose_input(names: &[String], wanted: &str) -> Choice {
-    if let Some(i) = names.iter().position(|n| n == wanted) {
-        return Choice::Exact(i);
-    }
-    let want = without_windows_number(wanted);
-    let same: Vec<usize> = (0..names.len()).filter(|&i| without_windows_number(&names[i]) == want).collect();
-    match same.len() {
-        0 => Choice::Missing,
-        1 => Choice::Renumbered(same[0]),
-        n => Choice::Ambiguous(n),
-    }
-}
+pub use sdr_remote_core::device_name::Choice;
+use sdr_remote_core::device_name::choose;
 
 /// The input device chosen under this name, and how it was found.
 fn find_input(host: &cpal::Host, name: &str) -> Result<(Option<cpal::Device>, Choice)> {
     let devices: Vec<cpal::Device> = host.input_devices()?.collect();
     let names: Vec<String> = devices.iter().map(|d| d.name().unwrap_or_default()).collect();
-    let choice = choose_input(&names, name);
+    let choice = choose(&names, name);
     let device = match choice {
         Choice::Exact(i) | Choice::Renumbered(i) => devices.into_iter().nth(i),
         Choice::Ambiguous(_) | Choice::Missing => None,
@@ -287,20 +246,34 @@ impl ClientAudio {
         };
         let output_device = match output_name {
             Some(name) if !name.is_empty() => {
-                let found = host.output_devices()?.find(|d| {
-                    d.name().map(|n| n == name).unwrap_or(false)
-                });
+                // As the microphone: the name, or the only one under another
+                // Windows number. Unlike it, a speaker may fall back.
+                let devices: Vec<cpal::Device> = host.output_devices()?.collect();
+                let names: Vec<String> = devices.iter().map(|d| d.name().unwrap_or_default()).collect();
+                let choice = choose(&names, name);
+                let found = match choice {
+                    Choice::Exact(i) | Choice::Renumbered(i) => devices.into_iter().nth(i),
+                    Choice::Ambiguous(_) | Choice::Missing => None,
+                };
+                if let (Some(d), Choice::Renumbered(_)) = (&found, choice) {
+                    info!("Client output: {} (matched '{}' without the Windows number)", d.name().unwrap_or_default(), name);
+                }
                 match found {
                     Some(d) => d,
                     None => {
                         let d = host.default_output_device().context("no default output device")?;
                         let got = d.name().unwrap_or_else(|_| "(unknown)".to_string());
-                        warn!(
-                            "Output device '{}' not found - using '{}' instead. \
-                             Windows renumbers USB devices, so a stored name can stop matching; \
-                             pick the output again in the settings to make this stick.",
-                            name, got
-                        );
+                        if let Choice::Ambiguous(n) = choice {
+                            warn!(
+                                "Output device '{}' matches {} devices without the Windows number: not guessed, using '{}' instead; pick the output again in the settings",
+                                name, n, got
+                            );
+                        } else {
+                            warn!(
+                                "Output device '{}' not found, not even under another Windows number: using '{}' instead; pick the output again in the settings",
+                                name, got
+                            );
+                        }
                         d
                     }
                 }
@@ -607,6 +580,10 @@ impl sdr_remote_logic::audio::AudioBackend for ClientAudio {
         self.playback_producer.occupied_len()
     }
 
+    fn capture_buffer_level(&self) -> Option<usize> {
+        Some(self.capture_consumer.occupied_len())
+    }
+
     fn set_capture_gate(&mut self, open: bool) {
         self.capture_gate.store(open, Ordering::Relaxed);
     }
@@ -771,21 +748,6 @@ mod tests {
         assert_eq!(opened.borrow_mut().last().cloned(), Some((None, None)));
     }
 
-    /// The choice: the name itself first; without the number only when exactly
-    /// one fits - two of the same codec are told apart by that number, and the
-    /// first in the list could be the other one.
-    #[test]
-    fn the_chosen_microphone_is_found_or_none_is_taken() {
-        let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let two = names(&["Microphone (Realtek(R) Audio)", "Microphone (2- USB Audio CODEC)", "Microphone (3- USB Audio CODEC)"]);
-        assert_eq!(choose_input(&two, "Microphone (3- USB Audio CODEC)"), Choice::Exact(2));
-        assert_eq!(choose_input(&two, "Microphone (4- USB Audio CODEC)"), Choice::Ambiguous(2), "none of two is taken");
-        let one = names(&["Microphone (Realtek(R) Audio)", "Microphone (RODE NT-USB)"]);
-        assert_eq!(choose_input(&one, "Microphone (2- RODE NT-USB)"), Choice::Renumbered(1), "the field case of 13-10");
-        assert_eq!(choose_input(&one, "Microphone (2- Jabra Link 380)"), Choice::Missing);
-        assert_eq!(choose_input(&[], "Microphone (2- RODE NT-USB)"), Choice::Missing);
-    }
-
     /// No other microphone than the chosen one: the default device is opened
     /// only when nothing is chosen (putting the old
     /// fallback back stayed green).
@@ -794,26 +756,9 @@ mod tests {
         let src = include_str!("audio.rs");
         let src = &src[..src.find("#[cfg(test)]").unwrap()];
         assert_eq!(src.matches("default_input_device()").count(), 1);
+        // The microphone and the speaker both find their device by the one
+        // rule (`sdr_remote_core::device_name::choose`).
+        assert_eq!(src.matches("choose(&names, name)").count(), 2);
         assert!(src.contains("_ => Some(host.default_input_device().context(\"no default input device\")?),"));
-    }
-
-    /// The Windows number in front of a USB device is the one thing ignored
-    /// when looking for the chosen microphone (build 188).
-    #[test]
-    fn only_the_windows_number_is_ignored() {
-        assert_eq!(without_windows_number("Microphone (2- USB Audio CODEC)"), "Microphone (USB Audio CODEC)");
-        assert_eq!(without_windows_number("Microphone (12- USB Audio CODEC)"), "Microphone (USB Audio CODEC)");
-        assert_eq!(
-            without_windows_number("Microphone (3- USB Audio CODEC)"),
-            without_windows_number("Microphone (2- USB Audio CODEC)")
-        );
-        // Anything else stays as it is: another device is another device.
-        assert_eq!(without_windows_number("Microphone (Realtek(R) Audio)"), "Microphone (Realtek(R) Audio)");
-        assert_eq!(without_windows_number("Headset (2 Pro)"), "Headset (2 Pro)");
-        assert_eq!(without_windows_number("No brackets"), "No brackets");
-        assert_ne!(
-            without_windows_number("Microphone (2- USB Audio CODEC)"),
-            without_windows_number("Microphone (2- Jabra Link 380)")
-        );
     }
 }

@@ -146,7 +146,7 @@ impl SdrRemoteApp {
 
     fn ble_target_label(&self) -> String {
         match self.ble_effective_target() {
-            BLE_TARGET_THETIS => "Thetis".to_string(),
+            BLE_TARGET_THETIS => self.radio_software_name().to_string(),
             t => self.yaesu_slot_label(t - 1),
         }
     }
@@ -271,7 +271,7 @@ impl SdrRemoteApp {
                 ui.label(rust_i18n::t!("screen_ble_ptt_target").to_string());
                 let effective = self.ble_effective_target();
                 let labels = [
-                    "Thetis".to_string(),
+                    self.radio_software_name().to_string(),
                     self.yaesu_slot_label(0),
                     self.yaesu_slot_label(1),
                 ];

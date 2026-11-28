@@ -135,8 +135,6 @@ pub struct ServerApp {
     ssb_switch_on_ptt: [bool; 2],
     memory_write_ack: [bool; 2],
     audio_channel: [u8; 2],
-    /// `ServerConfig::yaesu_rx_levels_tuned`: one box for both radios.
-    yaesu_rx_levels_tuned: bool,
     /// What model is on each slot's port, as far as the settings screen knows:
     /// remembered from last time, refreshed by a probe when a port is picked.
     /// `None` means nobody has answered on that port yet, and then the screen

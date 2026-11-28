@@ -3,6 +3,7 @@
 pub mod after_tx;
 pub mod audio;
 pub mod ble_ptt;
+pub mod buffer_view;
 pub mod commands;
 pub mod cw_keyer;
 pub mod engine;
@@ -17,6 +18,7 @@ pub mod rx_stream;
 pub mod loss_window;
 pub mod measure;
 pub mod path_name;
+pub mod radio_software;
 pub mod session_intent;
 pub mod sidetone;
 pub mod thetis_streams;

@@ -2,6 +2,8 @@
 
 pub mod cat_health;
 pub mod thetis_power;
+pub mod tuner_settings;
+pub mod yaesu_rx_gain;
 pub mod audio_channels;
 #[cfg(feature = "audio-stream")]
 pub mod audio_stream;
@@ -10,6 +12,7 @@ pub mod codec;
 pub mod control_ack;
 pub mod conf_layout;
 pub mod dev_mode;
+pub mod device_name;
 pub mod diagnose;
 pub mod filter_fit;
 pub mod ftx1_ex_chart;
@@ -17,6 +20,7 @@ pub mod jitter;
 pub mod oslang;
 pub mod path;
 pub mod protocol;
+pub mod radio_software;
 pub mod resample;
 pub mod rf2k_drive;
 pub mod rx_only_notice;
@@ -30,7 +34,7 @@ pub mod stream;
 pub use log as __log;
 
 /// ThetisLink version - shared by server and client
-pub const VERSION: &str = "2.14.1";
+pub const VERSION: &str = "2.14.2";
 
 /// Build number for dev builds - displayed alongside version for testing.
 /// Set to None for release builds (only show version).
@@ -131,6 +135,46 @@ pub const DEFAULT_SPECTRUM_BINS: usize = 8192;
 /// The largest FFT size the server runs, in K (a power of two). The server
 /// clamps a requested size to it and a client offers nothing above it.
 pub const MAX_FFT_SIZE_K: u16 = 512;
+
+/// The top of the clients' squelch slider, 0..=SQL_LEVEL_MAX: TCI's `sql_level`
+/// (-140..0 dB, Thetis and hpsdr-rs alike) moved up by this much. One number for
+/// the server's conversion, both desktop sliders and the MIDI mapping; until
+/// 2.14.2-dev build 5 the sliders and MIDI ran to 160, twenty steps that all
+/// meant 0 dB.
+pub const SQL_LEVEL_MAX: u16 = 140;
+
+/// The range of the AGC gain in dB (TCI `agc_gain`; Thetis clamps a setting to
+/// it). It travels on the wire as an i16 cast to u16, like the RIT offset. One
+/// range for the server, the desktop sliders and MIDI; until build 5 the
+/// sliders ran 0..120 and the server read the gain as unsigned, so a report
+/// below 0 dB was dropped.
+pub const AGC_GAIN_DB: std::ops::RangeInclusive<i16> = -20..=120;
+
+/// The lowest AGC gain a client offers and sends: the bottom of `AGC_GAIN_DB`
+/// for a server that says `Capabilities::SIGNED_AGC_GAIN`, 0 dB for any other
+/// (it would read a negative gain as 120).
+pub fn agc_gain_floor(server_signed_agc_gain: bool) -> i16 {
+    if server_signed_agc_gain { *AGC_GAIN_DB.start() } else { 0 }
+}
+
+/// The AGC gain a client's controls span, in dB: from `agc_gain_floor` to the
+/// top of `AGC_GAIN_DB`. The sliders and the MIDI knob all take it from here.
+pub fn agc_gain_range(server_signed_agc_gain: bool) -> std::ops::RangeInclusive<f32> {
+    agc_gain_floor(server_signed_agc_gain) as f32..=*AGC_GAIN_DB.end() as f32
+}
+
+#[cfg(test)]
+mod agc_gain_floor_tests {
+    /// Both positions: a server that reads signed dB gets the whole range, an
+    /// older one nothing below 0.
+    #[test]
+    fn below_zero_only_for_a_server_that_reads_it() {
+        assert_eq!(super::agc_gain_floor(true), -20);
+        assert_eq!(super::agc_gain_floor(false), 0);
+        assert_eq!(super::agc_gain_range(true), -20.0..=120.0);
+        assert_eq!(super::agc_gain_range(false), 0.0..=120.0);
+    }
+}
 
 /// Compute FFT size for a given DDC sample rate, targeting ~25 FPS with 87.5% overlap.
 /// Returns a power-of-two FFT size (minimum 4096).

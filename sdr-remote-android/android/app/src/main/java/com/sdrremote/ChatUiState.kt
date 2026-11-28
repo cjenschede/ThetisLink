@@ -32,6 +32,16 @@ data class ChatAnswerUi(
     val body: String,
 )
 
+/** The connected server's log for a problem report, as far as it arrived. */
+data class ServerReportUi(
+    val connected: Boolean,
+    /** Empty until all of it arrived. */
+    val text: String,
+    val failed: Boolean,
+    val have: Int,
+    val parts: Int,
+)
+
 /** Why the chat is not usable, when it is not. */
 enum class ChatOffline {
     /** Reachable. */

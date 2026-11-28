@@ -69,7 +69,7 @@
     <string name="settings_none">(geen)</string>
     <string name="settings_mic_tx_hint">Schakelt TX-profiel automatisch bij mic-wissel</string>
     <string name="settings_mic_gate_delay">Mic-gate-vertraging (experimenteel):</string>
-    <string name="settings_gate_thetis_mic">Thetis telefoonmic</string>
+    <string name="settings_gate_radio_software_mic">%1$s telefoonmic</string>
     <string name="settings_gate_yaesu_mic">Yaesu telefoonmic</string>
     <string name="settings_mic_gate_hint">PTT is direct; mic-audio opent na deze vertraging. Testbereik: 0-800 ms.</string>
     <string name="settings_dev_code">Code</string>
@@ -149,7 +149,7 @@
     <string name="radio_power_shutdown">AFSLUITEN!</string>
     <string name="radio_power_hold">VASTHOUDEN...</string>
     <string name="radio_power_starting">STARTEN...</string>
-    <string name="radio_thetis_autostart">Thetis automatisch starten</string>
+    <string name="radio_thetis_autostart">%1$s automatisch starten</string>
     <string name="radio_power_on">AAN</string>
     <string name="radio_power_off">UIT</string>
     <string name="radio_tx_profile">TX-profiel:</string>
@@ -177,6 +177,14 @@
     <string name="main_yaesu_active_hint">Yaesu actief: ga naar Apparaten</string>
     <string name="main_yaesu_hint">Yaesu: ga naar Apparaten voor bediening</string>
     <string name="main_spectrum">Spectrum</string>
+    <string name="main_buffers">Buffers</string>
+    <string name="buffers_no_server">Deze server stuurt zijn zendbuffers niet (een oudere versie)</string>
+    <string name="buffer_1">TX 1 client</string>
+    <string name="buffer_2">TX 2 netwerk</string>
+    <string name="buffer_3">TX 3 radio</string>
+    <string name="buffer_rx_server">RX 1 server</string>
+    <string name="buffer_rx_jitter">RX 2 netwerk</string>
+    <string name="buffer_rx_ring">RX 3 afspelen</string>
     <string name="main_about">Over</string>
     <string name="main_wizard">Wizard</string>
     <string name="main_volume">Volume:</string>
@@ -185,7 +193,25 @@
     <string name="dev_no_devices">Geen apparaten geconfigureerd</string>
     <string name="dev_configure_hint">Configureer apparaten in de serverinstellingen.</string>
     <string name="dev_amplitec_current">"  Huidige: %1$s"</string>
-    <string name="dev_tuner_title">JC-4s Antenne-tuner</string>
+    <string name="dev_tuner_title">JC-Xs antennetuner(s)</string>
+    <string name="dev_tuner_live">Live:</string>
+    <string name="dev_tuner_yellow">geel</string>
+    <string name="dev_tuner_no_sample">(geen meting)</string>
+    <string name="dev_tuner_threshold">Drempel:</string>
+    <string name="dev_tuner_hysteresis">Hysterese:</string>
+    <string name="dev_tuner_min_press">Min. druktijd:</string>
+    <string name="dev_tuner_min_tune">Min. afstemtijd:</string>
+    <string name="dev_tuner_tuned_below">Afgestemd onder:</string>
+    <string name="dev_tuner_edges">Randen:</string>
+    <string name="dev_tuner_active">actief &lt;</string>
+    <string name="dev_tuner_idle">rust &gt;</string>
+    <string name="dev_tuner_clamped">! begrensd</string>
+    <string name="dev_tuner_threshold_hover">Schakelniveau op de gele draad. Onder de drempel min de halve hysterese telt de tuner als bezig met afstemmen, boven de drempel plus de helft als in rust.</string>
+    <string name="dev_tuner_hysteresis_hover">Breedte van de dode zone rond de drempel, zodat een onrustige gele draad niet heen en weer springt tussen afstemmen en rust.</string>
+    <string name="dev_tuner_min_press_hover">Houd de startknop minstens zo lang ingedrukt, gerekend vanaf het indrukken; hij wordt nooit losgelaten voordat de tuner het bevestigt. Vlak na het aanzetten heeft de tuner ongeveer een kwart seconde nodig. 0 = loslaten bij de bevestiging.</string>
+    <string name="dev_tuner_min_tune_hover">Wacht minstens zo lang na het indrukken voordat een terugkeer naar rust telt als het einde van het afstemmen. Het stelt alleen uit: het oordeelt niet of de tuner afstemde. 0 = de eerste terugkeer naar rust nemen.</string>
+    <string name="dev_tuner_tuned_below_hover">Na het afstemmen moet de gele draad onder dit niveau zakken, anders telt het afstemmen als mislukt. De tuner rust rond 5 V voor zijn eerste echte afstemming en duidelijk lager erna (rond 3,3 V op een gemeten JC-4s; het hangt af van de tuner en de bedrading). Lees Live vlak na het aanzetten en na een afstemming die echt lukte, en zet het ertussen. 0 = geen controle.</string>
+    <string name="dev_tuner_clamped_hover">Drempel en hysterese vallen buiten het bereikbare gebied van de gele draad. Verlaag de hysterese of zet de drempel verder van de grens.</string>
     <string name="dev_status_label">Status:</string>
     <string name="dev_abort">Afbreken</string>
     <string name="dev_tuner_unavailable">Tuner niet beschikbaar op huidige antenne</string>
@@ -236,7 +262,7 @@
     <string name="dev_radio_locked">Radiowissel vergrendeld tijdens TX</string>
     <string name="dev_yaesu_active_label">Yaesu actief:</string>
     <string name="dev_audio_label">Audio:</string>
-    <string name="dev_thetis_off">Thetis uit</string>
+    <string name="dev_radio_software_off">%1$s uit</string>
     <string name="dev_audio_on">audio aan</string>
     <string name="dev_freq_title">Frequentie (MHz)</string>
     <string name="dev_scan">Scannen</string>
@@ -305,6 +331,21 @@
     <string name="chat_report_attach">Stuur mijn log en instellingen mee</string>
     <string name="chat_report_reading">de log en instellingen worden gelezen...</string>
     <string name="chat_report_attach_shown">Dit gaat er mee. Lees het even door voor je verstuurt: adressen, namen en alles wat op een wachtwoord leek zijn eruit gehaald, maar de laatste controle is aan jou.</string>
+    <string name="chat_report_attach_server">Stuur ook de log en instellingen van de verbonden server mee</string>
+    <string name="chat_report_server_waiting">de server wordt gevraagd...</string>
+    <string name="chat_report_server_ready">serverlog ontvangen (%1$d kB), op de server zelf opgeschoond</string>
+    <string name="chat_report_server_none">de server antwoordde niet: hij stuurt een rapport per 20 seconden; wacht even en druk opnieuw op lezen</string>
+    <string name="chat_report_server_failed">slechts %1$d van %2$d delen aangekomen: er gaat niets mee; probeer opnieuw</string>
+    <string name="chat_report_reread">opnieuw inlezen</string>
+    <string name="chat_report_server_shown">En dit komt van de server. Dat is daar opgeschoond, voordat het hierheen ging.</string>
+    <string name="chat_report_no_server">Niet verbonden met een server: het log van de server kan niet mee. Voor een goede melding zijn beide logs gewenst; verbind eerst.</string>
+    <string name="chat_report_confirm_title">Versturen zonder het log van de server?</string>
+    <string name="chat_report_confirm_no_server">Je bent niet verbonden met een server, dus zijn log gaat niet mee. Verbind eerst, dan gaat het wel mee.</string>
+    <string name="chat_report_confirm_left_out">Het vinkje voor het log van de server staat uit.</string>
+    <string name="chat_report_confirm_incomplete">Het log van de server is niet volledig aangekomen. Lees het opnieuw, of verstuur zonder.</string>
+    <string name="chat_report_confirm_cost">Een fout wordt meestal gevonden in de twee logs naast elkaar: zonder dat van de server is hij lastiger op te sporen en lastiger goed te beantwoorden.</string>
+    <string name="chat_report_confirm_back">Terug</string>
+    <string name="chat_report_confirm_send">Toch versturen</string>
     <string name="settings_roger">Rogerpiep</string>
     <string name="settings_roger_hint">Een kort toontje aan het eind van je uitzending. De zender blijft zolang aan, zodat het tegenstation hem hoort. Nooit in data- of digitale modes.</string>
     <string name="settings_roger_volume">Niveau</string>

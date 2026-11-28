@@ -277,6 +277,88 @@ pub fn describe(
     out
 }
 
+/// What a report holds of the other side: the server's log on a client, and
+/// on the server no client at all. Both are wanted for a good report - a fault
+/// is mostly read in the two logs side by side - so a report says which of the
+/// two it carries and why the other is missing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtherSide<'a> {
+    /// The server's log arrived; already cleaned on the server itself.
+    ServerLog(&'a str),
+    /// Asked for, and only `have` of `parts` parts arrived.
+    ServerLogIncomplete { have: u16, parts: u16 },
+    /// The reporter left the server's log out.
+    ServerLogLeftOut,
+    /// A client that was not connected to a server.
+    NoServer,
+    /// Sent from the server's own window: no client's log comes along.
+    FromTheServer,
+}
+
+impl OtherSide<'_> {
+    /// Whether the report carries both sides. A front end asks before sending
+    /// when it does not, and the server says beforehand that it cannot.
+    pub fn complete(&self) -> bool {
+        matches!(self, OtherSide::ServerLog(_))
+    }
+}
+
+/// What a report holds of the other side, from what a report form knows: one
+/// rule for the desktop, the server's window and the phone.
+///
+/// `connected` is a link to a server now, `text` the server's log as far as it
+/// arrived, `failed` how a transfer ended that did not bring it: (arrived,
+/// expected). Text that arrived counts even if the link dropped afterwards.
+pub fn other_side<'a>(
+    this_is_the_server: bool,
+    attach_server: bool,
+    connected: bool,
+    text: Option<&'a str>,
+    failed: Option<(u16, u16)>,
+) -> OtherSide<'a> {
+    if this_is_the_server {
+        return OtherSide::FromTheServer;
+    }
+    if !attach_server {
+        return if connected || text.is_some() { OtherSide::ServerLogLeftOut } else { OtherSide::NoServer };
+    }
+    match (text, connected) {
+        (Some(t), _) => OtherSide::ServerLog(t),
+        (None, false) if failed.is_none() => OtherSide::NoServer,
+        (None, _) => {
+            let (have, parts) = failed.unwrap_or((0, 0));
+            OtherSide::ServerLogIncomplete { have, parts }
+        }
+    }
+}
+
+/// Add what the report holds of the other side to `report` (from [`describe`]).
+///
+/// Appended rather than merged: two machines, two logs, and which line came
+/// from where is the first thing anybody reading this needs to know. A missing
+/// log is written down too, with the reason: a report that says nothing about
+/// it reads as if nobody thought of it.
+pub fn add_other_side(report: &mut String, other: OtherSide) {
+    match other {
+        OtherSide::ServerLog(t) => {
+            report.push_str("\n\n--- the server, on its own machine ---\n");
+            report.push_str(t);
+        }
+        OtherSide::ServerLogIncomplete { have, parts } => report.push_str(&format!(
+            "\n\n--- the server's log was requested but did not arrive ({have} of {parts} parts) ---\n"
+        )),
+        OtherSide::ServerLogLeftOut => {
+            report.push_str("\n\n--- the server's log was left out by the reporter ---\n")
+        }
+        OtherSide::NoServer => {
+            report.push_str("\n\n--- not connected to a server: the server's log is not included ---\n")
+        }
+        OtherSide::FromTheServer => {
+            report.push_str("\n\n--- sent from the server: no client's log is included ---\n")
+        }
+    }
+}
+
 /// The station's own server address, taken from the settings being attached.
 ///
 /// Derived here rather than passed in, and that is the point: every caller
@@ -609,6 +691,41 @@ pub fn read_tail(path: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    /// Every report says what it holds of the other side, and only the server's
+    /// log counts as both sides.
+    #[test]
+    fn a_report_says_what_it_holds_of_the_other_side() {
+        let cases = [
+            (OtherSide::ServerLog("server lines"), "--- the server, on its own machine ---\nserver lines", true),
+            (OtherSide::ServerLogIncomplete { have: 3, parts: 9 }, "did not arrive (3 of 9 parts)", false),
+            (OtherSide::ServerLogLeftOut, "left out by the reporter", false),
+            (OtherSide::NoServer, "not connected to a server", false),
+            (OtherSide::FromTheServer, "sent from the server: no client's log", false),
+        ];
+        for (other, says, complete) in cases {
+            let mut r = describe("it hums", "", "2.14.2", "test", None);
+            let before = r.clone();
+            add_other_side(&mut r, other);
+            assert!(r.starts_with(&before) && r.contains(says), "{other:?}: {r}");
+            assert_eq!(other.complete(), complete, "{other:?}");
+        }
+    }
+
+    /// The one rule for what a form holds of the other side.
+    #[test]
+    fn what_a_form_holds_of_the_other_side() {
+        use OtherSide::*;
+        assert_eq!(other_side(true, true, true, Some("x"), None), FromTheServer, "the server's own window");
+        assert_eq!(other_side(false, true, true, Some("x"), None), ServerLog("x"));
+        assert_eq!(other_side(false, true, false, Some("x"), None), ServerLog("x"), "arrived, then the link went");
+        assert_eq!(other_side(false, false, true, None, None), ServerLogLeftOut);
+        assert_eq!(other_side(false, false, false, None, None), NoServer);
+        assert_eq!(other_side(false, true, false, None, None), NoServer);
+        assert_eq!(other_side(false, true, true, None, Some((2, 5))), ServerLogIncomplete { have: 2, parts: 5 });
+        assert_eq!(other_side(false, true, false, None, Some((2, 5))), ServerLogIncomplete { have: 2, parts: 5 }, "asked, then the link went");
+        assert_eq!(other_side(false, true, true, None, None), ServerLogIncomplete { have: 0, parts: 0 }, "still on its way");
+    }
+
     use super::*;
 
     /// IPv6 addresses leave a report as `<ip>`, in every shape a log writes

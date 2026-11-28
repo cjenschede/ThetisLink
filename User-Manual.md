@@ -1,4 +1,4 @@
-﻿# ThetisLink v2.14.1: Gebruikershandleiding
+﻿# ThetisLink v2.14.2: Gebruikershandleiding
 
 ## Inhoudsopgave
 
@@ -7,25 +7,33 @@
 3. [Server starten](#server-starten)
 4. [Client verbinden](#client-verbinden)
 5. [Internet-remote via relay](#internet-remote-via-relay-v240)
-6. [Bediening](#bediening)
-7. [Apparaten](#apparaten)
-8. [Yaesu FT-991A / FTX-1](#yaesu-ft-991a--ftx-1)
-9. [Diversity ontvangst](#diversity-ontvangst)
-10. [DX Cluster](#dx-cluster)
-11. [Macro's](#macros)
-12. [Naamconventies](#naamconventies)
+6. [Chat en probleem melden](#chat-en-probleem-melden-v290)
+7. [Bediening](#bediening)
+8. [Apparaten](#apparaten)
+9. [Yaesu FT-991A / FTX-1](#yaesu-ft-991a--ftx-1)
+10. [Diversity ontvangst](#diversity-ontvangst)
+11. [DX Cluster](#dx-cluster)
+12. [Macro's](#macros)
+13. [Naamconventies](#naamconventies)
+14. [Probleemoplossing](#probleemoplossing)
+15. [Versiegeschiedenis](#versiegeschiedenis)
 
 ---
 
 ## Overzicht
 
-ThetisLink is een remote bediening voor Thetis: welke radio Thetis bedient, is de radio die je bedient. Het bestaat uit:
+ThetisLink is een remote bediening voor je SDR en werkt met twee SDR-programma's:
 
-- **ThetisLink Server**: draait op de Thetis PC (Windows), bestuurt de radio via TCI
-- **ThetisLink Client**: desktop client (Windows; op macOS vanaf broncode, experimenteel) met spectrum, waterval en volledige bediening
+- **Thetis**: de referentie. Alles wat ThetisLink kan, kan het met Thetis.
+- **hpsdr-rs**: een TCI-server voor HPSDR-radio's van een andere maker, op Windows, op Linux en op een Raspberry Pi. Nog in ontwikkeling, net als hpsdr-rs zelf: de basis werkt, nog niet alles wat ThetisLink met Thetis kan, kan al met hpsdr-rs (zie hieronder).
+
+Welke radio dat programma bedient, is de radio die je bedient. Waar deze handleiding Thetis zegt, bedoelt ze Thetis; wat voor hpsdr-rs geldt, staat erbij. ThetisLink bestaat uit:
+
+- **ThetisLink Server**: draait naast het SDR-programma (Windows; Linux op een pc of Raspberry Pi), bestuurt de radio via TCI
+- **ThetisLink Client**: desktop client (Windows en Linux; op macOS vanaf broncode, experimenteel) met spectrum, waterval en volledige bediening
 - **ThetisLink Android**: mobiele client app
 
-De server communiceert met Thetis via TCI WebSocket voor zowel besturing als audio. Audio wordt via Opus codec over de versleutelde QUIC-verbinding verzonden met minimale latency.
+De server communiceert met het SDR-programma via TCI WebSocket voor zowel besturing als audio. Audio wordt via Opus codec over de versleutelde QUIC-verbinding verzonden met minimale latency.
 
 ### Thetis versie
 
@@ -40,6 +48,16 @@ Optioneel is er de **PA3GHM Thetis fork** met ThetisLink-specifieke uitbreidinge
 - Filter-preset push (`rx_filter_preset_ex`), per-RX DDC-rate push (`ddc_sample_rate_ex`)
 - Extra TCI `_ex` commando's voor NB2, AGC-auto, VFO-swap, FM-deviation, step/preamp att
 
+**hpsdr-rs (in ontwikkeling, v2.14.2).** In plaats van Thetis kan de server ook met hpsdr-rs werken, een TCI-server voor
+HPSDR-radio's van een andere maker, op Windows, op Linux en op een Raspberry Pi. Die ondersteuning is nog in ontwikkeling,
+net als hpsdr-rs zelf. De server
+herkent hpsdr-rs aan de regel waarmee het zich meldt, en elk scherm noemt de radiosoftware dan bij zijn naam: het
+radiotabblad heet *hpsdr* en "Thetis automatisch starten" heet naar de software. Wat hpsdr-rs niet aanneemt (aan/uit,
+automatisch starten, APF, auto-AGC, diversity en VFO-sync) is grijs en stuurt niets. Bij zenden vult de server eerst 130 ms voordat hij de eerste
+audiovraag van een over beantwoordt, zodat een laat pakketje uit die voorraad komt in plaats van een gat te geven; dat
+kost 130 ms aan het begin van elke over. De server beantwoordt een audiovraag alleen zolang een ThetisLink-client de PTT
+heeft, dus wie hpsdr-rs zelf laat zenden houdt zijn eigen microfoon.
+
 ### Distributie
 
 ThetisLink wordt gedistribueerd als een zip bestand met de volgende inhoud (de twee Linux-pakketten zijn aparte downloads ernaast, zie de installatiehandleiding):
@@ -48,7 +66,7 @@ ThetisLink wordt gedistribueerd als een zip bestand met de volgende inhoud (de t
 |---------|-------------|
 | `ThetisLink-Server.exe` | Server executable (Windows) |
 | `ThetisLink-Client.exe` | Desktop client executable |
-| `ThetisLink-2.14.1.apk` | Android client app |
+| `ThetisLink-2.14.2.apk` | Android client app |
 | `Installatie.md`, `Installatie.pdf` | Installatiehandleiding (Nederlands) |
 | `User-Manual.md`, `User-Manual.pdf` | Gebruikershandleiding (Nederlands, dit document) |
 | `Technische-Referentie.md`, `Technische-Referentie.pdf` | Technische referentie (Nederlands) |
@@ -70,8 +88,8 @@ ThetisLink wordt gedistribueerd als een zip bestand met de volgende inhoud (de t
 
 ### Systeemvereisten
 
-- **Server:** Windows 10/11, Thetis v2.10.3.15 of PA3GHM fork, en een SDR die Thetis ondersteunt
-- **Client:** Windows of Android 8+ (macOS vanaf broncode, experimenteel)
+- **Server:** Windows 10/11 of Linux (x86_64, Raspberry Pi), met Thetis v2.10.3.15 of de PA3GHM fork op Windows, of hpsdr-rs (in ontwikkeling) op Windows of Linux, en een SDR die dat programma ondersteunt
+- **Client:** Windows, Linux (in ontwikkeling) of Android 8+ (macOS vanaf broncode, experimenteel)
 - **Netwerk:** WiFi of LAN, UDP poort 4580
 
 ---
@@ -137,6 +155,17 @@ amplitec_label6=UltraBeam
 > **Belangrijk:** Zie [Naamconventies](#naamconventies) voor speciale integraties.
 
 ---
+
+### COM-poorten die een ander nummer krijgen (Windows, v2.14.2)
+
+Windows geeft een USB-serieel apparaat soms een ander COM-nummer, bijvoorbeeld na het omzetten van een kabel naar een
+andere USB-poort of hub. De server bewaart bij **Save & Start** daarom naast het COM-nummer ook welk apparaat erachter zit
+(fabrikant, product en, als het apparaat er een heeft, zijn serienummer), en zoekt de poort bij de start op dat apparaat.
+Is de poort verhuisd, dan neemt de server het nieuwe nummer en schrijft het terug; het log noemt per poort welk apparaat
+het is. Kan hij het niet zeker weten (twee gelijke apparaten zonder serienummer), dan gokt hij niet en blijft het oude
+nummer staan. Een geluidsapparaat dat onder een ander Windows-nummer terugkomt ("5- USB Audio CODEC" in plaats van
+"2- USB Audio CODEC") wordt op dezelfde manier herkend, door de server en door de desktopclient. Op Linux was dit al zo:
+daar staat de naam van het apparaat zelf in de instellingen.
 
 ## Server starten
 
@@ -306,7 +335,7 @@ Er zijn twee vinkjes: akkoord, en dat je 16 jaar of ouder bent. Onder de 16 moet
 
 ### Wat er bewaard wordt, en hoe lang
 
-Je gekozen naam en je berichten, met het tijdstip. Berichten verdwijnen na 90 dagen, en **eerder als de opslagruimte vol raakt**: dan gaan de oudste het eerst. De beheerder kan alle berichten op de server lezen.
+Je gekozen naam en je berichten, met het tijdstip, en sinds v2.14.2 tot welk bericht je station gelezen heeft (voor de teller op de chatknop; dat verdwijnt als je de chat verlaat). Berichten verdwijnen na 90 dagen, en **eerder als de opslagruimte vol raakt**: dan gaan de oudste het eerst. De beheerder kan alle berichten op de server lezen.
 
 Je kunt het altijd intrekken. *Verlaat de chat* haalt je naam weg; je berichten blijven staan zonder naam, zodat gesprekken van anderen leesbaar blijven. Schreef je je roepletter in de **tekst** van een bericht, dan staat die er nog: daarvoor is *verlaat de chat en verwijder mijn berichten*.
 
@@ -317,6 +346,12 @@ Wil je weten wat er over je bewaard wordt, vraag het de beheerder; zijn adres st
 Eén ruimte, geen kanalen en geen privéberichten. Elk bericht heeft een tijd, en met **antwoord** kun je op één bepaald bericht reageren, dat verschijnt er dan boven als geciteerde regel. Eén niveau diep: een gesprek blijft een lijst die je van boven naar beneden leest.
 
 **Een tikfout mag je vijftien minuten lang zelf verbeteren.** *Wijzig* bij je eigen bericht zet de tekst terug in het invoerveld; versturen bewaart de verbetering, en bij iedereen wordt het bericht bijgewerkt met *(gewijzigd)* erachter. Na dat kwartier is de knop weg: anderen hebben dan op de tekst gereageerd zoals hij er stond.
+
+**Ongelezen berichten (v2.14.2).** Achter **Chat** staat tussen haakjes hoeveel berichten jouw station nog niet gelezen
+heeft. De chatdienst houdt dat bij per station, dus het getal is op elke client hetzelfde: lees je op de telefoon, dan
+verdwijnt het ook op de desktop. Het staat er kort na het starten van het programma, zonder dat je de chat opent. Een
+bericht telt als gelezen als het nieuwste bericht vijf seconden in beeld was met het chatvenster vooraan (op de
+telefoon: de app op de voorgrond); een venster dat open staat maar achter een ander ligt, leest niets.
 
 **Op Android** is de chat een tabblad naast *Radio* en *Apparaten*, met het aantal ongelezen berichten erop. Alles werkt zoals op de desktop. Een melding vanaf de telefoon neemt het log van de app mee (het eigen systeemlog van Android voor de app en het eigen logbestand van de app) en de instellingen van de app, en het meldformulier zegt dat; alleen de beheerder ziet ze. Zolang het chattabblad open is, pauzeert het spectrum, net als op het apparatenscherm.
 
@@ -340,7 +375,14 @@ De knop zit in het chatvenster en werkt ook als je niet meedoet aan het gesprek.
 
 **Je beschrijving is de melding.** Wat je aan het doen was, wat je verwachtte en wat er in plaats daarvan gebeurde, dat staat in geen enkel logbestand en is precies het deel dat niemand anders kan invullen. De verstuurknop wacht tot er iets staat.
 
-**De log en je instellingen zijn een bijlage met een vinkje.** Dat staat aan, want zonder bijlage zijn de meeste problemen niet te achterhalen, maar het is een vinkje, en zolang het uit staat wordt er niets van je schijf gelezen. Ben je met een server verbonden, dan is er een **tweede vinkje voor de log en instellingen van die server**; die worden op de server zelf opgeschoond voordat ze naar je client komen.
+**De log en je instellingen zijn een bijlage met een vinkje.** Dat staat aan, want zonder bijlage zijn de meeste problemen niet te achterhalen, maar het is een vinkje, en zolang het uit staat wordt er niets van je schijf gelezen. Ben je met een server verbonden, dan is er een **tweede vinkje voor de log en instellingen van die server**; die worden op de server zelf opgeschoond voordat ze naar je client komen. Sinds v2.14.2 kan dat ook vanaf de telefoon.
+
+**Beide logs maken een goede melding (v2.14.2).** Een fout is meestal te vinden in de log van de client en die van de
+server naast elkaar. Ben je niet verbonden, dan zegt het formulier dat bovenaan; verbind je terwijl het open staat, dan
+haalt het de log van de server alsnog op. Verstuur je zonder de log van de server (niet verbonden, het vinkje uit, of
+een log die niet volledig aankwam), dan vraagt een venster eerst of je dat zeker wilt, met de reden erbij. Op de server
+zelf zegt het formulier dat een melding vanaf een client die met deze server verbonden is vollediger is, want dan gaan
+beide logs mee. Onderaan elke melding staat wat er van de andere kant bij zit, of waarom het ontbreekt.
 
 Vóór verzending zie je precies wat er weggaat. **Lees dat na**: het is je laatste kans om iets tegen te houden, en het is de eigenlijke waarborg. Opschonen is nooit volledig.
 
@@ -508,6 +550,15 @@ Het bereik is **0–8 kHz**. De TX-audio loopt op 16 kS/s, dus de modulatie kan 
 
 > **Tip:** tijdens zenden (PTT actief) worden mode-wijzigingen niet doorgegeven aan Thetis; de mode-knoppen zijn dan uitgegrijsd. Dat voorkomt een desync waarbij Thetis op de oude mode blijft staan terwijl de indicatie de nieuwe toont.
 
+### Live buffers (v2.14.2)
+
+Op het serverscherm van de desktopclient staat onder een uitklappijl **Buffers live**, en op de telefoon zit een knop
+**Buffers** naast *Spectrum*. Daar zie je de buffers van de audioketen live, over de laatste 30 seconden: op de bovenste
+regel de drie ontvangstbuffers (**RX 1 server**, **RX 2 netwerk**, **RX 3 afspelen**) en daaronder de drie zendbuffers
+(**TX 1 client**, **TX 2 netwerk**, **TX 3 radio**). Zo is te zien waar audio blijft hangen of opraakt, bijvoorbeeld
+tijdens een lange over. De server stuurt de buffers alleen zolang een scherm ze tekent; een oudere server stuurt ze niet,
+en dat staat er dan.
+
 ### Spectrum en waterval
 
 - **Zoom:** verstelbaar, geeft nauwkeuriger frequentieweergave
@@ -516,7 +567,7 @@ Het bereik is **0–8 kHz**. De TX-audio loopt op 16 kS/s, dus de modulatie kan 
 - **Auto Ref:** automatische referentieniveau-aanpassing op basis van ruisvloer
 - **Contrast:** waterval helderheid per band (wordt onthouden)
 - **Opvullen:** hoe zichtbaar het vlak onder de spectrumlijn is, van 0 (alleen de lijn) tot 100 (een vol vlak), standaard 15. Elke kolom krijgt de kleur van zijn top. Eén waarde voor alle spectrumpanelen: pas je hem in één aan, dan volgen de andere (wordt onthouden)
-- **FFT:** de frequentieresolutie van het spectrum en de waterval: Auto, of 32K tot en met 512K, afhankelijk van de DDC sample rate (groter geeft fijnere bins en een trager beeld). Het is één instelling per ontvanger voor elke client: de laatste client die een grootte kiest, het spectrum opent of opnieuw verbindt met het spectrum open, zet hem voor iedereen; de telefoon vraagt altijd 128K. Een client op Auto stuurt bij openen, opnieuw verbinden of terugkomen van een Yaesu niets en houdt wat de server draait; opnieuw Auto kiezen met het spectrum open zet de server terug (met het spectrum dicht gekozen, gaat Auto bij het openen niet mee). Een VRX-venster toont de grootte van zijn ontvanger en kan hem niet veranderen.
+- **FFT:** de frequentieresolutie van het spectrum en de waterval: Auto, of 32K tot en met 512K, afhankelijk van de DDC sample rate (groter geeft fijnere bins en een trager beeld). Het is één instelling per ontvanger voor elke client: de laatste client die een grootte kiest, het spectrum opent of opnieuw verbindt met het spectrum open, zet hem voor iedereen; de telefoon vraagt geen grootte en toont wat de server draait. Een client op Auto stuurt bij openen, opnieuw verbinden of terugkomen van een Yaesu niets en houdt wat de server draait; opnieuw Auto kiezen met het spectrum open zet de server terug (met het spectrum dicht gekozen, gaat Auto bij het openen niet mee). Een VRX-venster toont de grootte van zijn ontvanger en kan hem niet veranderen.
 - **DDC sample rate (v2.0.0):** dropdown voor de IQ-bandbreedte van de DDC. Stock Thetis biedt 384 kHz; met de PA3GHM fork kan per RX gekozen worden uit 48, 96, 192, 384, 768 of 1536 kHz. Hogere rates tonen meer spectrum maar belasten netwerk en CPU zwaarder.
 
 **Server-side CTUN auto-recenter (v2.0.0, met fork):** als de fork-extensie `auto_recenter_ex` actief is, herrekent de server zelf de DDC-center wanneer de VFO snel buiten de huidige DDC-zone gaat. Geen handmatige actie nodig: het spectrum-venster volgt de VFO automatisch.
@@ -712,6 +763,13 @@ De server ondersteunt **tot zes fysieke tuners parallel**, elk via een eigen Ada
 Een timeout treedt op als de tuner binnen 3 s na GP2 HIGH niet ACK't (status **Timeout**), als de tune-cyclus binnen 30 s niet compleet is, als de tuner niet getuned heeft (stap 6), of als hij niet klaar was (stap 0; telkens status **Timeout**). Een **Tune OK** gaat terug naar idle als de gele draad later weer op of boven **Tuned below** rust (bij **Tuned below** boven 0), zoals na het uit- en weer aanzetten van de tuner. **Abort** breekt de cyclus af en zet GP2 weer LOW. Eén ADC-poll is rate-limited tot 100 ms per bord; de tuner-thread checkt expliciet de sample-timestamp om dubbel-tellen van rate-limited cached samples te voorkomen.
 
 **USB auto-reconnect:** zodra een bridge "Connected" is geweest en de verbinding daarna wegvalt (kabel los, slaap-modus, hub reset, …) probeert de tuner-thread elke 5 s zelfstandig opnieuw te openen. Een succesvolle reconnect reset de timer zodat een volgende drop direct opnieuw geprobeerd wordt: geen server-restart nodig.
+
+**Op afstand instellen (v2.14.2).** Het tabblad **JC-Xs antennetuner(s)** in de desktopclient en de app toont per tuner
+de live spanning van de gele draad en de vijf instellingen van het serverscherm: **Threshold**, **Hysteresis**,
+**Min press**, **Min tune time** en **Tuned below** (in de Nederlandse client: Drempel, Hysterese, Min. druktijd,
+Min. afstemtijd en Afgestemd onder), met dezelfde grenzen en uitleg. Een instelling die je in een client
+verandert, wordt op de server toegepast en bewaard, net alsof je hem op het serverscherm zette. Tegen een oudere server
+staan de waarden er niet.
 
 > **Tune-knop zichtbaarheid:** De Tune-knop in het hoofdscherm is alleen zichtbaar wanneer er ten minste één Amplitec label naar een woord verwijst dat een tuner herkent (`JC-4s`, `JC4s`, `JC-3s`, `JC3s`, of `Tuner`). De routing naar het juiste fysieke tuner-slot gebeurt automatisch op basis van de actieve Amplitec-A positie: zie [Naamconventies](#naamconventies).
 
@@ -1184,6 +1242,16 @@ van de radio, zodat de eerste lettergreep niet wegvalt en korte haperingen op ee
 mobiel netwerk geen stilte geven. Dat is 120 ms extra vertraging op elke Yaesu-zending
 (80 ms vóór 2.13.1).
 
+### Ontvangstniveau per radio (v2.14.2)
+
+De server zet het ontvangstniveau van elke Yaesu zelf, zodat de desktop, de telefoon, de niveaubalken en de opnames
+allemaal hetzelfde horen. Op het serverscherm heeft elke radio een rij **Yaesu N ontvangstversterking** met een schuif in
+dB, de knop **Niveau afstemmen** en **Standaard**. Stem de radio af op een station, laat een client naar die radio
+luisteren en druk op **Niveau afstemmen**: de server luistert drie seconden en zet de versterking zo dat de pieken op
+-10 dB uitkomen. Is er te weinig signaal of geen geluid, dan zegt de rij dat en verandert er niets. De waarde hoort bij de
+server, omdat Windows en Linux dezelfde radio op een ander niveau leveren. Zie ook de installatiegids. Een client van voor
+2.14.2 telt zijn eigen kleine correctie er nog bij op (ongeveer 6 dB voor een FT-991A, 2 dB voor een FTX-1).
+
 ### Configuratie
 
 ```
@@ -1268,7 +1336,7 @@ De client heeft een ingebouwde audio recorder en speler:
 
 - **Record** knop in de Server tab met per-kanaal checkboxes: **RX1**, **RX2**, **Yaesu 1**, **Yaesu 2**, **VRX1** en **VRX2** (v2.4.0); elk vakje verschijnt alleen als dat kanaal beschikbaar/ingeschakeld is. Selecteer welke kanalen je wilt opnemen
 - Opnames worden opgeslagen als WAV bestanden (mono) naast de client executable, met een timestamp in de bestandsnaam. De sample-rate volgt de [RX-bandbreedte](#rx-bandbreedte-smalbreed-v220)-instelling: 8 kHz (smal) of 16 kHz (breed)
-- Een opname van een Yaesu krijgt dezelfde ontvangstcorrectie als de luidspreker (niet het volume), zodat hij het niveau van het kanaal zelf heeft, los van de volumeschuif (2.13.1). Hoe groot die correctie is, hangt af van of de radio's zijn ingesteld volgens de installatiegids
+- Een opname van een Yaesu heeft het niveau van het kanaal zelf, los van de volumeschuif. Sinds 2.14.2 zet de server dat niveau (zie [Ontvangstniveau per radio](#ontvangstniveau-per-radio-v2142)); tegen een oudere server krijgt de opname dezelfde ontvangstcorrectie als de luidspreker, en hoe groot die is hangt af van of de radio's zijn ingesteld volgens de installatiegids (2.13.1)
 - **Play** knop speelt de laatste opname af:
   - **Zonder PTT:** het opgenomen geluid wordt via de speakers afgespeeld, gemixt met de ontvangst-audio
   - **Met PTT ingedrukt:** de opname vervangt de microfoon (TX inject): handig om je eigen modulatie te testen of een CQ-bericht te herhalen
@@ -1442,6 +1510,7 @@ Als het spectrum (lijn) en de waterval niet synchroon lopen bij het pannen, hers
 
 | Versie | Hoogtepunten |
 |---|---|
+| **2.14.2** | **hpsdr-rs bij zijn eigen naam, de live buffers, de tuners vanaf een client, en de chatteller per station.** De server herkent hpsdr-rs, elk scherm noemt het hpsdr, wat het niet aanneemt is grijs, en zenden erdoor hapert niet meer aan het begin van een over (130 ms voorraad). De zend- en ontvangstbuffers live op de desktop en de telefoon. De JC-4s/JC-3s-tuners met live spanning en vijf instellingen vanaf een client. De server zet het ontvangstniveau van elke Yaesu, met een knop die het niveau afstemt. De chatteller per station, op elke client hetzelfde en meteen na het starten. De telefoon stuurt bij een melding ook de log van de server mee, en elke client vraagt eerst als die ontbreekt. Op Windows vindt de server een COM-poort met een nieuw nummer terug. Werkt in beide richtingen met 2.14.1, 2.14.0, 2.13.1 en 2.13.2; stock Thetis v2.10.3.15 volstaat, de fork PA3GHM TL2-18 blijft gelden. |
 | **2.14.1** | **ThetisLink voor Linux als download, voor een pc en voor een Raspberry Pi.** De server en de desktopclient komen als kant-en-klaar pakket voor x86_64 en voor 64-bit ARM (glibc 2.35 of nieuwer), naast de ZIP; geen bouwgereedschap nodig. Een SPE-versterker aan een Linux-server gaat aan. Niets veranderd op de draad; werkt met 2.14.0, 2.13.1 en 2.13.2. |
 | **2.14.0** | **Een TUNE die met zijn client uitgaat, het volume op de schaal van Thetis, en ThetisLink op Linux.** Een TUNE die je vanaf een client start, gaat uit als die client weggaat; de TUNE-knop toont op desktop en telefoon wat Thetis doet. Het volume is de stand van Thetis: 50 % in de client is 50 in Thetis, en elk scherm volgt ook 0 %. Op de telefoon gaat een schuif na het loslaten terug naar wat de radio of de PA vasthoudt. Een Yaesu die na de server aangaat, hapert niet meer. De server en de desktopclient zijn op Linux te bouwen; de server werkt daar samen met hpsdr-rs, beide nog in ontwikkeling (zie de installatiehandleiding). Werkt met 2.13.1 en 2.13.2 in beide richtingen. |
 | **2.13.2** | **Het zendspectrum van een Yaesu, een tuner die zegt dat hij niet tunede, en seriële apparaten die terugkomen.** De desktopclient toont in de EQ-sectie van een Yaesu het zendspectrum: wat de encoder werkelijk verstuurt, live en als gemiddelde van de laatste doorgang, met de EQ-curve erover. Een StockCorner-tuner op een MCP2221A doet de eerste tune na het inschakelen goed, meldt een tune die niet tunede als mislukt (**Tuned below**, standaard 4,5 V, 0 = uit) en wordt niet ingedrukt als hij uit staat. De UltraBeam en de SPE Expert komen vanzelf terug na een opnieuw ingestoken USB-kabel, of als ze na de server worden aangezet. Werkt met 2.13.1, in beide richtingen. |

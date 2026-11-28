@@ -72,6 +72,9 @@ pub struct TxLoss {
     /// Second frames a playout tick pulled to rebuild Thetis's ring (build 193).
     extra: u32,
     since: Instant,
+    /// The live view this chain notes in, and the units of its ring level:
+    /// samples per ms for Thetis's TCI ring, 1 for a radio's card (already ms).
+    view: Option<(Arc<crate::buffer_view::BufferViews>, sdr_remote_core::protocol::BufferViewTarget, u64)>,
 }
 
 impl TxLoss {
@@ -86,7 +89,33 @@ impl TxLoss {
             seen: [0; 5],
             extra: 0,
             since: Instant::now(),
+            view: None,
         }
+    }
+
+    /// Note this chain's buffers in the live view after every tick
+    /// (`buffer_view`, build 5): `per_ms` is the ring level's samples per ms.
+    pub fn with_view(mut self, views: Arc<crate::buffer_view::BufferViews>,
+                     target: sdr_remote_core::protocol::BufferViewTarget, per_ms: u64) -> Self {
+        self.view = Some((views, target, per_ms.max(1)));
+        self
+    }
+
+    /// After a tick: the buffer, the ring and the running totals, in the view.
+    /// Atomics only (`BufferViews::note`). Only a tick of a transmission: one
+    /// that played audio or has some waiting (`transmitting`); an idle chain
+    /// is not noted, so it stops counting as active and its view stops.
+    fn note_view(&self, jb: &JitterBuffer, trim: &PauseTrim, ring: Option<(u64, u64)>) {
+        let Some((views, target, per_ms)) = &self.view else { return };
+        let (in_pause, by_fallback) = trim.totals();
+        views.note(*target, crate::buffer_view::Noted {
+            target_frames: jb.target_depth(),
+            depth_frames: jb.depth() as u32,
+            lead_ms: ring.map(|(level, _)| level / per_ms),
+            in_pause,
+            by_fallback,
+            thrown: jb.stats_capped,
+        });
     }
 
     /// The buffer after a tick: its target and how much it holds. Thetis's
@@ -375,6 +404,9 @@ pub fn play_tick(
         }
     }
     loss.note_buffer(jitter);
+    if crate::buffer_view::transmitting(!out.pcm.is_empty(), jitter.depth()) {
+        loss.note_view(jitter, trim, ring);
+    }
     out
 }
 
@@ -402,6 +434,7 @@ pub async fn radio_tx_task(
     // The rate the radio's sound card plays at; it can open later, at its own.
     tx_rate: crate::yaesu::OpenRate,
     released: tokio::sync::mpsc::UnboundedSender<ReleasePlayed>,
+    views: Arc<crate::buffer_view::BufferViews>,
 ) {
     let mut decoder = match StreamDecoder::new() {
         Ok(d) => d,
@@ -427,7 +460,8 @@ pub async fn radio_tx_task(
     let mut jitter = JitterBuffer::for_transmit(TX_MIN_DEPTH, TX_MAX_DEPTH);
     let mut trim = PauseTrim::new(Instant::now());
     dev_info!("{}", buffer_line(label, None));
-    let mut loss = TxLoss::new(label);
+    // The card's level is in ms already.
+    let mut loss = TxLoss::new(label).with_view(views, crate::buffer_view::target_of(target), 1);
     let mut tick = tokio::time::interval(Duration::from_millis(20));
     let start = Instant::now();
     let mut over = timing.as_ref().map_or(0, |t| t.over());
@@ -712,11 +746,67 @@ mod tests {
         }
     }
 
+    /// What a tick notes in the live view is what the step holds: the buffer's
+    /// target and depth after the tick, the ring's level (not its threshold)
+    /// in ms at Thetis's 48 samples per ms, and the frames thrown above the cap.
+    #[test]
+    fn a_tick_notes_its_buffers_in_the_view() {
+        use crate::buffer_view::{BufferViews, THETIS_RING_SAMPLES_PER_MS};
+        use sdr_remote_core::protocol::BufferViewTarget;
+        let views = Arc::new(BufferViews::default());
+        let mut enc = OpusEncoderWideband::new().unwrap();
+        let mut seed = 3u32;
+        let mut jb = JitterBuffer::for_transmit(TX_MIN_DEPTH, TX_MAX_DEPTH);
+        let mut dec = StreamDecoder::new().unwrap();
+        let mut loss = TxLoss::new("test").with_view(views.clone(), BufferViewTarget::Thetis, THETIS_RING_SAMPLES_PER_MS);
+        let mut trim = PauseTrim::new(Instant::now());
+        // More than the cap holds, so some are thrown.
+        for seq in 0..30u32 {
+            let opus = enc.encode(&speechlike(FRAME_SAMPLES_WIDEBAND, &mut seed)).unwrap();
+            jb.push(BufferedFrame { sequence: seq, timestamp: seq * 20, opus_data: opus, ptt: true, wideband: true }, seq as u64 * 20);
+        }
+        // The ring holds 480 samples (10 ms) against a threshold of 1920.
+        play_tick(&mut jb, &mut dec, &mut loss, &mut trim, Instant::now(), Some((480, 1920)));
+        let p = views.take();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].target, BufferViewTarget::Thetis);
+        assert!(jb.target_depth() != jb.depth() as u32, "target and depth told apart");
+        assert_eq!((p[0].target_frames as u32, p[0].depth_frames as usize), (jb.target_depth(), jb.depth()));
+        assert_eq!(p[0].lead_ms, Some(10), "the ring's level in ms");
+        assert!(jb.stats_capped > 0);
+        assert_eq!(p[0].thrown as u64, jb.stats_capped as u64);
+        let (in_pause, by_fallback) = trim.totals();
+        assert_eq!((p[0].in_pause as u64, p[0].by_fallback as u64), (in_pause, by_fallback));
+        // A frame let go by the fallback, its log line already said: the view
+        // carries the running total, not the count since the last line.
+        let t0 = Instant::now();
+        let mut fell_back = PauseTrim::new(t0);
+        let loud: Vec<i16> = (0..320).map(|i| if i % 2 == 0 { 10_000 } else { -10_000 }).collect();
+        for i in 0..30u64 {
+            fell_back.let_go(&loud, false, true, t0 + Duration::from_millis(i * 20));
+        }
+        assert!(!fell_back.let_go(&loud, true, true, t0 + Duration::from_millis(1_000)));
+        assert!(fell_back.let_go(&loud, true, true, t0 + Duration::from_millis(2_000)), "by the fallback");
+        assert_eq!(fell_back.counts_to_say(t0 + Duration::from_millis(12_000)), Some((0, 1)));
+        loss.note_view(&jb, &fell_back, None);
+        let p = views.take();
+        assert_eq!((p[0].in_pause, p[0].by_fallback), (0, 1));
+        // Without a view the step notes nothing.
+        let mut plain = TxLoss::new("test");
+        play_tick(&mut jb, &mut dec, &mut plain, &mut trim, Instant::now(), None);
+        assert!(views.take().is_empty());
+    }
+
     /// A radio's buffer catches up as Thetis's does (build 263): with a backlog
     /// a quiet frame goes and the next is played in its place, so a tick still
     /// gives one frame; speech is never let go before the floor is learned.
+    /// Its ticks are noted in its own slot of the view, with the card's level
+    /// in ms as the lead and the frames let go in a pause as a running total.
     #[test]
     fn a_radio_lets_a_quiet_frame_go_with_a_backlog() {
+        use crate::buffer_view::BufferViews;
+        use sdr_remote_core::protocol::BufferViewTarget;
+        let views = Arc::new(BufferViews::default());
         let mut enc = OpusEncoderWideband::new().unwrap();
         let mut seed = 5u32;
         let mut frame = |seq: u32| {
@@ -726,7 +816,9 @@ mod tests {
             enc.encode(&pcm).unwrap()
         };
         let mut jb = JitterBuffer::for_transmit(TX_MIN_DEPTH, TX_MAX_DEPTH);
-        let (mut dec, mut loss) = (StreamDecoder::new().unwrap(), TxLoss::new("test"));
+        let mut dec = StreamDecoder::new().unwrap();
+        // As a radio's task builds it: the card's level is in ms already.
+        let mut loss = TxLoss::new("test").with_view(views.clone(), crate::buffer_view::target_of(crate::session::TxTarget::Yaesu1), 1);
         let t0 = Instant::now();
         let mut trim = PauseTrim::new(t0);
         // A backlog of eight frames, then one a tick at the line's pace.
@@ -739,12 +831,26 @@ mod tests {
         let mut out = Vec::new();
         for i in 0..100u32 {
             push(&mut jb, 8 + i, frame(8 + i), 20 * i as u64);
-            out.push(play_tick(&mut jb, &mut dec, &mut loss, &mut trim, t0 + Duration::from_millis(20 * i as u64), None).pcm.len());
+            // The last tick alone in its interval, so the view is that tick.
+            if i == 99 {
+                let _ = views.take();
+            }
+            // The card holds 80 ms against a lead of 80: the lead stands, so
+            // the ring adds no frame.
+            out.push(play_tick(&mut jb, &mut dec, &mut loss, &mut trim, t0 + Duration::from_millis(20 * i as u64), Some((80, 80))).pcm.len());
         }
         let (in_pause, fallback) = trim.counts_to_say(t0 + Duration::from_secs(11)).expect("frames were let go");
         assert!(in_pause > 0 && fallback == 0, "in a pause {in_pause}, by the fallback {fallback}");
         assert!(out[2..].iter().all(|&n| n == 1), "one frame a tick, let go or not: {out:?}");
         assert!(jb.depth() < 8, "the backlog went: depth {}", jb.depth());
+        let p = views.take();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].target, BufferViewTarget::Radio1);
+        assert_eq!((p[0].target_frames as u32, p[0].depth_frames as usize), (jb.target_depth(), jb.depth()));
+        assert_eq!(p[0].lead_ms, Some(80), "the card's level, in ms as it is");
+        let (total_in_pause, total_by_fallback) = trim.totals();
+        assert!(total_in_pause > 0);
+        assert_eq!((p[0].in_pause as u64, p[0].by_fallback as u64), (total_in_pause, total_by_fallback));
     }
 
     /// The start and pause lines of Thetis and the radios come from one place,
@@ -783,6 +889,8 @@ mod tests {
             (task, "info!(\"{}\", buffer_line(label, None));"),
             (network, "crate::tx_recover::pause_line(\"Thetis\", in_pause, fallback)"),
             (task, "info!(\"{}\", pause_line(label, in_pause, fallback));"),
+            // Both note in the live view, each in its own slot.
+            (task, "let mut loss = TxLoss::new(label).with_view(views, crate::buffer_view::target_of(target), 1);"),
         ] {
             assert_eq!(src.matches(what).count(), 1, "{what}");
         }

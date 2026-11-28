@@ -316,6 +316,10 @@ impl AudioBackend for OboeAudioBackend {
         self.playback_producer.occupied_len()
     }
 
+    fn capture_buffer_level(&self) -> Option<usize> {
+        Some(self.capture_consumer.occupied_len())
+    }
+
     fn set_capture_gate(&mut self, open: bool) {
         self.capture_gate.store(open, Ordering::Relaxed);
     }

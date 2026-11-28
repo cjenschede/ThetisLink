@@ -5024,7 +5024,7 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-android"
-version = "2.14.1"
+version = "2.14.2"
 dependencies = [
  "android_logger",
  "anyhow",
@@ -5042,7 +5042,7 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-chat"
-version = "2.14.1"
+version = "2.14.2"
 dependencies = [
  "chrono",
  "eframe",
@@ -5058,7 +5058,7 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-client"
-version = "2.14.1"
+version = "2.14.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5090,7 +5090,7 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-core"
-version = "2.14.1"
+version = "2.14.2"
 dependencies = [
  "anyhow",
  "audiopus",
@@ -5116,7 +5116,7 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-logic"
-version = "2.14.1"
+version = "2.14.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5129,7 +5129,7 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-quic"
-version = "2.14.1"
+version = "2.14.2"
 dependencies = [
  "bytes",
  "log",
@@ -5143,7 +5143,7 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-relay"
-version = "2.14.1"
+version = "2.14.2"
 dependencies = [
  "futures-util",
  "log",
@@ -5155,7 +5155,7 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-server"
-version = "2.14.1"
+version = "2.14.2"
 dependencies = [
  "anyhow",
  "chrono",

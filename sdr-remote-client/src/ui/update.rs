@@ -297,7 +297,10 @@ impl eframe::App for SdrRemoteApp {
             // frame - a button that did nothing at all (2026-08-20). Without a
             // relay the window opens and says what the chat is, which is the
             // whole reason the button stayed.
-            self.chat.tick(&relay_url, ticket.as_deref(), self.chat_open);
+            // Read only while its window is in front, not merely open.
+            let looked_at = self.chat_open
+                && sdr_remote_chat::ChatPanel::window_looked_at(ctx, egui::ViewportId::from_hash_of(super::popouts::CHAT_VIEWPORT));
+            self.chat.tick(&relay_url, ticket.as_deref(), self.chat_open, looked_at);
         }
         if self.chat_open {
             self.render_chat_popout(ctx);
@@ -1051,7 +1054,8 @@ impl eframe::App for SdrRemoteApp {
             ui.horizontal(|ui| {
                 if self.thetis_configured {
                     ui.selectable_value(&mut self.active_tab, Tab::Radio, rust_i18n::t!("main_tab_radio").to_string());
-                    ui.selectable_value(&mut self.active_tab, Tab::Thetis, "Thetis");
+                    let name = self.radio_software_name();
+                    ui.selectable_value(&mut self.active_tab, Tab::Thetis, name);
                 }
                 ui.selectable_value(&mut self.active_tab, Tab::Server, rust_i18n::t!("main_tab_server").to_string());
                 ui.selectable_value(&mut self.active_tab, Tab::Devices, rust_i18n::t!("main_tab_devices").to_string());

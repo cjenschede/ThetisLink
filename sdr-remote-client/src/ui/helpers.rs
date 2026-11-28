@@ -108,79 +108,22 @@ fn wheel_notch(cur: f64, dir: f64, lo: f64, hi: f64, next: impl Fn(f64, f64) -> 
     ((nv - cur).abs() > f64::EPSILON).then_some(nv)
 }
 
-/// Collapsible-section header with a manually drawn filled
-/// triangle-chevron. Mirrored from `sdr-remote-server/src/ui/utils.rs`
-/// so client and server use the same visual style - no
-/// font-glyph dependency (egui's default font has no ▼/▶).
-///
-/// - `open == false`: right-pointing filled triangle (▶), collapsed
-/// - `open == true`:  down-pointing filled triangle (▼), expanded
-pub(super) fn chevron_label(
-    ui: &mut egui::Ui,
-    open: bool,
-    label: impl Into<egui::WidgetText>,
-) -> egui::Response {
-    let text: egui::WidgetText = label.into();
-    let chevron_size = ui.text_style_height(&egui::TextStyle::Button);
-    let spacing = ui.spacing().item_spacing.x;
-
-    let galley = text.into_galley(
-        ui,
-        Some(egui::TextWrapMode::Extend),
-        f32::INFINITY,
-        egui::TextStyle::Button,
-    );
-
-    let row_size = egui::vec2(
-        chevron_size + spacing + galley.size().x,
-        chevron_size.max(galley.size().y),
-    );
-    let (rect, response) = ui.allocate_exact_size(row_size, egui::Sense::click());
-
-    let color = if response.hovered() {
-        ui.visuals().widgets.hovered.fg_stroke.color
-    } else {
-        ui.visuals().text_color()
-    };
-
-    let chev_center = egui::pos2(rect.left() + chevron_size / 2.0, rect.center().y);
-    let scale = if response.hovered() { 1.35 } else { 1.0 };
-    let r = chevron_size * 0.28 * scale;
-    let points = if open {
-        vec![
-            egui::pos2(chev_center.x - r * 0.7, chev_center.y - r * 0.5),
-            egui::pos2(chev_center.x + r * 0.7, chev_center.y - r * 0.5),
-            egui::pos2(chev_center.x, chev_center.y + r * 1.0),
-        ]
-    } else {
-        vec![
-            egui::pos2(chev_center.x - r * 0.5, chev_center.y - r * 0.7),
-            egui::pos2(chev_center.x - r * 0.5, chev_center.y + r * 0.7),
-            egui::pos2(chev_center.x + r * 1.0, chev_center.y),
-        ]
-    };
-    ui.painter()
-        .add(egui::Shape::convex_polygon(points, color, egui::Stroke::NONE));
-
-    let label_pos = egui::pos2(
-        rect.left() + chevron_size + spacing,
-        rect.center().y - galley.size().y / 2.0,
-    );
-    ui.painter().galley(label_pos, galley, color);
-
-    response
+impl SdrRemoteApp {
+    /// The name of the radio software behind the server, as every screen of
+    /// the desktop says it: "hpsdr" or "Thetis" (one source,
+    /// `sdr_remote_core::radio_software::name`).
+    pub(super) fn radio_software_name(&self) -> &'static str {
+        sdr_remote_core::radio_software::name(self.radio_name_is_hpsdr_rs)
+    }
 }
 
-/// A group of settings behind a chevron - so what belongs together is seen to
+/// A group of settings behind an arrow - so what belongs together is seen to
 /// belong together on a tab that keeps growing.
 ///
-/// Every group has exactly one line above it and exactly one below, open or
-/// closed, and the one below is always under the last thing that belongs to
-/// it: under the chevron when closed, under the last row when open
-/// (2026-09-18). This draws the one below. The one above is the caller's
-/// (`rule` in front of the call) - unless another group comes directly
-/// before, whose line below is then this group's line above, so two groups
-/// in a row share one line instead of showing two.
+/// Every arrow is between two lines (`sdr_remote_theme::fold`, 2026-11-27):
+/// the one above is drawn unless a line is directly above it already (a
+/// `rule`, or the line under the group before), the one below is under the
+/// last thing that belongs to the group.
 ///
 /// The set of open groups goes in by value and comes back with a click
 /// applied and saved (`FoldsOpen::toggle`), so the body can borrow whatever
@@ -195,29 +138,12 @@ pub(super) fn settings_group(
     settings_group_with(ui, groups, group, title, |_| (), body).0
 }
 
-/// A remembered chevron without the lines of a group, for the fold-outs in
-/// the popouts and panels (build 199): the same arrow, and a click applied
-/// and saved. The caller draws the body under `is_open`, with its own
-/// spacing: `self.folds_open = fold(ui, self.folds_open, Fold::X, title);`.
-pub(super) fn fold(
-    ui: &mut egui::Ui,
-    mut folds: super::config::FoldsOpen,
-    which: super::config::Fold,
-    title: impl Into<egui::WidgetText>,
-) -> super::config::FoldsOpen {
-    if chevron_label(ui, folds.is_open(which), title).clicked() {
-        folds.toggle(which);
-    }
-    folds
-}
-
-/// The same chevron for a fold whose name is only known at run time - the
+/// The same arrow for a fold whose name is only known at run time - the
 /// menu groups of a Yaesu, named by the radio (build 199). These cannot be a
-/// `Fold`, so they are remembered in egui's memory for the run, as they were
-/// under egui's own collapsing header; `default_open` is taken the first time
-/// the fold is drawn, not at the first click, so a filter typed later does not
-/// open a group already seen - as under that header. The body is indented like
-/// that header did.
+/// `Fold`, so they are remembered in egui's memory for the run; `default_open`
+/// is taken the first time the fold is drawn, not at the first click, so a
+/// filter typed later does not open a group already seen. The body is
+/// indented.
 pub(super) fn fold_by_id(
     ui: &mut egui::Ui,
     id: egui::Id,
@@ -225,20 +151,16 @@ pub(super) fn fold_by_id(
     title: impl Into<egui::WidgetText>,
     body: impl FnOnce(&mut egui::Ui),
 ) {
-    let mut open = ui.data_mut(|d| *d.get_temp_mut_or(id, default_open));
-    if chevron_label(ui, open, title).clicked() {
-        open = !open;
-        ui.data_mut(|d| d.insert_temp(id, open));
-    }
-    if open {
-        ui.indent(id, body);
+    let open = ui.data_mut(|d| *d.get_temp_mut_or(id, default_open));
+    if sdr_remote_theme::fold(ui, open, title, |ui| { ui.indent(id, body); }) {
+        ui.data_mut(|d| d.insert_temp(id, !open));
     }
 }
 
 /// `settings_group` with something on the right of the header row, such as
-/// the relay group's "Wizard" and "Recenter windows" (build 198). Right-to-left
-/// keeps it at the right edge on any width. What it returns comes back next to
-/// the groups, so it reports a click rather than borrowing what the body does.
+/// the relay group's "Wizard" and "Recenter windows" (build 198). What it
+/// returns comes back next to the groups, so it reports a click rather than
+/// borrowing what the body does.
 pub(super) fn settings_group_with<R>(
     ui: &mut egui::Ui,
     mut groups: super::config::FoldsOpen,
@@ -247,17 +169,7 @@ pub(super) fn settings_group_with<R>(
     header_right: impl FnOnce(&mut egui::Ui) -> R,
     body: impl FnOnce(&mut egui::Ui),
 ) -> (super::config::FoldsOpen, R) {
-    let open = groups.is_open(group);
-    let (clicked, right) = ui
-        .horizontal(|ui| {
-            let clicked = chevron_label(ui, open, title).clicked();
-            (clicked, ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), header_right).inner)
-        })
-        .inner;
-    if open {
-        body(ui);
-    }
-    rule(ui);
+    let (clicked, right) = sdr_remote_theme::fold_with(ui, groups.is_open(group), title, header_right, body);
     if clicked {
         groups.toggle(group);
     }

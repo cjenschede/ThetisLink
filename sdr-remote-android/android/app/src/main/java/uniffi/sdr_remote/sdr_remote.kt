@@ -1060,6 +1060,18 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1133,6 +1145,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_sdr_remote_android_fn_constructor_sdrbridge_new(`relayEnabled`: Byte,`relayUrl`: RustBuffer.ByValue,`relayStation`: RustBuffer.ByValue,`relayToken`: RustBuffer.ByValue,`relayInstance`: RustBuffer.ByValue,`relayName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_buffer_view(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_chat_build_attachment(`ptr`: Pointer,`log`: RustBuffer.ByValue,`settings`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_chat_consent(`ptr`: Pointer,`displayName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1145,7 +1159,11 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_chat_mark_read(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_sdr_remote_android_fn_method_sdrbridge_chat_report(`ptr`: Pointer,`note`: RustBuffer.ByValue,`attachment`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_chat_report(`ptr`: Pointer,`note`: RustBuffer.ByValue,`attachment`: RustBuffer.ByValue,`attachServer`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_chat_report_missing(`ptr`: Pointer,`attachServer`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_chat_request_server_report(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_chat_restore_seen(`ptr`: Pointer,`ids`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
@@ -1153,7 +1171,9 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_chat_send(`ptr`: Pointer,`body`: RustBuffer.ByValue,`replyTo`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_sdr_remote_android_fn_method_sdrbridge_chat_state(`ptr`: Pointer,`open`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_chat_server_report(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_chat_state(`ptr`: Pointer,`open`: Byte,`lookedAt`: Byte,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_connect(`ptr`: Pointer,`addr`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
@@ -1272,6 +1292,8 @@ internal interface UniffiLib : Library {
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_spectrum_zoom(`ptr`: Pointer,`zoom`: Float,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_thetis_autostart(`ptr`: Pointer,`on`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_tuner_setting(`ptr`: Pointer,`slot`: Byte,`setting`: Byte,`value`: Float,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_tx_gain(`ptr`: Pointer,`gain`: Float,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
@@ -1409,6 +1431,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_sdr_remote_android_fn_func_set_developer_mode(`on`: Byte,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_sdr_remote_android_fn_func_tuner_settings(uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_sdr_remote_android_fn_func_tx_gain_db(`factor`: Float,uniffi_out_err: UniffiRustCallStatus,
     ): Float
     fun uniffi_sdr_remote_android_fn_func_tx_gain_db_max(uniffi_out_err: UniffiRustCallStatus,
@@ -1567,6 +1591,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_sdr_remote_android_checksum_func_set_developer_mode(
     ): Short
+    fun uniffi_sdr_remote_android_checksum_func_tuner_settings(
+    ): Short
     fun uniffi_sdr_remote_android_checksum_func_tx_gain_db(
     ): Short
     fun uniffi_sdr_remote_android_checksum_func_tx_gain_db_max(
@@ -1623,6 +1649,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_sdr_remote_android_checksum_method_phoneptt_want_tx(
     ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_buffer_view(
+    ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_build_attachment(
     ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_consent(
@@ -1637,11 +1665,17 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_report(
     ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_report_missing(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_request_server_report(
+    ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_restore_seen(
     ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_seen_ids(
     ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_send(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_server_report(
     ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_state(
     ): Short
@@ -1762,6 +1796,8 @@ internal interface UniffiLib : Library {
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_spectrum_zoom(
     ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_thetis_autostart(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_tuner_setting(
     ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_tx_gain(
     ): Short
@@ -1935,6 +1971,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_sdr_remote_android_checksum_func_set_developer_mode() != 4265.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_sdr_remote_android_checksum_func_tuner_settings() != 26164.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_sdr_remote_android_checksum_func_tx_gain_db() != 56874.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2019,6 +2058,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_sdr_remote_android_checksum_method_phoneptt_want_tx() != 32570.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_buffer_view() != 32856.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_build_attachment() != 20012.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2037,7 +2079,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_mark_read() != 49448.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_report() != 46330.toShort()) {
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_report() != 21848.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_report_missing() != 22266.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_request_server_report() != 63481.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_restore_seen() != 2934.toShort()) {
@@ -2049,7 +2097,10 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_send() != 32064.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_state() != 25724.toShort()) {
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_server_report() != 7379.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_chat_state() != 44688.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_connect() != 29832.toShort()) {
@@ -2227,6 +2278,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_set_thetis_autostart() != 31833.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_set_tuner_setting() != 31793.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_set_tx_gain() != 58833.toShort()) {
@@ -3575,6 +3629,8 @@ public object FfiConverterTypePhonePtt: FfiConverter<PhonePtt, Pointer> {
 
 public interface SdrBridgeInterface {
 
+    fun `bufferView`(): BridgeBufferView
+
     fun `chatBuildAttachment`(`log`: kotlin.String, `settings`: kotlin.String): kotlin.String
 
     fun `chatConsent`(`displayName`: kotlin.String)
@@ -3587,7 +3643,11 @@ public interface SdrBridgeInterface {
 
     fun `chatMarkRead`()
 
-    fun `chatReport`(`note`: kotlin.String, `attachment`: kotlin.String)
+    fun `chatReport`(`note`: kotlin.String, `attachment`: kotlin.String, `attachServer`: kotlin.Boolean)
+
+    fun `chatReportMissing`(`attachServer`: kotlin.Boolean): kotlin.String
+
+    fun `chatRequestServerReport`()
 
     fun `chatRestoreSeen`(`ids`: List<kotlin.Long>)
 
@@ -3595,7 +3655,9 @@ public interface SdrBridgeInterface {
 
     fun `chatSend`(`body`: kotlin.String, `replyTo`: kotlin.Long)
 
-    fun `chatState`(`open`: kotlin.Boolean): BridgeChatState
+    fun `chatServerReport`(): BridgeServerReport
+
+    fun `chatState`(`open`: kotlin.Boolean, `lookedAt`: kotlin.Boolean): BridgeChatState
 
     fun `connect`(`addr`: kotlin.String, `password`: kotlin.String)
 
@@ -3714,6 +3776,8 @@ public interface SdrBridgeInterface {
     fun `setSpectrumZoom`(`zoom`: kotlin.Float)
 
     fun `setThetisAutostart`(`on`: kotlin.Boolean)
+
+    fun `setTunerSetting`(`slot`: kotlin.UByte, `setting`: kotlin.UByte, `value`: kotlin.Float)
 
     fun `setTxGain`(`gain`: kotlin.Float)
 
@@ -3916,6 +3980,18 @@ open class SdrBridge: Disposable, AutoCloseable, SdrBridgeInterface {
         }
     }
 
+    override fun `bufferView`(): BridgeBufferView {
+            return FfiConverterTypeBridgeBufferView.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_buffer_view(
+        it, _status)
+}
+    }
+    )
+    }
+
+
     override fun `chatBuildAttachment`(`log`: kotlin.String, `settings`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -3983,12 +4059,35 @@ open class SdrBridge: Disposable, AutoCloseable, SdrBridgeInterface {
 
 
 
-    override fun `chatReport`(`note`: kotlin.String, `attachment`: kotlin.String)
+    override fun `chatReport`(`note`: kotlin.String, `attachment`: kotlin.String, `attachServer`: kotlin.Boolean)
         =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_chat_report(
-        it, FfiConverterString.lower(`note`),FfiConverterString.lower(`attachment`),_status)
+        it, FfiConverterString.lower(`note`),FfiConverterString.lower(`attachment`),FfiConverterBoolean.lower(`attachServer`),_status)
+}
+    }
+
+
+
+    override fun `chatReportMissing`(`attachServer`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_chat_report_missing(
+        it, FfiConverterBoolean.lower(`attachServer`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `chatRequestServerReport`()
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_chat_request_server_report(
+        it, _status)
 }
     }
 
@@ -4028,12 +4127,24 @@ open class SdrBridge: Disposable, AutoCloseable, SdrBridgeInterface {
 
 
 
-    override fun `chatState`(`open`: kotlin.Boolean): BridgeChatState {
+    override fun `chatServerReport`(): BridgeServerReport {
+            return FfiConverterTypeBridgeServerReport.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_chat_server_report(
+        it, _status)
+}
+    }
+    )
+    }
+
+
+    override fun `chatState`(`open`: kotlin.Boolean, `lookedAt`: kotlin.Boolean): BridgeChatState {
             return FfiConverterTypeBridgeChatState.lift(
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_chat_state(
-        it, FfiConverterBoolean.lower(`open`),_status)
+        it, FfiConverterBoolean.lower(`open`),FfiConverterBoolean.lower(`lookedAt`),_status)
 }
     }
     )
@@ -4690,6 +4801,17 @@ open class SdrBridge: Disposable, AutoCloseable, SdrBridgeInterface {
 
 
 
+    override fun `setTunerSetting`(`slot`: kotlin.UByte, `setting`: kotlin.UByte, `value`: kotlin.Float)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_set_tuner_setting(
+        it, FfiConverterUByte.lower(`slot`),FfiConverterUByte.lower(`setting`),FfiConverterFloat.lower(`value`),_status)
+}
+    }
+
+
+
     override fun `setTxGain`(`gain`: kotlin.Float)
         =
     callWithPointer {
@@ -5334,6 +5456,106 @@ public object FfiConverterTypeSdrBridge: FfiConverter<SdrBridge, Pointer> {
 
 
 
+data class BridgeBufferPoint (
+    var `ageMs`: kotlin.UInt,
+    var `b1`: kotlin.Float?,
+    var `b2`: kotlin.Float?,
+    var `b2Target`: kotlin.Float?,
+    var `b3`: kotlin.Float?,
+    var `rxServer`: kotlin.Float?,
+    var `rxJitter`: kotlin.Float,
+    var `rxRing`: kotlin.Float,
+    var `caughtUp`: kotlin.Boolean
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBridgeBufferPoint: FfiConverterRustBuffer<BridgeBufferPoint> {
+    override fun read(buf: ByteBuffer): BridgeBufferPoint {
+        return BridgeBufferPoint(
+            FfiConverterUInt.read(buf),
+            FfiConverterOptionalFloat.read(buf),
+            FfiConverterOptionalFloat.read(buf),
+            FfiConverterOptionalFloat.read(buf),
+            FfiConverterOptionalFloat.read(buf),
+            FfiConverterOptionalFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BridgeBufferPoint) = (
+            FfiConverterUInt.allocationSize(value.`ageMs`) +
+            FfiConverterOptionalFloat.allocationSize(value.`b1`) +
+            FfiConverterOptionalFloat.allocationSize(value.`b2`) +
+            FfiConverterOptionalFloat.allocationSize(value.`b2Target`) +
+            FfiConverterOptionalFloat.allocationSize(value.`b3`) +
+            FfiConverterOptionalFloat.allocationSize(value.`rxServer`) +
+            FfiConverterFloat.allocationSize(value.`rxJitter`) +
+            FfiConverterFloat.allocationSize(value.`rxRing`) +
+            FfiConverterBoolean.allocationSize(value.`caughtUp`)
+    )
+
+    override fun write(value: BridgeBufferPoint, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`ageMs`, buf)
+            FfiConverterOptionalFloat.write(value.`b1`, buf)
+            FfiConverterOptionalFloat.write(value.`b2`, buf)
+            FfiConverterOptionalFloat.write(value.`b2Target`, buf)
+            FfiConverterOptionalFloat.write(value.`b3`, buf)
+            FfiConverterOptionalFloat.write(value.`rxServer`, buf)
+            FfiConverterFloat.write(value.`rxJitter`, buf)
+            FfiConverterFloat.write(value.`rxRing`, buf)
+            FfiConverterBoolean.write(value.`caughtUp`, buf)
+    }
+}
+
+
+
+data class BridgeBufferView (
+    var `points`: List<BridgeBufferPoint>,
+    var `topMs`: kotlin.Float,
+    var `spanMs`: kotlin.UInt,
+    var `serverDoesNotSend`: kotlin.Boolean
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBridgeBufferView: FfiConverterRustBuffer<BridgeBufferView> {
+    override fun read(buf: ByteBuffer): BridgeBufferView {
+        return BridgeBufferView(
+            FfiConverterSequenceTypeBridgeBufferPoint.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BridgeBufferView) = (
+            FfiConverterSequenceTypeBridgeBufferPoint.allocationSize(value.`points`) +
+            FfiConverterFloat.allocationSize(value.`topMs`) +
+            FfiConverterUInt.allocationSize(value.`spanMs`) +
+            FfiConverterBoolean.allocationSize(value.`serverDoesNotSend`)
+    )
+
+    override fun write(value: BridgeBufferView, buf: ByteBuffer) {
+            FfiConverterSequenceTypeBridgeBufferPoint.write(value.`points`, buf)
+            FfiConverterFloat.write(value.`topMs`, buf)
+            FfiConverterUInt.write(value.`spanMs`, buf)
+            FfiConverterBoolean.write(value.`serverDoesNotSend`, buf)
+    }
+}
+
+
+
 data class BridgeChatAnswer (
     var `id`: kotlin.Long,
     var `at`: kotlin.Long,
@@ -5648,6 +5870,10 @@ data class BridgeRadioState (
     var `filterHighHz`: kotlin.Int,
     var `thetisConfigured`: kotlin.Boolean,
     var `thetisStarting`: kotlin.Boolean,
+    var `radioTakesPower`: kotlin.Boolean,
+    var `radioTakesThetisAutostart`: kotlin.Boolean,
+    var `radioTakesDiversity`: kotlin.Boolean,
+    var `radioSoftwareName`: kotlin.String,
     var `thetisTune`: kotlin.Boolean,
     var `thetisTuneKnown`: kotlin.Boolean,
     var `thetisNotRunning`: kotlin.Boolean,
@@ -5669,6 +5895,7 @@ data class BridgeRadioState (
     var `tunerConnected`: kotlin.Boolean,
     var `tunerState`: kotlin.UByte,
     var `tunerCanTune`: kotlin.Boolean,
+    var `tunersLive`: List<BridgeTunerLive>,
     var `speConnected`: kotlin.Boolean,
     var `speState`: kotlin.UByte,
     var `speBand`: kotlin.UByte,
@@ -5878,6 +6105,10 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterSequenceUByte.read(buf),
             FfiConverterUInt.read(buf),
@@ -5896,6 +6127,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeBridgeTunerLive.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterUByte.read(buf),
@@ -6095,6 +6327,10 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterInt.allocationSize(value.`filterHighHz`) +
             FfiConverterBoolean.allocationSize(value.`thetisConfigured`) +
             FfiConverterBoolean.allocationSize(value.`thetisStarting`) +
+            FfiConverterBoolean.allocationSize(value.`radioTakesPower`) +
+            FfiConverterBoolean.allocationSize(value.`radioTakesThetisAutostart`) +
+            FfiConverterBoolean.allocationSize(value.`radioTakesDiversity`) +
+            FfiConverterString.allocationSize(value.`radioSoftwareName`) +
             FfiConverterBoolean.allocationSize(value.`thetisTune`) +
             FfiConverterBoolean.allocationSize(value.`thetisTuneKnown`) +
             FfiConverterBoolean.allocationSize(value.`thetisNotRunning`) +
@@ -6116,6 +6352,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.allocationSize(value.`tunerConnected`) +
             FfiConverterUByte.allocationSize(value.`tunerState`) +
             FfiConverterBoolean.allocationSize(value.`tunerCanTune`) +
+            FfiConverterSequenceTypeBridgeTunerLive.allocationSize(value.`tunersLive`) +
             FfiConverterBoolean.allocationSize(value.`speConnected`) +
             FfiConverterUByte.allocationSize(value.`speState`) +
             FfiConverterUByte.allocationSize(value.`speBand`) +
@@ -6314,6 +6551,10 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterInt.write(value.`filterHighHz`, buf)
             FfiConverterBoolean.write(value.`thetisConfigured`, buf)
             FfiConverterBoolean.write(value.`thetisStarting`, buf)
+            FfiConverterBoolean.write(value.`radioTakesPower`, buf)
+            FfiConverterBoolean.write(value.`radioTakesThetisAutostart`, buf)
+            FfiConverterBoolean.write(value.`radioTakesDiversity`, buf)
+            FfiConverterString.write(value.`radioSoftwareName`, buf)
             FfiConverterBoolean.write(value.`thetisTune`, buf)
             FfiConverterBoolean.write(value.`thetisTuneKnown`, buf)
             FfiConverterBoolean.write(value.`thetisNotRunning`, buf)
@@ -6335,6 +6576,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.write(value.`tunerConnected`, buf)
             FfiConverterUByte.write(value.`tunerState`, buf)
             FfiConverterBoolean.write(value.`tunerCanTune`, buf)
+            FfiConverterSequenceTypeBridgeTunerLive.write(value.`tunersLive`, buf)
             FfiConverterBoolean.write(value.`speConnected`, buf)
             FfiConverterUByte.write(value.`speState`, buf)
             FfiConverterUByte.write(value.`speBand`, buf)
@@ -6514,6 +6756,50 @@ public object FfiConverterTypeBridgeRogerBeep: FfiConverterRustBuffer<BridgeRoge
 
 
 
+data class BridgeServerReport (
+    var `connected`: kotlin.Boolean,
+    var `text`: kotlin.String,
+    var `failed`: kotlin.Boolean,
+    var `have`: kotlin.Int,
+    var `parts`: kotlin.Int
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBridgeServerReport: FfiConverterRustBuffer<BridgeServerReport> {
+    override fun read(buf: ByteBuffer): BridgeServerReport {
+        return BridgeServerReport(
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BridgeServerReport) = (
+            FfiConverterBoolean.allocationSize(value.`connected`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterBoolean.allocationSize(value.`failed`) +
+            FfiConverterInt.allocationSize(value.`have`) +
+            FfiConverterInt.allocationSize(value.`parts`)
+    )
+
+    override fun write(value: BridgeServerReport, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`connected`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterBoolean.write(value.`failed`, buf)
+            FfiConverterInt.write(value.`have`, buf)
+            FfiConverterInt.write(value.`parts`, buf)
+    }
+}
+
+
+
 data class BridgeTuneButton (
     var `shown`: kotlin.Boolean,
     var `waiting`: kotlin.Boolean,
@@ -6545,6 +6831,106 @@ public object FfiConverterTypeBridgeTuneButton: FfiConverterRustBuffer<BridgeTun
             FfiConverterBoolean.write(value.`shown`, buf)
             FfiConverterBoolean.write(value.`waiting`, buf)
             FfiConverterBoolean.write(value.`canPress`, buf)
+    }
+}
+
+
+
+data class BridgeTunerLive (
+    var `slot`: kotlin.UByte,
+    var `label`: kotlin.String,
+    var `connected`: kotlin.Boolean,
+    var `yellowV`: kotlin.Float?,
+    var `values`: List<kotlin.Float>,
+    var `activeEdgeV`: kotlin.Float,
+    var `idleEdgeV`: kotlin.Float,
+    var `edgesClamped`: kotlin.Boolean
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBridgeTunerLive: FfiConverterRustBuffer<BridgeTunerLive> {
+    override fun read(buf: ByteBuffer): BridgeTunerLive {
+        return BridgeTunerLive(
+            FfiConverterUByte.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalFloat.read(buf),
+            FfiConverterSequenceFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BridgeTunerLive) = (
+            FfiConverterUByte.allocationSize(value.`slot`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterBoolean.allocationSize(value.`connected`) +
+            FfiConverterOptionalFloat.allocationSize(value.`yellowV`) +
+            FfiConverterSequenceFloat.allocationSize(value.`values`) +
+            FfiConverterFloat.allocationSize(value.`activeEdgeV`) +
+            FfiConverterFloat.allocationSize(value.`idleEdgeV`) +
+            FfiConverterBoolean.allocationSize(value.`edgesClamped`)
+    )
+
+    override fun write(value: BridgeTunerLive, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`slot`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterBoolean.write(value.`connected`, buf)
+            FfiConverterOptionalFloat.write(value.`yellowV`, buf)
+            FfiConverterSequenceFloat.write(value.`values`, buf)
+            FfiConverterFloat.write(value.`activeEdgeV`, buf)
+            FfiConverterFloat.write(value.`idleEdgeV`, buf)
+            FfiConverterBoolean.write(value.`edgesClamped`, buf)
+    }
+}
+
+
+
+data class BridgeTunerSetting (
+    var `id`: kotlin.UByte,
+    var `lo`: kotlin.Float,
+    var `hi`: kotlin.Float,
+    var `step`: kotlin.Float,
+    var `inMs`: kotlin.Boolean
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBridgeTunerSetting: FfiConverterRustBuffer<BridgeTunerSetting> {
+    override fun read(buf: ByteBuffer): BridgeTunerSetting {
+        return BridgeTunerSetting(
+            FfiConverterUByte.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BridgeTunerSetting) = (
+            FfiConverterUByte.allocationSize(value.`id`) +
+            FfiConverterFloat.allocationSize(value.`lo`) +
+            FfiConverterFloat.allocationSize(value.`hi`) +
+            FfiConverterFloat.allocationSize(value.`step`) +
+            FfiConverterBoolean.allocationSize(value.`inMs`)
+    )
+
+    override fun write(value: BridgeTunerSetting, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`id`, buf)
+            FfiConverterFloat.write(value.`lo`, buf)
+            FfiConverterFloat.write(value.`hi`, buf)
+            FfiConverterFloat.write(value.`step`, buf)
+            FfiConverterBoolean.write(value.`inMs`, buf)
     }
 }
 
@@ -6704,6 +7090,38 @@ public object FfiConverterTypePttTarget: FfiConverterRustBuffer<PttTarget> {
 }
 
 
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalFloat: FfiConverterRustBuffer<kotlin.Float?> {
+    override fun read(buf: ByteBuffer): kotlin.Float? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterFloat.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Float?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterFloat.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Float?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterFloat.write(value, buf)
+        }
+    }
+}
 
 
 
@@ -6891,6 +7309,34 @@ public object FfiConverterSequenceLong: FfiConverterRustBuffer<List<kotlin.Long>
 /**
  * @suppress
  */
+public object FfiConverterSequenceFloat: FfiConverterRustBuffer<List<kotlin.Float>> {
+    override fun read(buf: ByteBuffer): List<kotlin.Float> {
+        val len = buf.getInt()
+        return List<kotlin.Float>(len) {
+            FfiConverterFloat.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.Float>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterFloat.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.Float>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterFloat.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
     override fun read(buf: ByteBuffer): List<kotlin.String> {
         val len = buf.getInt()
@@ -6909,6 +7355,34 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeBridgeBufferPoint: FfiConverterRustBuffer<List<BridgeBufferPoint>> {
+    override fun read(buf: ByteBuffer): List<BridgeBufferPoint> {
+        val len = buf.getInt()
+        return List<BridgeBufferPoint>(len) {
+            FfiConverterTypeBridgeBufferPoint.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<BridgeBufferPoint>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeBridgeBufferPoint.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<BridgeBufferPoint>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeBridgeBufferPoint.write(it, buf)
         }
     }
 }
@@ -6993,6 +7467,62 @@ public object FfiConverterSequenceTypeBridgeDxSpot: FfiConverterRustBuffer<List<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeBridgeDxSpot.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeBridgeTunerLive: FfiConverterRustBuffer<List<BridgeTunerLive>> {
+    override fun read(buf: ByteBuffer): List<BridgeTunerLive> {
+        val len = buf.getInt()
+        return List<BridgeTunerLive>(len) {
+            FfiConverterTypeBridgeTunerLive.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<BridgeTunerLive>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeBridgeTunerLive.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<BridgeTunerLive>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeBridgeTunerLive.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeBridgeTunerSetting: FfiConverterRustBuffer<List<BridgeTunerSetting>> {
+    override fun read(buf: ByteBuffer): List<BridgeTunerSetting> {
+        val len = buf.getInt()
+        return List<BridgeTunerSetting>(len) {
+            FfiConverterTypeBridgeTunerSetting.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<BridgeTunerSetting>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeBridgeTunerSetting.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<BridgeTunerSetting>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeBridgeTunerSetting.write(it, buf)
         }
     }
 } fun `bleDropPolicy`(`wanted`: kotlin.Boolean): BleDropPolicy {
@@ -7108,6 +7638,15 @@ public object FfiConverterSequenceTypeBridgeDxSpot: FfiConverterRustBuffer<List<
         FfiConverterBoolean.lower(`on`),_status)
 }
 
+
+ fun `tunerSettings`(): List<BridgeTunerSetting> {
+            return FfiConverterSequenceTypeBridgeTunerSetting.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_func_tuner_settings(
+        _status)
+}
+    )
+    }
 
  fun `txGainDb`(`factor`: kotlin.Float): kotlin.Float {
             return FfiConverterFloat.lift(

@@ -69,7 +69,7 @@
     <string name="settings_none">(aucun)</string>
     <string name="settings_mic_tx_hint">Change le profil TX automatiquement au changement de micro</string>
     <string name="settings_mic_gate_delay">Délai de gate micro (expérimental) :</string>
-    <string name="settings_gate_thetis_mic">Micro téléphone Thetis</string>
+    <string name="settings_gate_radio_software_mic">Micro téléphone %1$s</string>
     <string name="settings_gate_yaesu_mic">Micro téléphone Yaesu</string>
     <string name="settings_mic_gate_hint">Le PTT est immédiat ; l\'audio du micro s\'ouvre après ce délai. Plage de test : 0-800 ms.</string>
     <string name="settings_dev_code">Code</string>
@@ -149,7 +149,7 @@
     <string name="radio_power_shutdown">ARRÊT !</string>
     <string name="radio_power_hold">MAINTENIR...</string>
     <string name="radio_power_starting">DÉMARRAGE...</string>
-    <string name="radio_thetis_autostart">Démarrer Thetis automatiquement</string>
+    <string name="radio_thetis_autostart">Démarrer %1$s automatiquement</string>
     <string name="radio_power_on">ALLUMÉ</string>
     <string name="radio_power_off">ÉTEINT</string>
     <string name="radio_tx_profile">Profil TX :</string>
@@ -177,6 +177,14 @@
     <string name="main_yaesu_active_hint">Yaesu actif : aller à Appareils</string>
     <string name="main_yaesu_hint">Yaesu : aller à Appareils pour les commandes</string>
     <string name="main_spectrum">Spectre</string>
+    <string name="main_buffers">Tampons</string>
+    <string name="buffers_no_server">Ce serveur n\'envoie pas ses tampons d\'émission (une version plus ancienne)</string>
+    <string name="buffer_1">TX 1 client</string>
+    <string name="buffer_2">TX 2 réseau</string>
+    <string name="buffer_3">TX 3 radio</string>
+    <string name="buffer_rx_server">RX 1 serveur</string>
+    <string name="buffer_rx_jitter">RX 2 réseau</string>
+    <string name="buffer_rx_ring">RX 3 lecture</string>
     <string name="main_about">À propos</string>
     <string name="main_wizard">Assistant</string>
     <string name="main_volume">Volume :</string>
@@ -185,7 +193,25 @@
     <string name="dev_no_devices">Aucun appareil configuré</string>
     <string name="dev_configure_hint">Configurez les appareils dans les réglages du serveur.</string>
     <string name="dev_amplitec_current">"  Actuel : %1$s"</string>
-    <string name="dev_tuner_title">Tuner d\'antenne JC-4s</string>
+    <string name="dev_tuner_title">Tuner(s) d\'antenne JC-Xs</string>
+    <string name="dev_tuner_live">Direct :</string>
+    <string name="dev_tuner_yellow">jaune</string>
+    <string name="dev_tuner_no_sample">(pas de mesure)</string>
+    <string name="dev_tuner_threshold">Seuil :</string>
+    <string name="dev_tuner_hysteresis">Hystérésis :</string>
+    <string name="dev_tuner_min_press">Appui min. :</string>
+    <string name="dev_tuner_min_tune">Accord min. :</string>
+    <string name="dev_tuner_tuned_below">Accordé sous :</string>
+    <string name="dev_tuner_edges">Seuils :</string>
+    <string name="dev_tuner_active">actif &lt;</string>
+    <string name="dev_tuner_idle">repos &gt;</string>
+    <string name="dev_tuner_clamped">! limité</string>
+    <string name="dev_tuner_threshold_hover">Niveau de commutation sur le fil jaune. Sous le seuil moins la moitié de l\'hystérésis, le coupleur est en accord ; au-dessus du seuil plus la moitié, au repos.</string>
+    <string name="dev_tuner_hysteresis_hover">Largeur de la zone morte autour du seuil, pour qu\'un fil jaune bruité ne bascule pas entre accord et repos.</string>
+    <string name="dev_tuner_min_press_hover">Maintenir le bouton de départ au moins aussi longtemps, compté depuis l\'appui ; il n\'est jamais relâché avant que le coupleur l\'acquitte. Juste après la mise sous tension, le coupleur a besoin d\'environ un quart de seconde. 0 = relâcher à l\'acquittement.</string>
+    <string name="dev_tuner_min_tune_hover">Attendre au moins aussi longtemps après l\'appui avant qu\'un retour au repos compte comme la fin de l\'accord. Cela retarde seulement : cela ne juge pas si le coupleur a accordé. 0 = prendre le premier retour au repos.</string>
+    <string name="dev_tuner_tuned_below_hover">Après un accord, le fil jaune doit descendre sous ce niveau, sinon l\'accord compte comme échoué. Le coupleur repose vers 5 V avant son premier vrai accord et nettement plus bas après (vers 3,3 V sur un JC-4s mesuré ; cela dépend du coupleur et du câblage). Lire Direct juste après la mise sous tension et après un accord réussi, et le régler entre les deux. 0 = pas de contrôle.</string>
+    <string name="dev_tuner_clamped_hover">Le seuil et l\'hystérésis sortent de la plage atteignable du fil jaune. Réduire l\'hystérésis ou éloigner le seuil de la limite.</string>
     <string name="dev_status_label">Statut :</string>
     <string name="dev_abort">Abandonner</string>
     <string name="dev_tuner_unavailable">Tuner non disponible sur l\'antenne actuelle</string>
@@ -236,7 +262,7 @@
     <string name="dev_radio_locked">Changement de radio verrouillé pendant le TX</string>
     <string name="dev_yaesu_active_label">Yaesu actif :</string>
     <string name="dev_audio_label">Audio :</string>
-    <string name="dev_thetis_off">Thetis arrêté</string>
+    <string name="dev_radio_software_off">%1$s arrêté</string>
     <string name="dev_audio_on">audio activé</string>
     <string name="dev_freq_title">Fréquence (MHz)</string>
     <string name="dev_scan">Scanner</string>
@@ -305,6 +331,21 @@
     <string name="chat_report_attach">Joindre mon journal et mes reglages</string>
     <string name="chat_report_reading">lecture du journal et des reglages...</string>
     <string name="chat_report_attach_shown">Voici ce qui part avec. Relisez-le avant d\'envoyer : adresses, noms et tout ce qui ressemblait a un mot de passe ont ete retires, mais la derniere verification vous revient.</string>
+    <string name="chat_report_attach_server">Joindre aussi le journal et les reglages du serveur connecte</string>
+    <string name="chat_report_server_waiting">interrogation du serveur...</string>
+    <string name="chat_report_server_ready">journal du serveur recu (%1$d kB), nettoye sur le serveur meme</string>
+    <string name="chat_report_server_none">le serveur n\'a pas repondu : il envoie un rapport par 20 secondes ; patientez puis relisez</string>
+    <string name="chat_report_server_failed">seulement %1$d des %2$d parties recues : rien n\'est joint ; reessayez</string>
+    <string name="chat_report_reread">relire</string>
+    <string name="chat_report_server_shown">Et ceci vient du serveur. Cela y a ete nettoye avant d\'etre envoye ici.</string>
+    <string name="chat_report_no_server">Pas connecte a un serveur : le journal du serveur ne peut pas partir. Pour un bon signalement les deux journaux sont souhaites ; connectez-vous d\'abord.</string>
+    <string name="chat_report_confirm_title">Envoyer sans le journal du serveur ?</string>
+    <string name="chat_report_confirm_no_server">Vous n\'etes pas connecte a un serveur, son journal ne part donc pas. Connectez-vous d\'abord et il partira.</string>
+    <string name="chat_report_confirm_left_out">La case du journal du serveur n\'est pas cochee.</string>
+    <string name="chat_report_confirm_incomplete">Le journal du serveur n\'est pas arrive en entier. Relisez-le, ou envoyez sans.</string>
+    <string name="chat_report_confirm_cost">Un defaut se trouve le plus souvent dans les deux journaux cote a cote : sans celui du serveur, il est plus difficile a retrouver et a bien repondre.</string>
+    <string name="chat_report_confirm_back">Retour</string>
+    <string name="chat_report_confirm_send">Envoyer quand meme</string>
     <string name="settings_roger">Bip de fin</string>
     <string name="settings_roger_hint">Une breve tonalite a la fin de votre emission. L\'emetteur reste en emission le temps voulu, pour que le correspondant l\'entende. Jamais en modes data ou numeriques.</string>
     <string name="settings_roger_volume">Niveau</string>

@@ -39,7 +39,7 @@ pub const DEFAULT_HYSTERESIS_V: f32 = 0.50;
 /// Upper bound for the minimum press: how long the start button stays down,
 /// counted from the press. The button is never released before the tuner's
 /// ACK; 0 releases it on the ACK itself.
-pub const MIN_PRESS_MAX_MS: u32 = 2000;
+pub const MIN_PRESS_MAX_MS: u32 = sdr_remote_core::tuner_settings::MIN_PRESS_MAX_MS;
 /// Default minimum press. Right after power-on a JC-Control needs a press of
 /// about a quarter second: in a field test (2026-11-06) every release
 /// at 0.16 to 0.21 s failed and every release at 0.26 s worked. 400 ms leaves
@@ -52,11 +52,11 @@ pub const DEFAULT_MIN_PRESS_MS: u32 = 400;
 /// 0 = no check.
 pub const DEFAULT_TUNED_BELOW_V: f32 = 4.5;
 /// Upper bound for the "tuned below" level (V), under the reachable 6.6 V.
-pub const TUNED_BELOW_MAX_V: f32 = 6.0;
+pub const TUNED_BELOW_MAX_V: f32 = sdr_remote_core::tuner_settings::TUNED_BELOW_MAX_V;
 /// Upper bound for the minimum tune time: a return to idle before this much
 /// time since the start of the press is not taken as "tune complete".
 /// 0 (the default) believes the first return to idle.
-pub const MIN_TUNE_MAX_MS: u32 = 10000;
+pub const MIN_TUNE_MAX_MS: u32 = sdr_remote_core::tuner_settings::MIN_TUNE_MAX_MS;
 
 #[derive(Debug, Clone)]
 pub enum Status {
@@ -115,6 +115,38 @@ pub struct DebugSnapshot {
     /// Level the yellow wire must settle under after a tune for it to count as
     /// tuned (V); 0 = no check. Persisted per-tuner via `tuner<N>_tuned_below_v`.
     pub tuned_below_v: f32,
+}
+
+/// A snapshot of the bridge's state as it stands, without a poll.
+fn build_snapshot(g: &Inner) -> DebugSnapshot {
+    let last_adc_raw = g.last_adc_raw;
+    let last_yellow_v = last_adc_raw.map(raw_to_yellow_v);
+    let last_adc_at = g.last_adc_at;
+    let last_adc_age = last_adc_at.map(|t| t.elapsed());
+    let max_yellow = ADC_VREF * DIVIDER_RATIO;
+    let half_hyst = g.hysteresis_v * 0.5;
+    let requested_active = g.threshold_v - half_hyst;
+    let requested_idle = g.threshold_v + half_hyst;
+    let threshold_active_v = requested_active.clamp(0.0, max_yellow);
+    let threshold_idle_v = requested_idle.clamp(0.0, max_yellow);
+    let edges_clamped =
+        requested_active < 0.0 || requested_idle > max_yellow;
+    DebugSnapshot {
+        status: g.status.clone(),
+        gp2_high: g.gp2_high,
+        last_adc_raw,
+        last_yellow_v,
+        last_adc_age,
+        last_adc_at,
+        threshold_v: g.threshold_v,
+        hysteresis_v: g.hysteresis_v,
+        threshold_active_v,
+        threshold_idle_v,
+        edges_clamped,
+        min_press_ms: g.min_press_ms,
+        min_tune_ms: g.min_tune_ms,
+        tuned_below_v: g.tuned_below_v,
+    }
 }
 
 struct Inner {
@@ -201,6 +233,10 @@ fn raw_to_yellow_v(raw: u16) -> f32 {
 /// the UI each frame.
 pub struct Mcp2221Debug {
     inner: Mutex<Inner>,
+    /// The last snapshot, under a lock of its own that is never held while
+    /// the board is read: what `cached` hands out to a loop that must not wait
+    /// on USB (the network loop that carries the PTT safety net).
+    cache: Mutex<Option<DebugSnapshot>>,
 }
 
 impl Mcp2221Debug {
@@ -209,6 +245,7 @@ impl Mcp2221Debug {
     pub fn with_target_serial(target_serial: Option<String>) -> Arc<Self> {
         Arc::new(Self {
             inner: Mutex::new(Inner::new(target_serial)),
+            cache: Mutex::new(None),
         })
     }
 
@@ -249,6 +286,33 @@ impl Mcp2221Debug {
     /// return the last sample. Called from the UI render path and the
     /// tuner thread.
     pub fn snapshot(&self) -> DebugSnapshot {
+        let snap = self.read_snapshot();
+        self.keep(&snap);
+        snap
+    }
+
+    /// The last snapshot without touching the board: no USB and never the
+    /// lock the board is read under. `None` before the first snapshot.
+    ///
+    /// It never reads the board itself, also not when the copy is old: it is
+    /// read in the network loop, which is the loop of the PTT safety net, and a
+    /// USB read that hangs there stops the safety net with it. Fresher values
+    /// come from the tuner's own thread (`snapshot`, which keeps the copy).
+    pub fn cached(&self) -> Option<DebugSnapshot> {
+        self.cache.lock().expect("mcp cache mutex poisoned").clone()
+    }
+
+    fn keep(&self, snap: &DebugSnapshot) {
+        *self.cache.lock().expect("mcp cache mutex poisoned") = Some(snap.clone());
+    }
+
+    /// The values as they stand, without a poll, for a setter to keep.
+    fn keep_settings(&self, g: &Inner) {
+        let snap = build_snapshot(g);
+        self.keep(&snap);
+    }
+
+    fn read_snapshot(&self) -> DebugSnapshot {
         let mut g = self.inner.lock().expect("mcp bridge mutex poisoned");
 
         // Rate-limit USB traffic; skip the poll if too soon since last.
@@ -274,34 +338,7 @@ impl Mcp2221Debug {
             }
         }
 
-        let last_adc_raw = g.last_adc_raw;
-        let last_yellow_v = last_adc_raw.map(raw_to_yellow_v);
-        let last_adc_at = g.last_adc_at;
-        let last_adc_age = last_adc_at.map(|t| t.elapsed());
-        let max_yellow = ADC_VREF * DIVIDER_RATIO;
-        let half_hyst = g.hysteresis_v * 0.5;
-        let requested_active = g.threshold_v - half_hyst;
-        let requested_idle = g.threshold_v + half_hyst;
-        let threshold_active_v = requested_active.clamp(0.0, max_yellow);
-        let threshold_idle_v = requested_idle.clamp(0.0, max_yellow);
-        let edges_clamped =
-            requested_active < 0.0 || requested_idle > max_yellow;
-        DebugSnapshot {
-            status: g.status.clone(),
-            gp2_high: g.gp2_high,
-            last_adc_raw,
-            last_yellow_v,
-            last_adc_age,
-            last_adc_at,
-            threshold_v: g.threshold_v,
-            hysteresis_v: g.hysteresis_v,
-            threshold_active_v,
-            threshold_idle_v,
-            edges_clamped,
-            min_press_ms: g.min_press_ms,
-            min_tune_ms: g.min_tune_ms,
-            tuned_below_v: g.tuned_below_v,
-        }
+        build_snapshot(&g)
     }
 
     /// Set the "tuned below" level (V), clamped to [0, TUNED_BELOW_MAX_V].
@@ -309,6 +346,7 @@ impl Mcp2221Debug {
     pub fn set_tuned_below_v(&self, v: f32) {
         let mut g = self.inner.lock().expect("mcp bridge mutex poisoned");
         g.tuned_below_v = v.clamp(0.0, TUNED_BELOW_MAX_V);
+        self.keep_settings(&g);
     }
 
     /// Yellow-wire voltage for a raw ADC value, for log lines.
@@ -320,12 +358,14 @@ impl Mcp2221Debug {
     pub fn set_min_press_ms(&self, ms: u32) {
         let mut g = self.inner.lock().expect("mcp bridge mutex poisoned");
         g.min_press_ms = ms.min(MIN_PRESS_MAX_MS);
+        self.keep_settings(&g);
     }
 
     /// Set the minimum tune time (ms), clamped to [0, MIN_TUNE_MAX_MS].
     pub fn set_min_tune_ms(&self, ms: u32) {
         let mut g = self.inner.lock().expect("mcp bridge mutex poisoned");
         g.min_tune_ms = ms.min(MIN_TUNE_MAX_MS);
+        self.keep_settings(&g);
     }
 
     /// Set the switch threshold on the yellow wire (volts). Clamped to
@@ -334,14 +374,16 @@ impl Mcp2221Debug {
     /// the JC-Control idle level is around 5 V at most).
     pub fn set_threshold_v(&self, v: f32) {
         let mut g = self.inner.lock().expect("mcp bridge mutex poisoned");
-        g.threshold_v = v.clamp(0.5, 4.5);
+        g.threshold_v = sdr_remote_core::tuner_settings::TunerSetting::Threshold.clamp(v);
+        self.keep_settings(&g);
     }
 
     /// Set the hysteresis around the threshold (volts). Clamped to
     /// [0.1, 2.0] so the active/idle window is always non-degenerate.
     pub fn set_hysteresis_v(&self, v: f32) {
         let mut g = self.inner.lock().expect("mcp bridge mutex poisoned");
-        g.hysteresis_v = v.clamp(0.1, 2.0);
+        g.hysteresis_v = sdr_remote_core::tuner_settings::TunerSetting::Hysteresis.clamp(v);
+        self.keep_settings(&g);
     }
 
     /// True when `raw` looks like the tune-LED is on (yellow voltage below

@@ -126,6 +126,9 @@ pub enum Command {
     SetAmplitecSwitchB(u8),  // 1-6
     TunerTune,
     TunerAbort,
+    /// One setting of one tuner (`tuner_settings`), sent on the release of its
+    /// slider; the server applies and keeps it.
+    TunerSetting { slot: u8, setting: sdr_remote_core::tuner_settings::TunerSetting, value: f32 },
     SpeOperate,
     SpeTune,
     SpeAntenna,
@@ -274,6 +277,10 @@ pub enum Command {
     SetYaesuIsListeningRadio(bool),
     // RX2 / VFO-B
     SetRx2Enabled(bool),
+    /// The live buffer view is on screen (build 5): the next heartbeats ask the
+    /// server for it (`Capabilities::BUFFER_VIEW`). Sent again while it stays
+    /// drawn; when it stops, the ask lapses by itself (`BUFFER_VIEW_ASK_FOR`).
+    WantBufferView,
     SetVfoSync(bool),
     SetFrequencyRx2(u64),
     SetModeRx2(u8),
@@ -323,4 +330,42 @@ pub enum Command {
     // S-meter source selection (matches Thetis Multimeter Sig/Avg/MaxBin choice).
     // Value: 0=Sig, 1=Avg, 2=MaxBin. Applies to both RX1 and RX2.
     SetSmeterSource(u8),
+}
+
+/// A request for the server's log clears what an earlier report fetched, with
+/// or without a server: after a Disconnect there is no address, and the old
+/// log would otherwise pass as this report's.
+#[cfg(test)]
+mod server_report_tests {
+    #[test]
+    fn asking_for_the_server_s_log_clears_the_old_one_even_without_a_server() {
+        let engine = sdr_remote_core::source_text::production_code(include_str!("engine.rs"));
+        let arm = &engine[engine.find("Command::RequestServerReport => {").expect("the arm")..];
+        let addr = arm.find("if let Some(ref addr) = server_addr").expect("the address gate");
+        for what in [
+            "state.server_report = None;",
+            "state.server_report_failed = None;",
+            "server_report_parts = Vec::new();",
+            "server_report_deadline = None;",
+        ] {
+            let at = arm.find(what).unwrap_or(usize::MAX);
+            assert!(at < addr, "{what} before, not inside, the address gate");
+        }
+        // And another server drops what the last one sent, before it is taken.
+        let connect = &engine[engine.find("Command::Connect(addr, pw) => {").expect("the connect arm")..];
+        let other = connect.find("server_report_from.as_deref().is_some_and(|from| from != addr)").expect("another server");
+        let taken = connect.find("server_addr = Some(addr);").expect("the address taken");
+        assert!(other < taken, "dropped before the new address is taken");
+        // And what it drops: all five, between the test and the new address.
+        let block = &connect[other..taken];
+        for what in [
+            "state.server_report = None;",
+            "state.server_report_failed = None;",
+            "server_report_parts = Vec::new();",
+            "server_report_deadline = None;",
+            "server_report_from = None;",
+        ] {
+            assert!(block.contains(what), "another server drops {what}");
+        }
+    }
 }

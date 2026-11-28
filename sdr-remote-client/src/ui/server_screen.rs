@@ -5,6 +5,7 @@
 //! `pub(super)` keeps it callable from the parent module tree.
 
 use super::*;
+use super::buffer_view::DrawBuffers;
 
 /// One tick in the recording row.
 ///
@@ -657,7 +658,7 @@ impl SdrRemoteApp {
             if self.spike_protection {
                 ui.indent("spike_delays", |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(rust_i18n::t!("screen_mic_gate_delay_thetis").to_string());
+                        ui.label(rust_i18n::t!("screen_mic_gate_delay_thetis", radio = self.radio_software_name()).to_string());
                         sp_changed |= ui
                             .add(
                                 egui::DragValue::new(&mut self.mic_gate_delay_thetis_ms)
@@ -679,7 +680,7 @@ impl SdrRemoteApp {
                             .changed();
                     });
                     ui.label(
-                        egui::RichText::new(rust_i18n::t!("screen_gate_delay_hint").to_string())
+                        egui::RichText::new(rust_i18n::t!("screen_gate_delay_hint", radio = self.radio_software_name()).to_string())
                             .size(11.0)
                             .italics(),
                     );
@@ -707,11 +708,11 @@ impl SdrRemoteApp {
         // font never lined them up.
         egui::Grid::new("audio_level_bars").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
             let (mic_label, mic_level) = if self.yaesu_tx_active || self.yaesu2_tx_active {
-                ("Yaesu Mic:", self.yaesu_mic_level)
+                ("Yaesu Mic:".to_string(), self.yaesu_mic_level)
             } else if self.ptt && self.thetis_configured {
-                ("Thetis Mic:", self.capture_level)
+                (format!("{} Mic:", self.radio_software_name()), self.capture_level)
             } else {
-                ("Mic:", self.capture_level)
+                ("Mic:".to_string(), self.capture_level)
             };
             ui.label(mic_label);
             level_bar(ui, mic_level, "mic");
@@ -827,7 +828,8 @@ impl SdrRemoteApp {
                 ui.horizontal(|ui| {
                     ui.label(rust_i18n::t!("screen_roger_on").to_string());
                     if roger_thetis {
-                        ui.checkbox(&mut self.roger.on_thetis, "Thetis");
+                        let name = self.radio_software_name();
+                        ui.checkbox(&mut self.roger.on_thetis, name);
                     }
                     if roger_radio1 {
                         ui.checkbox(&mut self.roger.on_radio1, l1);
@@ -1022,7 +1024,7 @@ impl SdrRemoteApp {
             super::helpers::rule(ui);
             if ui
                 .checkbox(&mut self.multi_tx, rust_i18n::t!("screen_multi_tx").to_string())
-                .on_hover_text(rust_i18n::t!("screen_multi_tx_tooltip").to_string())
+                .on_hover_text(rust_i18n::t!("screen_multi_tx_tooltip", radio = self.radio_software_name()).to_string())
                 .changed()
             {
                 let _ = self.cmd_tx.send(Command::SetMultiTx(self.multi_tx));
@@ -1064,13 +1066,7 @@ impl SdrRemoteApp {
                 ui.label(format!("{} ms", self.rtt_ms));
                 ui.end_row();
 
-                // Down (RX) is clickable for per-PacketType breakdown of the last 5 s.
-                self.folds_open = super::helpers::fold(
-                    ui,
-                    self.folds_open,
-                    super::config::Fold::BandwidthBreakdown,
-                    rust_i18n::t!("screen_down_rx").to_string(),
-                );
+                ui.label(rust_i18n::t!("screen_down_rx").to_string());
                 ui.label(format!("{} Kbit/s", self.down_kbps));
                 ui.end_row();
 
@@ -1161,11 +1157,26 @@ impl SdrRemoteApp {
             .size(11.0),
         );
 
-        // Per-stream breakdown - only show when the user
-        // has clicked "Down". List is empty for the first ~5 s
-        // after connect (engine fills it on every 5 s window rollover).
-        if self.folds_open.is_open(super::config::Fold::BandwidthBreakdown) {
-            ui.add_space(2.0);
+        // The live buffers of both chains (build 5). Drawn - and so asked for
+        // from the server - only while the fold is open.
+        self.folds_open = super::helpers::settings_group(
+            ui,
+            self.folds_open,
+            super::config::Fold::BufferView,
+            rust_i18n::t!("screen_buffers_live").to_string(),
+            |ui| self.live_buffers.draw(ui, &self.cmd_tx),
+        );
+
+        // Per-stream breakdown of what comes down, behind its own arrow
+        // between two lines (it was the "Down" label in the grid). List is
+        // empty for the first ~5 s after connect (engine fills it on every
+        // 5 s window rollover).
+        self.folds_open = super::helpers::settings_group(
+            ui,
+            self.folds_open,
+            super::config::Fold::BandwidthBreakdown,
+            rust_i18n::t!("screen_down_per_stream").to_string(),
+            |ui| {
             egui::Grid::new("bw_breakdown_grid")
                 .num_columns(2)
                 .spacing([20.0, 2.0])
@@ -1189,7 +1200,8 @@ impl SdrRemoteApp {
                         }
                     }
                 });
-        }
+            },
+        );
 
         if self.thetis_configured {
             // Data-saving toggle: disables the DX-cluster spot stream on metered links.
@@ -1224,7 +1236,7 @@ impl SdrRemoteApp {
             // instead of the default 8 kHz. Default OFF (doubles bandwidth per
             // channel). Useful for FM/AM/broadcast listening via ANAN.
             let mut wb = self.thetis_wideband_audio;
-            if ui.checkbox(&mut wb, rust_i18n::t!("screen_wideband_thetis_audio").to_string()).changed() {
+            if ui.checkbox(&mut wb, rust_i18n::t!("screen_wideband_thetis_audio", radio = self.radio_software_name()).to_string()).changed() {
                 self.thetis_wideband_audio = wb;
                 let _ = self.cmd_tx.send(sdr_remote_logic::commands::Command::SetThetisWidebandAudio(wb));
                 self.save_full_config();

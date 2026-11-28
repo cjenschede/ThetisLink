@@ -25,7 +25,9 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(3);
 /// And how often while it is closed - just enough to keep the unread number on
 /// the Chat button honest. One small request per half minute is
 /// the price of a badge that can actually appear; a counter fed only while the
-/// window is open can never be seen. Members only, and never on the audio path.
+/// window is open can never be seen. A member polls; a station whose membership
+/// is not known yet asks the state; one told no asks nothing. Never on the audio
+/// path.
 pub const POLL_INTERVAL_CLOSED: Duration = Duration::from_secs(30);
 
 /// Nothing here is worth waiting on. If the chat service does not answer in this
@@ -81,6 +83,10 @@ pub enum ChatCommand {
     DismissAnswer { id: i64 },
     /// Fetch anything after the last id we hold.
     Poll { since: i64 },
+    /// Read up to this message, for every client of the station (build 21).
+    /// An older service has no such endpoint and answers 404; then only this
+    /// client's own count goes out, as before.
+    MarkRead { id: i64 },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -130,6 +136,9 @@ pub enum ChatEvent {
         /// when the service is too old to say. Known before the form is filled
         /// in, which is the only useful moment to know it.
         reports_left: i64,
+        /// What this station has not read, kept by the service for all its
+        /// clients (build 21); `None` from a service that does not keep it.
+        unread: Option<i64>,
     },
     /// What the poll brought: new messages, and corrections to ones the window
     /// may already hold. Two lists in one event, because they arrive in one
@@ -137,7 +146,11 @@ pub enum ChatEvent {
     Messages {
         new: Vec<ChatMessage>,
         edited: Vec<ChatMessage>,
+        /// As in `State`: the station's own count from the service, if it has one.
+        unread: Option<i64>,
     },
+    /// The service took a read mark and says what is still unread.
+    Unread(i64),
     /// A problem report arrived at the postbox.
     DiagnosisSent,
     /// Everything the administrator has answered, as it stands.
@@ -376,6 +389,11 @@ fn perform(
             .header("Authorization", &auth)
             .body(format!(r#"{{"id":{}}}"#, id))
             .send(),
+        ChatCommand::MarkRead { id } => client
+            .post(format!("{base}/read"))
+            .header("Authorization", &auth)
+            .body(format!(r#"{{"id":{}}}"#, id))
+            .send(),
         ChatCommand::SendDiagnosis { report } => client
             .post(format!("{base}/diagnosis"))
             .header("Authorization", &auth)
@@ -396,7 +414,7 @@ fn perform(
     // window is going to say it anyway. The first version of this swallowed
     // both, which turned "quiet about an older service" into "quiet about
     // anything at all".
-    let tolerate_missing_endpoint = matches!(cmd, ChatCommand::DismissAnswer { .. });
+    let tolerate_missing_endpoint = matches!(cmd, ChatCommand::DismissAnswer { .. } | ChatCommand::MarkRead { .. });
 
     let resp = match result {
         Ok(r) => r,
@@ -467,9 +485,15 @@ fn perform(
         // without it this falls into the catch-all and {"dismissed":2} is read
         // as a state with no consent version and no remaining allowance.
         ChatCommand::DismissAnswer { .. } => ChatEvent::NoChange,
+        // Its own arm too: a read mark answers with a count, not with a state.
+        ChatCommand::MarkRead { .. } => match json.get("unread").and_then(|v| v.as_i64()) {
+            Some(n) => ChatEvent::Unread(n),
+            None => ChatEvent::NoChange,
+        },
         ChatCommand::Poll { .. } => ChatEvent::Messages {
             new: parse_message_list(&json, "messages"),
             edited: parse_message_list(&json, "edited"),
+            unread: json.get("unread").and_then(|v| v.as_i64()),
         },
         _ => ChatEvent::State {
             consented: json
@@ -490,6 +514,7 @@ fn perform(
             // means "unknown", and a window that does not know says nothing
             // rather than guessing a number.
             reports_left: json.get("reports_left").and_then(|v| v.as_i64()).unwrap_or(-1),
+            unread: json.get("unread").and_then(|v| v.as_i64()),
         },
     }
 }
@@ -622,6 +647,23 @@ mod tests {
             matches!(evt, ChatEvent::NoChange),
             "the fallback is meant to be quiet and do nothing else: {evt:?}"
         );
+    }
+
+    /// A read mark: a service that keeps it answers with the count, an older
+    /// one has no such endpoint and that is quiet too; and a poll carries the
+    /// station's count.
+    #[test]
+    fn the_station_count_is_read_from_a_mark_and_a_poll() {
+        let (base, _rx) = fake_service("200 OK", r#"{"unread":0}"#);
+        let evt = perform(&client(), &base, "t", &ChatCommand::MarkRead { id: 3 }, &mut FailureLog::default());
+        assert!(matches!(evt, ChatEvent::Unread(0)), "a count, not a state: {evt:?}");
+        let (base, _rx) = fake_service("404 Not Found", r#"{"error":"not found"}"#);
+        let evt = perform(&client(), &base, "t", &ChatCommand::MarkRead { id: 3 }, &mut FailureLog::default());
+        assert!(matches!(evt, ChatEvent::NoChange), "an older service: quiet: {evt:?}");
+        // And the poll carries the station's count.
+        let (base, _rx) = fake_service("200 OK", r#"{"messages":[],"edited":[],"unread":3}"#);
+        let evt = perform(&client(), &base, "t", &ChatCommand::Poll { since: 0 }, &mut FailureLog::default());
+        assert!(matches!(evt, ChatEvent::Messages { unread: Some(3), .. }), "the poll's count: {evt:?}");
     }
 
     /// A ticket that is not accepted is not the same thing as a service that

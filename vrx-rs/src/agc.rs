@@ -59,7 +59,7 @@ impl Default for VrxAgcSettings {
 
 impl VrxAgcSettings {
     /// From the values Thetis reports over TCI (`agc_mode`, `agc_gain`).
-    pub fn from_thetis(mode: u8, gain: u8) -> Self {
+    pub fn from_thetis(mode: u8, gain: i16) -> Self {
         let mode = match mode {
             0 => VrxAgcMode::Off,
             1 => VrxAgcMode::Long,
@@ -348,5 +348,10 @@ mod tests {
             VrxAgcMode::Off, VrxAgcMode::Long, VrxAgcMode::Slow, VrxAgcMode::Med, VrxAgcMode::Fast, VrxAgcMode::Med,
         ]);
         assert_eq!(VrxAgcSettings::from_thetis(3, 95).top_db, 95.0);
+        // Below 0 dB too, as Thetis's range goes (-20..120): the VRX follows
+        // RX1 down, a gain of -20 dB is 20 dB quieter than one of 0 dB.
+        assert_eq!(VrxAgcSettings::from_thetis(3, -20).top_db, -20.0);
+        let off = |gain| VrxAgc::new(RATE, VrxAgcSettings::from_thetis(0, gain)).process(0.01);
+        assert!((db(off(0)) - db(off(-20)) - 20.0).abs() < 0.01, "{} vs {}", off(0), off(-20));
     }
 }

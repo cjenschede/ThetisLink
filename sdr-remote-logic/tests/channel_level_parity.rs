@@ -212,6 +212,7 @@ fn build_yaesu_presence(slot0_model: u8, slot1_model: u8, rx_levels_tuned: bool)
         slot0_configured: true,
         slot1_configured: true,
         rx_levels_tuned,
+        rx_gain_on_server: false,
     };
     let mut buf = [0u8; YaesuPresencePacket::SIZE];
     pkt.serialize(&mut buf);

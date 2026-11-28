@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,9 @@ import com.sdrremote.ChatMessageUi
 import com.sdrremote.ChatOffline
 import com.sdrremote.ChatUiState
 import com.sdrremote.R
+import com.sdrremote.ServerReportUi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,9 +70,12 @@ fun ChatScreen(
     onSend: (String, Long) -> Unit,
     onEdit: (Long, String) -> Unit,
     onLeave: (Boolean) -> Unit,
-    onReport: (String, String) -> Unit,
+    onReport: (String, String, Boolean) -> Unit,
     onDismissAnswer: (Long) -> Unit,
     buildAttachment: suspend () -> String,
+    requestServerReport: () -> Unit,
+    serverReport: suspend () -> ServerReportUi?,
+    reportMissing: suspend (Boolean) -> String,
 ) {
     // Reporting a problem does not need consent: somebody who
     // wants no part of the conversation can still report a fault, so the button
@@ -79,6 +86,9 @@ fun ChatScreen(
             onDismiss = { showReport = false },
             onReport = onReport,
             buildAttachment = buildAttachment,
+            requestServerReport = requestServerReport,
+            serverReport = serverReport,
+            reportMissing = reportMissing,
         )
     }
 
@@ -546,10 +556,51 @@ private fun LeaveDialog(onDismiss: () -> Unit, onLeave: (Boolean) -> Unit) {
 @Composable
 private fun ReportDialog(
     onDismiss: () -> Unit,
-    onReport: (String, String) -> Unit,
+    onReport: (String, String, Boolean) -> Unit,
     buildAttachment: suspend () -> String,
+    requestServerReport: () -> Unit,
+    serverReport: suspend () -> ServerReportUi?,
+    reportMissing: suspend (Boolean) -> String,
 ) {
     var note by rememberSaveable { mutableStateOf("") }
+    // The connected server's log, like the desktop: both logs make a good
+    // report. On by default; asked again every time the form opens with the
+    // box ticked, so a log from an earlier report never passes as fresh.
+    var attachServer by rememberSaveable { mutableStateOf(true) }
+    var server by remember { mutableStateOf<ServerReportUi?>(null) }
+    // Non-null while the question "send without the server's log?" is open:
+    // why it would be missing.
+    var missing by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(attachServer) {
+        if (attachServer) requestServerReport()
+    }
+    // A link that comes up while the form is open asks for the server's log,
+    // or the form would wait for one nobody asked for. Only on that edge: the
+    // open has asked already, and the server sends one report per 20 seconds.
+    var wasConnected by remember { mutableStateOf<Boolean?>(null) }
+    val connectedNow = server?.connected
+    LaunchedEffect(connectedNow) {
+        if (connectedNow == null) return@LaunchedEffect
+        // Not with a log in hand: an ask clears it, and the server sends one
+        // report per 20 seconds, so a link that drops and comes back would
+        // cost a log that was there.
+        val holdsLog = server?.text?.isNotEmpty() == true
+        if (wasConnected == false && connectedNow && attachServer && !holdsLog) requestServerReport()
+        wasConnected = connectedNow
+    }
+    LaunchedEffect(Unit) {
+        // The link as it is at the open, read at once, so a link that comes
+        // up in the half second below is still an edge.
+        wasConnected = serverReport()?.connected
+        // A moment before showing anything, so the ask above has cleared what
+        // an earlier report fetched.
+        delay(500)
+        while (true) {
+            server = serverReport()
+            delay(500)
+        }
+    }
     // On by default, like the desktop - a description alone rarely settles
     // anything - but nothing is read until it is ticked.
     var attach by rememberSaveable { mutableStateOf(true) }
@@ -571,8 +622,23 @@ private fun ReportDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.chat_report_title)) },
         text = {
-            Column {
+            // Scrolls as a whole: the description, the own log and the
+            // server's are taller than a phone, and what falls below the
+            // dialog's edge is otherwise unreachable.
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.chat_report_explain), fontSize = 13.sp)
+                // Both logs make a good report: said at the top, where it is
+                // read before anything is typed, and not below a long log at
+                // the dialog's edge.
+                val noServer = server?.let { !it.connected && it.text.isEmpty() } ?: false
+                if (noServer) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        stringResource(R.string.chat_report_no_server),
+                        fontSize = 13.sp,
+                        color = Color(0xFFE6B45A),
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = note,
@@ -615,23 +681,120 @@ private fun ReportDialog(
                         )
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                val s = server
+                if (s != null && (s.connected || s.text.isNotEmpty())) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = attachServer, onCheckedChange = { attachServer = it })
+                        Text(stringResource(R.string.chat_report_attach_server), fontSize = 13.sp)
+                    }
+                    if (attachServer) {
+                        val line = when {
+                            s.text.isNotEmpty() ->
+                                stringResource(R.string.chat_report_server_ready, s.text.length / 1024)
+                            s.failed && s.parts == 0 -> stringResource(R.string.chat_report_server_none)
+                            s.failed -> stringResource(R.string.chat_report_server_failed, s.have, s.parts)
+                            else -> stringResource(R.string.chat_report_server_waiting)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                line,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (s.text.isEmpty()) {
+                                TextButton(onClick = requestServerReport) {
+                                    Text(stringResource(R.string.chat_report_reread), fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        if (s.text.isNotEmpty()) {
+                            Text(
+                                stringResource(R.string.chat_report_server_shown),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                s.text,
+                                fontSize = 10.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 160.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
+            val s = server
+            // While a ticked server log is still on its way, sending waits for
+            // it, as on the desktop; a transfer that failed does not hold it.
+            val serverPending = attachServer && s != null && s.connected &&
+                s.text.isEmpty() && !s.failed
             TextButton(
                 onClick = {
-                    onReport(note.trim(), if (attach) preview else "")
-                    onDismiss()
+                    scope.launch {
+                        val why = reportMissing(attachServer)
+                        if (why.isEmpty()) {
+                            onReport(note.trim(), if (attach) preview else "", attachServer)
+                            onDismiss()
+                        } else {
+                            missing = why
+                        }
+                    }
                 },
                 // Waits for the attachment it was told to send, rather than
                 // quietly leaving it out.
-                enabled = note.isNotBlank() && !(attach && building),
+                enabled = note.isNotBlank() && !(attach && building) && !serverPending,
             ) { Text(stringResource(R.string.chat_report_send)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.chat_cancel)) }
         },
     )
+    // Without the server's log a fault is harder to find and an answer harder
+    // to give: asked before it goes, with the reason it is missing.
+    missing?.let { why ->
+        AlertDialog(
+            onDismissRequest = { missing = null },
+            title = { Text(stringResource(R.string.chat_report_confirm_title)) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        stringResource(
+                            when (why) {
+                                "no_server" -> R.string.chat_report_confirm_no_server
+                                "left_out" -> R.string.chat_report_confirm_left_out
+                                "incomplete" -> R.string.chat_report_confirm_incomplete
+                                // The three values above are pinned against the
+                                // bridge in a Rust test; anything else is a bug.
+                                else -> R.string.chat_report_confirm_incomplete
+                            }
+                        ),
+                        fontSize = 13.sp,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(stringResource(R.string.chat_report_confirm_cost), fontSize = 13.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    missing = null
+                    onReport(note.trim(), if (attach) preview else "", attachServer)
+                    onDismiss()
+                }) { Text(stringResource(R.string.chat_report_confirm_send)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { missing = null }) {
+                    Text(stringResource(R.string.chat_report_confirm_back))
+                }
+            },
+        )
+    }
 }
 
 /** A wall-clock time for a message, in the reader's own timezone. */

@@ -34,7 +34,7 @@ impl SdrRemoteApp {
 
     fn cw_target_label(&self, t: u8) -> String {
         match t {
-            0 => "Thetis".to_string(),
+            0 => self.radio_software_name().to_string(),
             t => self.yaesu_slot_label(t - 1),
         }
     }
@@ -283,7 +283,7 @@ impl SdrRemoteApp {
             super::config::save_cw_sidetone(&self.sidetone_settings);
         }
         ui.label(
-            RichText::new(rust_i18n::t!("screen_cw_paddle_note").to_string())
+            RichText::new(rust_i18n::t!("screen_cw_paddle_note", radio = self.radio_software_name()).to_string())
                 .small()
                 .color(ui.visuals().weak_text_color()),
         );

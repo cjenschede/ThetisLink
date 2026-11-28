@@ -111,7 +111,7 @@ impl SdrRemoteApp {
 
         let mut tabs: Vec<(u8, &str)> = Vec::new();
         if show_amplitec { tabs.push((0, "Amplitec")); }
-        if show_tuner { tabs.push((1, "JC-4s")); }
+        if show_tuner { tabs.push((1, "JC-Xs")); }
         if self.spe_active { tabs.push((2, "SPE Expert")); }
         if self.rf2k_active { tabs.push((3, "RF2K-S")); }
         if self.ub_available { tabs.push((4, "UltraBeam")); }
@@ -362,6 +362,73 @@ impl SdrRemoteApp {
             ui.add_space(4.0);
             ui.colored_label(amber, rust_i18n::t!("dev_tuner_not_available").to_string());
         }
+
+        // Every tuner's live yellow wire and five settings, as on the server
+        // screen, and adjustable from here.
+        let tuners = self.tuners_live.clone();
+        for t in &tuners {
+            ui.add_space(8.0);
+            self.render_tuner_live(ui, t, amber);
+        }
+    }
+
+    fn render_tuner_live(&mut self, ui: &mut egui::Ui, t: &sdr_remote_core::tuner_settings::TunerLive, amber: Color32) {
+        use sdr_remote_core::tuner_settings::TunerSetting;
+        sdr_remote_theme::group(ui).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&t.label).strong());
+                if t.connected {
+                    ui.colored_label(Color32::GREEN, rust_i18n::t!("dev_online").to_string());
+                } else {
+                    ui.colored_label(Color32::RED, rust_i18n::t!("dev_offline").to_string());
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label(rust_i18n::t!("dev_tuner_live").to_string());
+                match t.yellow_v {
+                    Some(v) => {
+                        ui.label(RichText::new(format!("{} {:.2} V", rust_i18n::t!("dev_tuner_yellow"), v)).monospace());
+                    }
+                    None => {
+                        ui.colored_label(Color32::GRAY, rust_i18n::t!("dev_tuner_no_sample").to_string());
+                    }
+                }
+            });
+            for setting in TunerSetting::ALL {
+                let (label, hover) = tuner_setting_texts(setting);
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    let edit = self.tuner_edit.filter(|e| e.slot == t.slot && e.setting == setting && e.showing(std::time::Instant::now()));
+                    let mut v = edit.map(|e| e.value).unwrap_or_else(|| t.value(setting));
+                    let (lo, hi) = setting.range();
+                    let slider = egui::Slider::new(&mut v, lo..=hi)
+                        .step_by(setting.step() as f64)
+                        .suffix(if setting.in_ms() { " ms" } else { " V" })
+                        .fixed_decimals(if setting.in_ms() { 0 } else { 2 });
+                    let r = ui.add(slider).on_hover_text(hover);
+                    if r.dragged() {
+                        self.tuner_edit = Some(TunerEdit { slot: t.slot, setting, value: v, released: None });
+                    }
+                    if r.drag_stopped() || (r.changed() && !r.dragged()) {
+                        self.tuner_edit = Some(TunerEdit { slot: t.slot, setting, value: v, released: Some(std::time::Instant::now()) });
+                        let _ = self.cmd_tx.send(Command::TunerSetting { slot: t.slot, setting, value: v });
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                ui.label(rust_i18n::t!("dev_tuner_edges").to_string());
+                let text = format!(
+                    "{} {:.2} V   {} {:.2} V",
+                    rust_i18n::t!("dev_tuner_active"), t.active_edge_v, rust_i18n::t!("dev_tuner_idle"), t.idle_edge_v
+                );
+                if t.edges_clamped {
+                    ui.colored_label(amber, RichText::new(format!("{}   {}", text, rust_i18n::t!("dev_tuner_clamped"))).monospace())
+                        .on_hover_text(rust_i18n::t!("dev_tuner_clamped_hover").to_string());
+                } else {
+                    ui.label(RichText::new(text).monospace());
+                }
+            });
+        });
     }
 
     pub(super) fn render_device_spe(&mut self, ui: &mut egui::Ui, amber: Color32) {
@@ -1113,14 +1180,6 @@ impl SdrRemoteApp {
                 if self.ub_fw_major > 0 {
                     ui.label(format!("FW {}.{}", self.ub_fw_major, self.ub_fw_minor));
                 }
-                super::helpers::rule(ui);
-                let menu = super::config::Fold::UltrabeamMenu;
-                let was_open = self.folds_open.is_open(menu);
-                self.folds_open =
-                    super::helpers::fold(ui, self.folds_open, menu, rust_i18n::t!("dev_menu").to_string());
-                if !was_open && self.folds_open.is_open(menu) {
-                    let _ = self.cmd_tx.send(Command::UbReadElements);
-                }
             });
         });
         super::helpers::rule(ui);
@@ -1271,11 +1330,15 @@ impl SdrRemoteApp {
         // Collapsible Menu section - mirrors the server window so the
         // operator only has to learn one UX. Editable element lengths +/-,
         // Refresh, plus read-only Controller Info.
-        if self.folds_open.is_open(super::config::Fold::UltrabeamMenu) {
-            ui.add_space(8.0);
-            super::helpers::rule(ui);
-            ui.label(RichText::new(rust_i18n::t!("dev_menu").to_string()).strong().size(16.0));
-
+        // Opening it asks the rotor for its element lengths, as the server does.
+        let menu = super::config::Fold::UltrabeamMenu;
+        let was_open = self.folds_open.is_open(menu);
+        self.folds_open = super::helpers::settings_group(
+            ui,
+            self.folds_open,
+            menu,
+            RichText::new(rust_i18n::t!("dev_menu").to_string()).strong(),
+            |ui| {
             ui.add_space(4.0);
             ui.label(RichText::new(rust_i18n::t!("dev_element_lengths").to_string()).strong());
             ui.indent("ub_elements_client", |ui| {
@@ -1322,6 +1385,10 @@ impl SdrRemoteApp {
                 };
                 ui.label(rust_i18n::t!("dev_operation_mode_fmt", mode = op_label).to_string());
             });
+            },
+        );
+        if !was_open && self.folds_open.is_open(menu) {
+            let _ = self.cmd_tx.send(Command::UbReadElements);
         }
     }
 
@@ -1457,5 +1524,61 @@ impl SdrRemoteApp {
         }
 
         None
+    }
+}
+
+/// The tuner slider the operator moves, or let go of: drawn with its own value
+/// while dragged, and for a moment after the release, until the server's value
+/// (which follows the command) has come back, so the slider does not jump back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct TunerEdit {
+    pub slot: u8,
+    pub setting: sdr_remote_core::tuner_settings::TunerSetting,
+    pub value: f32,
+    pub released: Option<std::time::Instant>,
+}
+
+/// How long a released slider shows its own value.
+const TUNER_EDIT_HOLD: std::time::Duration = std::time::Duration::from_secs(1);
+
+impl TunerEdit {
+    pub fn showing(&self, now: std::time::Instant) -> bool {
+        self.released.is_none_or(|at| now.saturating_duration_since(at) < TUNER_EDIT_HOLD)
+    }
+}
+
+/// The label and the hover text of a tuner setting.
+fn tuner_setting_texts(setting: sdr_remote_core::tuner_settings::TunerSetting) -> (String, String) {
+    use sdr_remote_core::tuner_settings::TunerSetting;
+    let (label, hover) = match setting {
+        TunerSetting::Threshold => (rust_i18n::t!("dev_tuner_threshold"), rust_i18n::t!("dev_tuner_threshold_hover")),
+        TunerSetting::Hysteresis => (rust_i18n::t!("dev_tuner_hysteresis"), rust_i18n::t!("dev_tuner_hysteresis_hover")),
+        TunerSetting::MinPress => (rust_i18n::t!("dev_tuner_min_press"), rust_i18n::t!("dev_tuner_min_press_hover")),
+        TunerSetting::MinTune => (rust_i18n::t!("dev_tuner_min_tune"), rust_i18n::t!("dev_tuner_min_tune_hover")),
+        TunerSetting::TunedBelow => (rust_i18n::t!("dev_tuner_tuned_below"), rust_i18n::t!("dev_tuner_tuned_below_hover")),
+    };
+    (label.to_string(), hover.to_string())
+}
+
+#[cfg(test)]
+mod tuner_edit_tests {
+    use super::TunerEdit;
+    use sdr_remote_core::tuner_settings::TunerSetting;
+    use std::time::{Duration, Instant};
+
+    /// A slider shows its own value while dragged and for a second after the
+    /// release, then the server's; and it is sent on the release, not while
+    /// dragged.
+    #[test]
+    fn a_tuner_slider_holds_its_value_until_the_server_has_it() {
+        let t0 = Instant::now();
+        let dragging = TunerEdit { slot: 0, setting: TunerSetting::Threshold, value: 2.4, released: None };
+        assert!(dragging.showing(t0 + Duration::from_secs(60)));
+        let let_go = TunerEdit { released: Some(t0), ..dragging };
+        assert!(let_go.showing(t0 + Duration::from_millis(900)));
+        assert!(!let_go.showing(t0 + Duration::from_millis(1100)));
+        let src = &sdr_remote_core::source_text::production_code(include_str!("devices.rs"));
+        assert!(src.contains("if r.drag_stopped() || (r.changed() && !r.dragged()) {"));
+        assert_eq!(src.matches("Command::TunerSetting {").count(), 1);
     }
 }

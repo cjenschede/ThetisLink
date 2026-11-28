@@ -2,7 +2,9 @@
 
 //! The serial ports of this machine, under the names that stay.
 //!
-//! On Windows a port is `COM13`, and that name follows the device. On Linux the
+//! On Windows a port is `COM13`, and that name follows a device with a serial
+//! number of its own; one without is numbered by where it is plugged in, and is
+//! found again by what it is (`usb_identity`). On Linux the
 //! kernel hands out `/dev/ttyUSB4` or `/dev/ttyACM2` in the order the devices
 //! show up, so after a reboot or a cable in another socket the same number can
 //! be another device: an Amplitec moved from `ttyACM1` to `ttyACM2`, and a CAT
@@ -125,8 +127,19 @@ pub fn log_ports(names: &[String]) {
             _ => n.clone(),
         })
         .collect();
+    // On Windows with what each is (`usb_identity`), which is how a port that
+    // Windows renumbers is found again.
     #[cfg(windows)]
-    let shown = names;
+    let shown: Vec<String> = {
+        let ids = crate::usb_identity::present();
+        names
+            .iter()
+            .map(|n| match ids.iter().find(|(p, _)| p.eq_ignore_ascii_case(n)).and_then(|(_, id)| id.as_ref()) {
+                Some(id) => format!("{} = {}", n, id.describe()),
+                None => n.clone(),
+            })
+            .collect()
+    };
     log::info!("Serial ports ({}): {}", shown.len(), shown.join(", "));
 }
 

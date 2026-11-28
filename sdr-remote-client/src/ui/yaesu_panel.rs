@@ -669,21 +669,32 @@ impl SdrRemoteApp {
     /// per-slot commands (SetYaesu*/SetYaesu2*).
     pub(super) fn render_yaesu_eq(&mut self, ui: &mut egui::Ui, slot: u8) {
         let eq_fold = if slot == 0 { super::config::Fold::YaesuEq } else { super::config::Fold::Yaesu2Eq };
-        // Header row: chevron + the EQ on/off checkbox next to it, so the EQ state
-        // is visible (and toggleable) WITHOUT expanding - same as Android. This is
-        // the ONLY EQ on/off control (the body checkbox has been removed), per the
-        // UI style guide "no duplicate control for the same scope".
-        ui.horizontal(|ui| {
-            self.folds_open = super::helpers::fold(ui, self.folds_open, eq_fold,
-                RichText::new(rust_i18n::t!("dev_equalizer").to_string()).strong().size(14.0));
-            let mut eq_on = if slot == 0 { self.yaesu_eq_enabled } else { self.yaesu2_eq_enabled };
-            if ui.checkbox(&mut eq_on, "EQ").changed() {
-                if slot == 0 { self.yaesu_eq_enabled = eq_on; } else { self.yaesu2_eq_enabled = eq_on; }
-                let _ = self.cmd_tx.send(if slot == 0 { Command::SetYaesuEqEnabled(eq_on) } else { Command::SetYaesu2EqEnabled(eq_on) });
-            }
-        });
-        if !self.folds_open.is_open(eq_fold) { return; }
+        // Header row: the arrow + the EQ on/off checkbox on its row, so the EQ
+        // state is visible (and toggleable) WITHOUT expanding - same as Android.
+        // This is the ONLY EQ on/off control (the body checkbox has been
+        // removed), per the UI style guide "no duplicate control for the same
+        // scope". A group like every other fold, between two lines.
+        let was_on = if slot == 0 { self.yaesu_eq_enabled } else { self.yaesu2_eq_enabled };
+        let (folds, turned) = super::helpers::settings_group_with(
+            ui,
+            self.folds_open,
+            eq_fold,
+            RichText::new(rust_i18n::t!("dev_equalizer").to_string()).strong().size(14.0),
+            |ui| {
+                let mut on = was_on;
+                ui.checkbox(&mut on, "EQ").changed().then_some(on)
+            },
+            |ui| self.render_yaesu_eq_body(ui, slot),
+        );
+        self.folds_open = folds;
+        if let Some(eq_on) = turned {
+            if slot == 0 { self.yaesu_eq_enabled = eq_on; } else { self.yaesu2_eq_enabled = eq_on; }
+            let _ = self.cmd_tx.send(if slot == 0 { Command::SetYaesuEqEnabled(eq_on) } else { Command::SetYaesu2EqEnabled(eq_on) });
+        }
+    }
 
+    /// What the EQ group holds when it is open.
+    fn render_yaesu_eq_body(&mut self, ui: &mut egui::Ui, slot: u8) {
         // Snapshot per-slot state in locals (writeback at the bottom).
         let mut enabled = if slot == 0 { self.yaesu_eq_enabled } else { self.yaesu2_eq_enabled };
         // The two EQs of a profile (`config::EqProfile`): the standard five gains,

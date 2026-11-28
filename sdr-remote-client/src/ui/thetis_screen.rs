@@ -46,7 +46,38 @@ impl SdrRemoteApp {
         }
     }
 
+    /// The AGC gain slider of one receiver. Its field and its control come from
+    /// `rx2` on one line, so a slider cannot show one receiver and set the other;
+    /// the send stamps `tci_control_changed_at` like `tci_set!`, so the screen
+    /// keeps its own value until the server's echo.
+    fn agc_gain_slider(&mut self, ui: &mut egui::Ui, rx2: bool) {
+        use sdr_remote_core::protocol::ControlId as CId;
+        let range = sdr_remote_core::agc_gain_range(self.server_signed_agc_gain);
+        let (field, id) = if rx2 { (&mut self.rx2_agc_gain, CId::Rx2AgcGain) } else { (&mut self.agc_gain, CId::AgcGain) };
+        let mut gain = *field as f32;
+        let slider = egui::Slider::new(&mut gain, range.clone()).custom_formatter(|v, _| format!("{:.0}", v));
+        let resp = ui.add_sized([120.0, 16.0], slider);
+        let scrolled = super::helpers::slider_wheel(ui, &resp, &mut gain, range, 2.0);
+        if resp.changed() || scrolled {
+            *field = gain as i16;
+            let _ = self.cmd_tx.send(Command::SetControl(id, *field as u16));
+            self.tci_control_changed_at = Some(Instant::now());
+        }
+    }
+
     pub(super) fn render_thetis_screen(&mut self, ui: &mut egui::Ui) {
+        // What the radio software behind the server takes (one source for
+        // both clients); the rest is greyed out with a word why.
+        use sdr_remote_logic::radio_software::{takes, RadioControl};
+        let hpsdr = self.radio_is_hpsdr_rs;
+        let not_taken = rust_i18n::t!("screen_not_in_hpsdr").to_string();
+        // A press that began before the button went grey (the flag comes with
+        // the first heartbeat after connecting) ends here: neither its release
+        // nor its long hold may still send.
+        if !takes(hpsdr, RadioControl::Power) {
+            self.power_press_start = None;
+        }
+
         // Power toggle: click = on/off, long press (2s) = shutdown Thetis (ZZBY)
         const SHUTDOWN_HOLD_SECS: f32 = 2.0;
         let hold_progress = self.power_press_start
@@ -77,9 +108,10 @@ impl SdrRemoteApp {
             let btn = egui::Button::new(
                 RichText::new(power_label).color(Color32::WHITE),
             ).fill(power_color).min_size(egui::vec2(90.0, 0.0));
-            let response = ui.add(btn);
+            let power_taken = takes(hpsdr, RadioControl::Power);
+            let response = ui.add_enabled(power_taken, btn).on_disabled_hover_text(&not_taken);
 
-            let pointer_held_on_btn = ui.input(|i| {
+            let pointer_held_on_btn = power_taken && ui.input(|i| {
                 i.pointer.primary_down()
                     && response.rect.contains(i.pointer.interact_pos().unwrap_or(Pos2::ZERO))
             });
@@ -100,8 +132,15 @@ impl SdrRemoteApp {
             }
 
             // Automates exactly what the button above does, once per client run.
-            if ui.checkbox(&mut self.thetis_autostart, rust_i18n::t!("screen_thetis_autostart").to_string())
+            // Named after the software; greyed out where it does not take it.
+            let autostart_label = rust_i18n::t!("screen_thetis_autostart", radio = self.radio_software_name()).to_string();
+            if ui.add_enabled(
+                    // The flag of its text, so text and grey agree.
+                    takes(self.radio_name_is_hpsdr_rs, RadioControl::ThetisAutostart),
+                    egui::Checkbox::new(&mut self.thetis_autostart, autostart_label),
+                )
                 .on_hover_text(rust_i18n::t!("screen_thetis_autostart_hover").to_string())
+                .on_disabled_hover_text(&not_taken)
                 .changed()
             {
                 crate::ui::config::save_thetis_autostart(self.thetis_autostart);
@@ -155,6 +194,8 @@ impl SdrRemoteApp {
                 let hi = ui.add_enabled(editable,
                     egui::DragValue::new(&mut self.tx_filter_high_hz).range(0..=8000).suffix(" Hz").speed(10));
                 if editable && (lo.changed() || hi.changed()) {
+                    self.tx_filter_edited_at = Some(Instant::now());
+                    self.tx_filter_seeded = None;
                     let _ = self.cmd_tx.send(Command::SetTxFilter(self.tx_filter_low_hz, self.tx_filter_high_hz));
                 }
             });
@@ -162,7 +203,7 @@ impl SdrRemoteApp {
                 // Show the actual (positive) audio passband that follows RX,
                 // clamped to the TX limit: TX audio is 16 kS/s, so modulation
                 // tops out at 8 kHz. A wider RX filter cannot be followed.
-                let (tlo, thi) = rx_to_tx_band(self.filter_low_hz, self.filter_high_hz);
+                let (tlo, thi) = sdr_remote_core::filter_fit::tx_band_from_edges(self.filter_low_hz, self.filter_high_hz);
                 let chi = thi.min(8000);
                 if thi > 8000 {
                     ui.label(RichText::new(
@@ -263,7 +304,7 @@ impl SdrRemoteApp {
 
         // --- Thetis PTT mode ---
         ui.horizontal(|ui| {
-            ui.label("Thetis PTT:");
+            ui.label(format!("{} PTT:", self.radio_software_name()));
             if ui.selectable_label(!self.ptt_toggle_mode, rust_i18n::t!("screen_push_to_talk").to_string()).clicked() {
                 self.ptt_toggle_mode = false;
                 self.save_ptt_config();
@@ -310,7 +351,10 @@ impl SdrRemoteApp {
                     });
 
                 let mut apf = self.apf_enable;
-                if ui.checkbox(&mut apf, "APF").changed() {
+                if ui.add_enabled(takes(hpsdr, RadioControl::Apf), egui::Checkbox::new(&mut apf, "APF"))
+                    .on_disabled_hover_text(&not_taken)
+                    .changed()
+                {
                     self.apf_enable = apf;
                     tci_set!(self, CId::ApfEnable, apf as u16);
                 }
@@ -366,20 +410,18 @@ impl SdrRemoteApp {
             if self.agc_mode != 0 {
                 ui.horizontal(|ui| {
                     let mut auto_agc = self.agc_auto_rx1;
-                    if ui.checkbox(&mut auto_agc, rust_i18n::t!("screen_auto").to_string()).changed() {
+                    if ui.add_enabled(
+                            takes(hpsdr, RadioControl::AutoAgc),
+                            egui::Checkbox::new(&mut auto_agc, rust_i18n::t!("screen_auto").to_string()),
+                        )
+                        .on_disabled_hover_text(&not_taken)
+                        .changed()
+                    {
                         self.agc_auto_rx1 = auto_agc;
                         let _ = self.cmd_tx.send(Command::SetControl(CId::AgcAutoRx1, auto_agc as u16));
                     }
                     ui.label(rust_i18n::t!("screen_gain").to_string());
-                    let mut gain = self.agc_gain as f32;
-                    let gain_slider = egui::Slider::new(&mut gain, 0.0..=120.0)
-                        .custom_formatter(|v, _| format!("{:.0}", v));
-                    let resp = ui.add_sized([120.0, 16.0], gain_slider);
-                    let scrolled = super::helpers::slider_wheel(ui, &resp, &mut gain, 0.0..=120.0, 2.0);
-                    if resp.changed() || scrolled {
-                        self.agc_gain = gain as u8;
-                        tci_set!(self, CId::AgcGain, self.agc_gain as u16);
-                    }
+                    self.agc_gain_slider(ui, false);
                 });
             }
 
@@ -454,10 +496,11 @@ impl SdrRemoteApp {
                     tci_set!(self, CId::SqlEnable, sql as u16);
                 }
                 let mut sql_val = self.sql_level as f32;
-                let sql_slider = egui::Slider::new(&mut sql_val, 0.0..=160.0)
+                let sql_top = sdr_remote_core::SQL_LEVEL_MAX as f32;
+                let sql_slider = egui::Slider::new(&mut sql_val, 0.0..=sql_top)
                     .custom_formatter(|v, _| format!("{:.0}", v));
                 let resp = ui.add_sized([100.0, 16.0], sql_slider);
-                let scrolled = super::helpers::slider_wheel(ui, &resp, &mut sql_val, 0.0..=160.0, 2.0);
+                let scrolled = super::helpers::slider_wheel(ui, &resp, &mut sql_val, 0.0..=sql_top, 2.0);
                 if resp.changed() || scrolled {
                     self.sql_level = sql_val as u8;
                     tci_set!(self, CId::SqlLevel, self.sql_level as u16);
@@ -552,7 +595,10 @@ impl SdrRemoteApp {
                     });
 
                 let mut apf = self.rx2_apf_enable;
-                if ui.checkbox(&mut apf, "APF").changed() {
+                if ui.add_enabled(takes(hpsdr, RadioControl::Apf), egui::Checkbox::new(&mut apf, "APF"))
+                    .on_disabled_hover_text(&not_taken)
+                    .changed()
+                {
                     self.rx2_apf_enable = apf;
                     tci_set!(self, CId::Rx2ApfEnable, apf as u16);
                 }
@@ -562,20 +608,18 @@ impl SdrRemoteApp {
             if self.rx2_agc_mode != 0 {
                 ui.horizontal(|ui| {
                     let mut auto_agc = self.agc_auto_rx2;
-                    if ui.checkbox(&mut auto_agc, rust_i18n::t!("screen_auto").to_string()).changed() {
+                    if ui.add_enabled(
+                            takes(hpsdr, RadioControl::AutoAgc),
+                            egui::Checkbox::new(&mut auto_agc, rust_i18n::t!("screen_auto").to_string()),
+                        )
+                        .on_disabled_hover_text(&not_taken)
+                        .changed()
+                    {
                         self.agc_auto_rx2 = auto_agc;
                         let _ = self.cmd_tx.send(Command::SetControl(CId::AgcAutoRx2, auto_agc as u16));
                     }
                     ui.label(rust_i18n::t!("screen_gain").to_string());
-                    let mut gain = self.rx2_agc_gain as f32;
-                    let gain_slider = egui::Slider::new(&mut gain, 0.0..=120.0)
-                        .custom_formatter(|v, _| format!("{:.0}", v));
-                    let resp = ui.add_sized([120.0, 16.0], gain_slider);
-                    let scrolled = super::helpers::slider_wheel(ui, &resp, &mut gain, 0.0..=120.0, 2.0);
-                    if resp.changed() || scrolled {
-                        self.rx2_agc_gain = gain as u8;
-                        tci_set!(self, CId::Rx2AgcGain, self.rx2_agc_gain as u16);
-                    }
+                    self.agc_gain_slider(ui, true);
                 });
             }
 
@@ -587,10 +631,11 @@ impl SdrRemoteApp {
                     tci_set!(self, CId::Rx2SqlEnable, sql as u16);
                 }
                 let mut sql_val = self.rx2_sql_level as f32;
-                let sql_slider = egui::Slider::new(&mut sql_val, 0.0..=160.0)
+                let sql_top = sdr_remote_core::SQL_LEVEL_MAX as f32;
+                let sql_slider = egui::Slider::new(&mut sql_val, 0.0..=sql_top)
                     .custom_formatter(|v, _| format!("{:.0}", v));
                 let resp = ui.add_sized([100.0, 16.0], sql_slider);
-                let scrolled = super::helpers::slider_wheel(ui, &resp, &mut sql_val, 0.0..=160.0, 2.0);
+                let scrolled = super::helpers::slider_wheel(ui, &resp, &mut sql_val, 0.0..=sql_top, 2.0);
                 if resp.changed() || scrolled {
                     self.rx2_sql_level = sql_val as u8;
                     tci_set!(self, CId::Rx2SqlLevel, self.rx2_sql_level as u16);

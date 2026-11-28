@@ -70,6 +70,10 @@ pub struct PauseTrim {
     backlog_since: Option<Instant>,
     in_pause: u64,
     by_fallback: u64,
+    /// The same counts since the start, never reset: for the live view, where
+    /// a lost packet must not lose a trim (build 5 of 2.14.2-dev).
+    total_in_pause: u64,
+    total_by_fallback: u64,
     said_at: Instant,
 }
 
@@ -84,6 +88,8 @@ impl PauseTrim {
             backlog_since: None,
             in_pause: 0,
             by_fallback: 0,
+            total_in_pause: 0,
+            total_by_fallback: 0,
             said_at: now,
         }
     }
@@ -131,13 +137,20 @@ impl PauseTrim {
         let since = *self.backlog_since.get_or_insert(now);
         if quiet {
             self.in_pause += 1;
+            self.total_in_pause += 1;
         } else if now.saturating_duration_since(since) >= MAX_WAIT {
             self.by_fallback += 1;
+            self.total_by_fallback += 1;
         } else {
             return false;
         }
         self.backlog_since = None;
         true
+    }
+
+    /// (in a pause, by the fallback) since the start: running totals.
+    pub fn totals(&self) -> (u64, u64) {
+        (self.total_in_pause, self.total_by_fallback)
     }
 
     /// (in a pause, by the fallback) since the last time, once per `LOG_EVERY`
@@ -236,6 +249,11 @@ mod tests {
         assert_eq!((p.in_pause, p.by_fallback), (0, 1));
         assert!(!p.let_go(&loud, true, true, ms(t0, start + 1_020)), "and the wait starts over");
         assert_eq!(MAX_WAIT, Duration::from_millis(1000));
+        // The log line empties the counts since the last time; the running
+        // totals keep the frame.
+        assert_eq!(p.counts_to_say(ms(t0, start + 11_000)), Some((0, 1)));
+        assert_eq!((p.in_pause, p.by_fallback), (0, 0));
+        assert_eq!(p.totals(), (0, 1));
     }
 
     /// A backlog that goes away ends the wait: the next backlog waits a whole
@@ -311,6 +329,24 @@ mod tests {
         p.let_go(&loud, true, true, ms(t0, 1_000));
         assert_eq!(p.counts_to_say(ms(t0, 9_999)), None);
         assert_eq!(p.counts_to_say(ms(t0, 10_000)), Some((0, 1)));
-        assert_eq!(p.counts_to_say(ms(t0, 20_000)), None, "nothing since");
+        // A frame let go right after the line waits for the next one.
+        p.let_go(&loud, true, true, ms(t0, 10_010));
+        p.let_go(&loud, true, true, ms(t0, 11_010));
+        assert_eq!(p.counts_to_say(ms(t0, 11_020)), None, "the line came a second ago");
+        assert_eq!(p.counts_to_say(ms(t0, 20_000)), Some((0, 1)));
+        assert_eq!(p.counts_to_say(ms(t0, 30_000)), None, "nothing since");
+        // An empty call starts the ten seconds again too.
+        p.let_go(&loud, true, true, ms(t0, 31_000));
+        p.let_go(&loud, true, true, ms(t0, 32_000));
+        assert_eq!(p.counts_to_say(ms(t0, 32_010)), None, "the empty call was two seconds ago");
+        assert_eq!(p.counts_to_say(ms(t0, 40_000)), Some((0, 1)));
+        // A frame let go in a pause is said once, and then counts no more.
+        let quiet = frame(1_000);
+        for i in 0..40u64 {
+            p.let_go(if i % 4 == 0 { &quiet } else { &loud }, true, false, ms(t0, 41_000 + i * 20));
+        }
+        assert!(p.let_go(&quiet, true, true, ms(t0, 41_800)), "in a pause");
+        assert_eq!(p.counts_to_say(ms(t0, 50_000)), Some((1, 0)));
+        assert_eq!(p.counts_to_say(ms(t0, 60_000)), None, "nothing since, in a pause either");
     }
 }

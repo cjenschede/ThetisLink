@@ -1,40 +1,48 @@
 # ThetisLink
 
-> **Current release: [v2.14.1](https://github.com/cjenschede/ThetisLink/releases/tag/v2.14.1)**:
-> **ThetisLink for Linux as a download, for a PC and for a Raspberry Pi.** The server and the
-> desktop client now come as a ready package for x86_64 and for 64-bit ARM such as a Raspberry Pi
-> (glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Raspberry Pi OS 12 or newer). On Linux the server
-> works together with hpsdr-rs; both are still in development and the basics work. An SPE
-> amplifier on a Linux server now switches on too. On Windows and Android little changes (the about
-> screens, a chat failure logged once); 2.14.0 brought the TUNE that goes off with its client and the volume on Thetis's
-> own scale.
-> **Works with 2.14.0, 2.13.1 and 2.13.2 in both directions**, so you can update one program at a time.
+> **Current release: [v2.14.2](https://github.com/cjenschede/ThetisLink/releases/tag/v2.14.2)**:
+> **hpsdr-rs by its own name, the live buffers, the tuners from a client, and the chat count per station.**
+> ThetisLink knows hpsdr-rs by name, greys what it does not take, and transmits through it without stutter at the start
+> of an over. The buffers of the transmit and receive chain are drawn live on the desktop and the phone. JC-4s and JC-3s
+> tuners can be read and set from a client. The server sets each Yaesu's receive level, with a level button. The chat
+> count is kept per station, and the phone sends the server's log with a problem report too. On Windows the server
+> finds a renumbered COM port again.
+> **Works with 2.14.1, 2.14.0, 2.13.1 and 2.13.2 in both directions**, so you can update one program at a time.
 > Coming from 2.12 or older? Then update the server, the desktop client and the Android app
 > together: 2.13 does not talk to 2.12 (see the changelog for 2.13.0). Coming from 2.13.0? Read the
 > 2.13.1 notes on the receive levels first.
 > **Stock Thetis v2.10.3.15 suffices**; the Thetis fork **PA3GHM TL2-18** adds the extras listed
 > in the changelog.
-> Download `ThetisLink-2.14.1.zip` from the
+> Download `ThetisLink-2.14.2.zip` from the
 > [Releases page](https://github.com/cjenschede/ThetisLink/releases). The ZIP
 > contains both Windows binaries, the Android APK, all manuals,
 > `SHA256SUMS.txt` and the licence files (`LICENSE`, `NOTICE.md`, `ATTRIBUTION.md`, the SBOM, the
 > third-party licence list and the licence texts), which are also attached to the
 > release as separate downloads. The two Linux packages
-> (`ThetisLink-2.14.1-linux-x86_64.tar.gz`, `ThetisLink-2.14.1-linux-aarch64.tar.gz`) are separate
+> (`ThetisLink-2.14.2-linux-x86_64.tar.gz`, `ThetisLink-2.14.2-linux-aarch64.tar.gz`) are separate
 > downloads beside it.
 
-Remote control for Thetis over the network: audio, spectrum, PTT and full radio
-control via TCI WebSocket. ThetisLink talks to Thetis and never to the radio behind
-it, so the radio Thetis drives is the radio you operate: developed here on an
-Apache Labs ANAN, with other stations reporting Hermes-Lite 2 and Red Pitaya. What
-a radio offers is what Thetis offers for it: a single-receiver radio has no RX2, and
-the spectrum width follows the sample rate that radio can deliver. A Yaesu FT-991A
-or FTX-1 is a separate matter: those connect straight to the server over CAT and
-USB audio, one model at a time, and are named individually below.
+Remote control for your SDR over the network: audio, spectrum, PTT and full radio
+control via TCI WebSocket. ThetisLink works with two SDR programs:
+
+- **Thetis**: the reference. Everything ThetisLink does, it does with Thetis (stock
+  v2.10.3.15, or the PA3GHM fork for the extras).
+- **hpsdr-rs**: a TCI server for HPSDR radios by another author, on Windows, on Linux
+  and on a Raspberry Pi. Still in development, as hpsdr-rs itself is: the basics work,
+  not everything ThetisLink does with Thetis works with hpsdr-rs yet.
+
+ThetisLink talks to the SDR program and never to the radio behind it, so the radio
+that program drives is the radio you operate: developed here on an Apache Labs ANAN,
+with other stations reporting Hermes-Lite 2 and Red Pitaya. What a radio offers is
+what the SDR program offers for it: a single-receiver radio has no RX2, and the
+spectrum width follows the sample rate that radio can deliver. A Yaesu FT-991A or
+FTX-1 is a separate matter: those connect straight to the server over CAT and USB
+audio, one model at a time, and are named individually below. Where this
+documentation says Thetis, it means Thetis; what holds for hpsdr-rs is said there.
 
 ## Components
 
-- **ThetisLink Server**: runs on the Thetis PC (Windows), controls the radio via TCI; also for Linux (x86_64 and Raspberry Pi), where it works together with hpsdr-rs (in development)
+- **ThetisLink Server**: runs on the Thetis PC (Windows), controls the radio via TCI; also for Linux (x86_64 and Raspberry Pi); on Windows and Linux it works together with hpsdr-rs as well (in development)
 - **ThetisLink Client**: desktop client (Windows and Linux, the Linux one in development; also builds from source on macOS, experimental) with spectrum, waterfall and full control
 - **ThetisLink Android**: mobile client app
 

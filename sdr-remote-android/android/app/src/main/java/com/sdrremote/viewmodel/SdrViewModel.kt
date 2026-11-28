@@ -12,6 +12,7 @@ import com.sdrremote.prefs.YaesuTxPrefs
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sdrremote.ChatAnswerUi
+import com.sdrremote.ServerReportUi
 import com.sdrremote.ChatMessageUi
 import com.sdrremote.ChatOffline
 import com.sdrremote.ChatUiState
@@ -158,9 +159,12 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     val chatState: StateFlow<ChatUiState> = _chatState.asStateFlow()
     private var chatPollingJob: Job? = null
 
-    /** Whether the chat screen is the one being looked at. */
+    /** Whether the chat screen is the one showing; steers how briskly it polls. */
     @Volatile
     private var chatScreenOpen = false
+    /** The chat screen open AND the app in front: only that reads the chat. */
+    @Volatile
+    private var chatLookedAt = false
 
     private var pollingJob: Job? = null
     // Data saving: subscribe ONLY to the selected, present Yaesu radio, and only when
@@ -381,7 +385,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         chatPollingJob = viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
                 try {
-                    val c = bridge?.chatState(chatScreenOpen)
+                    val c = bridge?.chatState(chatScreenOpen, chatScreenOpen && chatLookedAt)
                     if (c != null) {
                         _chatState.value = ChatUiState(
                             offline = when (c.offlineReason.toInt()) {
@@ -423,10 +427,17 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Told by the UI while the app is in front (RESUMED) with the chat showing. */
+    fun setChatLookedAt(looked: Boolean) {
+        chatLookedAt = looked
+    }
+
     /** Told by the UI which screen is showing; steers how briskly the chat polls. */
     fun setChatScreenOpen(open: Boolean) {
+        // Read is no longer "opened": the shared chat model marks it read once
+        // the newest messages have been on screen for five seconds, for every
+        // client of the station.
         chatScreenOpen = open
-        if (open) chatMarkRead()
     }
 
     fun chatConsent(displayName: String) {
@@ -556,8 +567,28 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
             .apply()
     }
 
-    fun chatReport(note: String, attachment: String) {
-        viewModelScope.launch(Dispatchers.IO) { bridge?.chatReport(note, attachment) }
+    fun chatReport(note: String, attachment: String, attachServer: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) { bridge?.chatReport(note, attachment, attachServer) }
+    }
+
+    /** Ask the connected server for its log, for a problem report. */
+    fun chatRequestServerReport() {
+        viewModelScope.launch(Dispatchers.IO) { bridge?.chatRequestServerReport() }
+    }
+
+    /** The server's log for a report, as far as it arrived; null without a bridge. */
+    suspend fun chatServerReport(): ServerReportUi? = withContext(Dispatchers.IO) {
+        bridge?.chatServerReport()?.let {
+            ServerReportUi(it.connected, it.text, it.failed, it.have, it.parts)
+        }
+    }
+
+    /**
+     * Why a report would go without the server's log: empty when it carries it,
+     * otherwise "no_server", "left_out" or "incomplete" (the shared rule).
+     */
+    suspend fun chatReportMissing(attachServer: Boolean): String = withContext(Dispatchers.IO) {
+        bridge?.chatReportMissing(attachServer) ?: "no_server"
     }
 
     private fun startPolling() {
@@ -706,6 +737,10 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         filterHighHz = s.filterHighHz,
                         thetisConfigured = s.thetisConfigured,
                         thetisStarting = s.thetisStarting,
+                        radioTakesPower = s.radioTakesPower,
+                        radioTakesThetisAutostart = s.radioTakesThetisAutostart,
+                        radioTakesDiversity = s.radioTakesDiversity,
+                        radioSoftwareName = s.radioSoftwareName,
                         thetisTuneShown = tune?.shown ?: false,
                         thetisTuneWaiting = tune?.waiting ?: false,
                         thetisTuneCanPress = tune?.canPress ?: false,
@@ -728,6 +763,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         tunerConnected = s.tunerConnected,
                         tunerState = s.tunerState.toInt(),
                         tunerCanTune = s.tunerCanTune,
+                        tunersLive = s.tunersLive,
                         speConnected = s.speConnected,
                         speState = s.speState.toInt(),
                         speBand = s.speBand.toInt(),
@@ -1745,6 +1781,9 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     fun setControl(controlId: Int, value: Int) { bridge?.setControl(controlId.toUByte(), value.toUShort()) }
     fun setAgcEnabled(enabled: Boolean) { bridge?.setAgcEnabled(enabled) }
     fun enableSpectrum(enabled: Boolean) { bridge?.enableSpectrum(enabled) }
+    /** The live buffer view. Called only by the graph while it is shown: the call
+     *  is what asks the server for its buffers, and the ask lapses by itself. */
+    fun bufferView(): uniffi.sdr_remote.BridgeBufferView? = bridge?.bufferView()
     /** Spectrum on/off for the 30 s screen grace (point 1). Switching it on also
      *  restores the saved FPS (as when leaving Yaesu mode). */
     fun setSpectrumActive(enabled: Boolean) {
@@ -1765,6 +1804,10 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     fun setAmplitecSwitchB(pos: Int) { bridge?.setAmplitecSwitchB(pos.toUByte()) }
     fun tunerTune() { bridge?.tunerTune() }
     fun tunerAbort() { bridge?.tunerAbort() }
+    /** One setting of one tuner, by its number from `tunerSettings()`, on the release of its slider. */
+    fun setTunerSetting(slot: UByte, setting: UByte, value: Float) {
+        viewModelScope.launch(Dispatchers.IO) { bridge?.setTunerSetting(slot, setting, value) }
+    }
     fun speOperate() { bridge?.speOperate() }
     fun speTune() { bridge?.speTune() }
     fun speAntenna() { bridge?.speAntenna() }

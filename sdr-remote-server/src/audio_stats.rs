@@ -105,6 +105,9 @@ pub struct TciStatusProbe {
     /// Thetis reports transmitting, by any means: its TRX notification (MOX,
     /// a footswitch, ThetisLink) or Tune (build 272).
     pub transmitting: std::sync::atomic::AtomicBool,
+    /// The TCI link is to hpsdr-rs, not Thetis (build 18): the panel names
+    /// the radio software after it (`radio_software::name`).
+    pub hpsdr_rs: std::sync::atomic::AtomicBool,
 }
 
 /// Bundle of the lock-free Status-panel state shared between the server
@@ -144,6 +147,9 @@ pub struct StatusPanelShared {
     /// panel says why a port does not open. Radio 2 exists only in the
     /// server, so the window had no way to it.
     pub radios: Arc<std::sync::OnceLock<[Option<Arc<crate::yaesu::YaesuRadio>>; 2]>>,
+    /// Both radios' receive gain (build 18): the radio's audio loop applies
+    /// it, the panel sets it.
+    pub rx_gains: Arc<crate::yaesu_rx_gain::RxGains>,
 }
 
 /// Outcome of the UDP bind attempt - surfaced in the Status panel.
@@ -167,6 +173,7 @@ impl StatusPanelShared {
             relay_status: Arc::new(std::sync::OnceLock::new()),
             configured: Arc::new(std::sync::OnceLock::new()),
             radios: Arc::new(std::sync::OnceLock::new()),
+            rx_gains: Arc::new(crate::yaesu_rx_gain::RxGains::default()),
         }
     }
 }

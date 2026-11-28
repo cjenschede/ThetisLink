@@ -29,6 +29,7 @@ mod paddle_screen;
 mod server_screen;
 mod developer_mode;
 mod diversity_screen;
+mod buffer_view;
 mod thetis_screen;
 mod wizard;
 pub(crate) mod controls;
@@ -39,19 +40,6 @@ pub(crate) use sdr_remote_core::ftx1_ex_chart;
 pub(crate) use helpers::*;
 pub(crate) use meters::*;
 pub(crate) use arranger::{LayoutGrid, LayoutMemory, SnapWindow, LAYOUT_MEM_SLOTS};
-
-/// Convert RX filter edges (signed Hz) to the TX modulation filter band - a
-/// POSITIVE audio passband (Thetis applies the sideband per mode).
-/// - one-sided (USB both ≥0, LSB both ≤0) -> min..max of magnitudes;
-/// - straddling 0 (AM/SAM/FM/DSB stored as −W..+W) -> 0..max(|lo|,|hi|).
-/// Without the straddle case a symmetric AM band collapses to W..W (zero-wide).
-pub(crate) fn rx_to_tx_band(low_hz: i32, high_hz: i32) -> (i32, i32) {
-    if low_hz < 0 && high_hz > 0 {
-        (0, low_hz.abs().max(high_hz.abs()))
-    } else {
-        (low_hz.abs().min(high_hz.abs()), low_hz.abs().max(high_hz.abs()))
-    }
-}
 
 pub(crate) use config::{load_window_size, load_window_pos, save_config, load_config, NUM_MEMORIES};
 
@@ -475,7 +463,12 @@ pub struct SdrRemoteApp {
     tx_filter_low_hz: i32,
     tx_filter_high_hz: i32,
     tx_filter_supported: bool,
-    tx_filter_initialized: bool,
+    /// The server's TX filter last put into the Low/High fields. Taken again
+    /// whenever the server's pair differs (a profile, a change in the radio
+    /// software) and after a lost session; not within a second of an edit
+    /// here (`tx_filter_edited_at`), so an echo cannot pull a field back.
+    tx_filter_seeded: Option<(i32, i32)>,
+    tx_filter_edited_at: Option<Instant>,
     last_tx_follow_sent: Option<(i32, i32)>,
     tx_follow_last_send_at: Option<Instant>,
     thetis_configured: bool,
@@ -486,6 +479,18 @@ pub struct SdrRemoteApp {
     /// Does this server have a DX cluster at all? Server-reported; `true` until
     /// told otherwise, which is what an older server implies.
     dx_cluster_available: bool,
+    /// hpsdr-rs behind the server, not Thetis (`RadioState::radio_is_hpsdr_rs`,
+    /// copied every frame): the tab is named after it, and what it does not
+    /// take is greyed out (`sdr_remote_logic::radio_software`).
+    radio_is_hpsdr_rs: bool,
+    /// The software the screens name (`RadioState::radio_name_is_hpsdr_rs`,
+    /// the last one seen while the link was up).
+    radio_name_is_hpsdr_rs: bool,
+    /// The server reads the AGC gain as signed dB
+    /// (`RadioState::server_signed_agc_gain`): the sliders go below 0 only then.
+    server_signed_agc_gain: bool,
+    /// The live buffer view's history (`buffer_view.rs`, build 5).
+    live_buffers: buffer_view::LiveBuffers,
     thetis_starting: bool,
     // Spectrum + waterfall
     spectrum_enabled: bool,
@@ -785,6 +790,10 @@ pub struct SdrRemoteApp {
     tuner_state: u8,       // 0=Idle, 1=Tuning, 2=DoneOk, 3=Timeout, 4=Aborted
     tuner_can_tune: bool,
     tuner_tune_freq: u64,  // Frequency at last successful tune (for stale detection)
+    /// Every tuner's live state from the server (`tuner_settings`).
+    tuners_live: Vec<sdr_remote_core::tuner_settings::TunerLive>,
+    /// The slider the operator moves, or just let go of (`devices.rs`).
+    tuner_edit: Option<devices::TunerEdit>,
     // SPE Expert state
     spe_connected: bool,
     spe_state: u8,
@@ -1273,7 +1282,7 @@ pub struct SdrRemoteApp {
     mon_on: bool,
     // New TCI controls
     agc_mode: u8,
-    agc_gain: u8,
+    agc_gain: i16,
     agc_auto_rx1: bool,
     agc_auto_rx2: bool,
     rit_enable: bool,
@@ -1290,7 +1299,7 @@ pub struct SdrRemoteApp {
     apf_enable: bool,
     // RX2 TCI controls
     rx2_agc_mode: u8,
-    rx2_agc_gain: u8,
+    rx2_agc_gain: i16,
     rx2_sql_enable: bool,
     rx2_sql_level: u8,
     rx2_nb_enable: bool,
@@ -1306,7 +1315,9 @@ pub struct SdrRemoteApp {
     rx_balance: i8,
     tune_drive: u8,
     mon_volume: i8,
-    /// Timestamp of last local TCI control change (suppress server sync for 500ms)
+    /// Timestamp of the last local TCI control change; the server's values are
+    /// not taken for `TCI_ACCEPT_AFTER` after it, the mode for `MODE_ACCEPT_AFTER`
+    /// (both in `sync_state.rs`).
     tci_control_changed_at: Option<Instant>,
     yaesu_control_changed_at: Option<Instant>,
     // MIDI

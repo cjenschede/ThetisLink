@@ -346,6 +346,51 @@ chat_diag_attach_server:
   nl: "Stuur ook de log en instellingen van de verbonden server mee"
   de: "Auch Log und Einstellungen des verbundenen Servers mitsenden"
   fr: "Joindre aussi le journal et les reglages du serveur connecte"
+chat_diag_from_server:
+  en: "For a complete analysis, report from a client that is connected to this server: then the client's log and the server's log both go along."
+  nl: "Voor een volledige analyse meld je het probleem het best vanaf een client die met deze server verbonden is: dan gaan het log van de client en dat van de server allebei mee."
+  de: "Fur eine vollstandige Analyse melden Sie das Problem am besten von einem Client, der mit diesem Server verbunden ist: dann gehen das Log des Clients und das des Servers beide mit."
+  fr: "Pour une analyse complete, signalez le probleme depuis un client connecte a ce serveur : le journal du client et celui du serveur partent alors tous les deux."
+chat_diag_no_server:
+  en: "Not connected to a server: the server's log cannot go along. For a good report both logs are wanted; connect first."
+  nl: "Niet verbonden met een server: het log van de server kan niet mee. Voor een goede melding zijn beide logs gewenst; verbind eerst."
+  de: "Nicht mit einem Server verbunden: das Log des Servers kann nicht mit. Fur eine gute Meldung sind beide Logs erwunscht; verbinden Sie zuerst."
+  fr: "Pas connecte a un serveur : le journal du serveur ne peut pas partir. Pour un bon signalement les deux journaux sont souhaites ; connectez-vous d'abord."
+chat_diag_confirm_title:
+  en: "Send without the server's log?"
+  nl: "Versturen zonder het log van de server?"
+  de: "Ohne das Log des Servers senden?"
+  fr: "Envoyer sans le journal du serveur ?"
+chat_diag_confirm_no_server:
+  en: "You are not connected to a server, so its log does not go along. Connect first and it will."
+  nl: "Je bent niet verbonden met een server, dus zijn log gaat niet mee. Verbind eerst, dan gaat het wel mee."
+  de: "Sie sind nicht mit einem Server verbunden, also geht sein Log nicht mit. Verbinden Sie zuerst, dann geht es mit."
+  fr: "Vous n'etes pas connecte a un serveur, son journal ne part donc pas. Connectez-vous d'abord et il partira."
+chat_diag_confirm_left_out:
+  en: "The box for the server's log is not ticked."
+  nl: "Het vinkje voor het log van de server staat uit."
+  de: "Das Hakchen fur das Log des Servers ist nicht gesetzt."
+  fr: "La case du journal du serveur n'est pas cochee."
+chat_diag_confirm_incomplete:
+  en: "The server's log did not arrive in full. Read it again, or send without it."
+  nl: "Het log van de server is niet volledig aangekomen. Lees het opnieuw, of verstuur zonder."
+  de: "Das Log des Servers ist nicht vollstandig angekommen. Lesen Sie es erneut, oder senden Sie ohne."
+  fr: "Le journal du serveur n'est pas arrive en entier. Relisez-le, ou envoyez sans."
+chat_diag_confirm_cost:
+  en: "A fault is mostly found in the two logs side by side: without the server's, it is harder to track down and harder to answer well."
+  nl: "Een fout wordt meestal gevonden in de twee logs naast elkaar: zonder dat van de server is hij lastiger op te sporen en lastiger goed te beantwoorden."
+  de: "Ein Fehler wird meist in beiden Logs nebeneinander gefunden: ohne das des Servers ist er schwerer aufzuspuren und schwerer gut zu beantworten."
+  fr: "Un defaut se trouve le plus souvent dans les deux journaux cote a cote : sans celui du serveur, il est plus difficile a retrouver et a bien repondre."
+chat_diag_confirm_back:
+  en: "Back"
+  nl: "Terug"
+  de: "Zuruck"
+  fr: "Retour"
+chat_diag_confirm_send:
+  en: "Send anyway"
+  nl: "Toch versturen"
+  de: "Trotzdem senden"
+  fr: "Envoyer quand meme"
 chat_diag_server_waiting:
   en: "asking the server..."
   nl: "de server wordt gevraagd..."

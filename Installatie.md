@@ -1,10 +1,10 @@
-﻿# ThetisLink v2.14.1: Installatiehandleiding
+﻿# ThetisLink v2.14.2: Installatiehandleiding
 
 ThetisLink is een remote bediening voor Thetis: audio, spectrum, PTT en volledige radiobediening over het netwerk via TCI WebSocket. Welke radio Thetis bedient, is de radio die je bedient: zie de compatibiliteit hieronder.
 
-**Compatibiliteit:** ThetisLink praat alleen met **Thetis** (via TCI WebSocket) en niet rechtstreeks met de SDR-hardware. Werkt daarom met elk SDR-apparaat dat door **Thetis v2.10.3.15** (officiële release door ramdor) ondersteund wordt: zowel HPSDR Protocol 1 (Hermes, Angelia, Orion) als HPSDR Protocol 2 (ANAN-7000DLE, ANAN-8000DLE, ANAN-G2, Hermes-Lite 2, etc.). Optioneel: Yaesu FT-991A / FTX-1 als tweede radio (via COM-poort).
+**Compatibiliteit:** ThetisLink praat via TCI WebSocket met het SDR-programma (**Thetis**, of **hpsdr-rs**, nog in ontwikkeling, zie 2.9) en niet rechtstreeks met de SDR-hardware. Met Thetis werkt het daarom met elk SDR-apparaat dat door **Thetis v2.10.3.15** (officiële release door ramdor) ondersteund wordt: zowel HPSDR Protocol 1 (Hermes, Angelia, Orion) als HPSDR Protocol 2 (ANAN-7000DLE, ANAN-8000DLE, ANAN-G2, Hermes-Lite 2, etc.). Optioneel: Yaesu FT-991A / FTX-1 als tweede radio (via COM-poort).
 
-**PA3GHM Thetis fork (optioneel, aanbevolen voor TL2-extensies):** ThetisLink v2.14.1 werkt prima met stock Thetis v2.10.3.15 via TCI alleen: er is geen aparte CAT TCP verbinding nodig. De PA3GHM fork is een **optionele** vervanger die ThetisLink-specifieke TL2 `_ex` extensies toevoegt bovenop stock Thetis: uitgebreide IQ-bandbreedte tot 1536 kHz (vs de 384 kHz stock cap), `tci_caps_ex` capability-broadcast, server-side CTUN auto-recenter (`auto_recenter_ex`), filter-preset en per-RX DDC-rate push-notificaties, plus diversity auto-null met live cirkel-broadcast. Alle uitbreidingen zitten achter de **"ThetisLink extensions"** checkbox in Thetis en zijn standaard uit; met de vink uit blijft het TCI-gedrag van stock v2.10.3.15 behouden, op een paar fixes van fouten in standaard Thetis na, die altijd gelden (zie de release-notes van de fork). Let op: de fork bevat wel een eigen build-tag, release-notes en About-metadata. Zie de Gebruikershandleiding (`User-Manual.md`) voor details.
+**PA3GHM Thetis fork (optioneel, aanbevolen voor TL2-extensies):** ThetisLink v2.14.2 werkt prima met stock Thetis v2.10.3.15 via TCI alleen: er is geen aparte CAT TCP verbinding nodig. De PA3GHM fork is een **optionele** vervanger die ThetisLink-specifieke TL2 `_ex` extensies toevoegt bovenop stock Thetis: uitgebreide IQ-bandbreedte tot 1536 kHz (vs de 384 kHz stock cap), `tci_caps_ex` capability-broadcast, server-side CTUN auto-recenter (`auto_recenter_ex`), filter-preset en per-RX DDC-rate push-notificaties, plus diversity auto-null met live cirkel-broadcast. Alle uitbreidingen zitten achter de **"ThetisLink extensions"** checkbox in Thetis en zijn standaard uit; met de vink uit blijft het TCI-gedrag van stock v2.10.3.15 behouden, op een paar fixes van fouten in standaard Thetis na, die altijd gelden (zie de release-notes van de fork). Let op: de fork bevat wel een eigen build-tag, release-notes en About-metadata. Zie de Gebruikershandleiding (`User-Manual.md`) voor details.
 
 **Disclaimer:** Deze software bestuurt radiozenders. Gebruik op eigen risico. De auteur is niet verantwoordelijk voor schade aan apparatuur, storing of overtredingen van regelgeving als gevolg van het gebruik van deze software. Controleer alle veiligheidsfuncties (PTT timeout, vermogensgrenzen) voor het zenden.
 
@@ -18,7 +18,7 @@ De twee Linux-pakketten zijn aparte downloads naast de ZIP (zie 2.9).
 |---------|-------------|
 | ThetisLink-Server.exe | ThetisLink Server: draait op de PC naast Thetis |
 | ThetisLink-Client.exe | ThetisLink Desktop Client: Windows |
-| ThetisLink-2.14.1.apk | ThetisLink Android Client: telefoon/tablet |
+| ThetisLink-2.14.2.apk | ThetisLink Android Client: telefoon/tablet |
 | Installatie.md, Installatie.pdf | Deze handleiding (Nederlands) |
 | User-Manual.md, User-Manual.pdf | Gebruikershandleiding (Nederlands) |
 | Technische-Referentie.md, Technische-Referentie.pdf | Technische referentie (Nederlands) |
@@ -130,7 +130,7 @@ Geen administrator-rechten nodig voor de ThetisLink Server of ThetisLink Clients
 
 ### 1.0 PA3GHM Thetis fork installeren (aanbevolen)
 
-De PA3GHM fork is een aangepaste versie van Thetis met ThetisLink-specifieke uitbreidingen. **ThetisLink v2.14.1 werkt het best met Thetis-fork build PA3GHM TL2-18**, die tegelijk met ThetisLink v2.13.0 uitkwam. Eerdere fork-builds werken ook, met minder fork-only features; stock Thetis v2.10.3.15 blijft de fallback. Installatie:
+De PA3GHM fork is een aangepaste versie van Thetis met ThetisLink-specifieke uitbreidingen. **ThetisLink v2.14.2 werkt het best met Thetis-fork build PA3GHM TL2-18**, die tegelijk met ThetisLink v2.13.0 uitkwam. Eerdere fork-builds werken ook, met minder fork-only features; stock Thetis v2.10.3.15 blijft de fallback. Installatie:
 
 1. Installeer eerst de officiele **Thetis v2.10.3.15** via de standaard installer (als je dat nog niet hebt)
 2. Download `Thetis.exe` en `ChannelMaster.dll` van de PA3GHM fork: **release `TL2-18`** op [cjenschede/Thetis](https://github.com/cjenschede/Thetis/releases) (branch `thetislink-tl2`)
@@ -140,6 +140,9 @@ De PA3GHM fork is een aangepaste versie van Thetis met ThetisLink-specifieke uit
 6. Start Thetis: in de titelbalk verschijnt "PA3GHM TL2-18" achter het versienummer
 
 > De fork wijzigt `Thetis.exe` en `ChannelMaster.dll`. Alle andere bestanden (database, instellingen) blijven ongewijzigd. Je kunt altijd terug naar de originele versie door beide backups terug te zetten. Gebruik je de knop **TL Lean**, zet hem dan uit vóórdat je Thetis afsluit, als je daarna een andere Thetis op dezelfde instellingen start.
+
+> **hpsdr-rs in plaats van Thetis?** Dan geldt deze stap niet. Zet in de server het TCI-adres op het adres en de poort
+> waarop hpsdr-rs zijn TCI-server aanbiedt (dat staat in hpsdr-rs), en ga verder met stap 2. Zie ook 2.9.
 
 ### 1.1 TCI Server in Thetis inschakelen
 
@@ -237,13 +240,9 @@ Voor Yaesu audio: selecteer in de ThetisLink Server GUI bij het Yaesu apparaat *
 >
 > Zonder deze stap blijft de audio helder, maar verdwijnt de ruis onnatuurlijk. Dit wordt door Windows veroorzaakt, niet door ThetisLink.
 
-> **Ontvangstniveau van de radio's (aanbevolen).** De USB-geluidskaart van een radio levert veel minder dan Thetis, en bij de fabrieksniveaus vullen de clients dat aan met een grote correctie, die ook de eigen ruis van de geluidskaart ophaalt. Ingesteld zoals hieronder werkt elke radio zijn geluidskaart rond het beste niveau en hebben de clients maar een kleine stap nodig. **Doe deze drie stappen pas als de server en elke client 2.13.1 of nieuwer zijn**: een 2.13.0-client, of een 2.13.1-client op een 2.13.0-server, houdt de grote correctie en speelt radio's die zo zijn ingesteld veel te hard (een FTX-1 ongeveer 22 dB).
+> **Ontvangstniveau van de radio's.** Sinds 2.14.2 zet de server de ontvangstversterking van elke radio zelf, zodat de desktop, de telefoon, de niveaubalken en de opnames allemaal hetzelfde horen. Op het serverscherm, onder *Configured devices*, heeft elke radio een rij **Yaesu N ontvangstversterking** met een schuif in dB en de knop **Niveau afstemmen**: stem de radio af op een station, laat een client naar die radio luisteren en druk op de knop. De server luistert drie seconden en zet de versterking zo dat de pieken op -10 dB uitkomen, waar het geluid van de radiosoftware binnenkomt. Met de schuif stel je fijn bij; **Standaard** zet de waarde voor het model van de radio terug. De versterking hoort bij de server, omdat Windows en Linux dezelfde radio op een ander niveau leveren.
 >
-> 1. **FT-991A**: zet in het menu van de radio **107 SSB OUT LEVEL** op **100**, en hetzelfde voor de andere modes die je gebruikt (**046** AM, **075** FM, **073** DATA, **054** CW, **099** RTTY). Zet in Windows het opnameniveau van *USB Audio CODEC* op het punt waar Windows niets versterkt en niets verzwakt (0 dB). Windows toont dat punt niet; op de pc waarop dit is gemeten was het 54 van 100.
-> 2. **FTX-1**: zet in Windows het opnameniveau van *USB Audio Device* op het **maximum**. Zet in de serverinstellingen **FTX-1-audio** op de ontvanger waar je naar luistert (*Ontvanger 1 (links)* of *Ontvanger 2 (rechts)*) in plaats van *Beide gemengd*: met de andere ontvanger stil kost mengen 6 dB. (De eigen *USB OUT LEVEL* van de radio had op de radio waarop dit is gemeten geen effect.)
-> 3. Vink in de serverinstellingen **Yaesu-ontvangstniveaus ingesteld volgens de installatiegids** aan en start de server opnieuw.
->
-> Zonder het vinkje gebruiken de clients de correctie voor radio's op hun fabrieksniveaus, zoals voorheen. Met het vinkje aan en de radio's op fabrieksniveau klinken de radio's veel te zacht: het vinkje en de instellingen horen bij elkaar.
+> Laat de eigen geluidsbewerking van het besturingssysteem op de standaard en laat ThetisLink het niveau zetten. De instellingen in de radio die helpen: de FT-991A op **107 SSB OUT LEVEL** **100**, en hetzelfde voor de andere modes die je gebruikt (**046** AM, **075** FM, **073** DATA, **054** CW, **099** RTTY); voor de FTX-1 in de serverinstellingen **FTX-1-audio** op de ontvanger waar je naar luistert (*Ontvanger 1 (links)* of *Ontvanger 2 (rechts)*) in plaats van *Beide gemengd*, want mengen kost 6 dB.
 
 > **Twee identiek benoemde audio-apparaten.** Twee gelijke radio's (bijv. 2× FT-991A) melden hun USB-audio met **dezelfde** naam ("USB Audio CODEC"). Voeg dan een **`#N`-achtervoegsel** toe aan de audio-naam om het N-de (1-based) apparaat te kiezen: `yaesu_audio=USB Audio CODEC#1` voor radio 1, `yaesu2_audio=USB Audio CODEC#2` voor radio 2. Zonder `#N` = het eerste apparaat (ongewijzigd gedrag). Krijgt Windows ze al onderscheidende namen (vaak een prefix als "2- USB Audio CODEC"), gebruik dan gewoon die naam zonder `#`. De server-startup-log toont onder `Available audio input devices (N): [...]` hoe de apparaten heten.
 
@@ -296,14 +295,14 @@ Latere wijzigingen in de serverinstellingen bewaar je met opnieuw **Save & Start
 ### 2.9 Server en client op Linux (download sinds v2.14.1, in ontwikkeling)
 
 De server en de desktopclient draaien ook op Linux. Sinds v2.14.1 staat er per architectuur een pakket naast de ZIP op de
-Releases-pagina: `ThetisLink-2.14.1-linux-x86_64.tar.gz` voor een pc en `ThetisLink-2.14.1-linux-aarch64.tar.gz` voor
+Releases-pagina: `ThetisLink-2.14.2-linux-x86_64.tar.gz` voor een pc en `ThetisLink-2.14.2-linux-aarch64.tar.gz` voor
 64-bit ARM, zoals een Raspberry Pi 4 of 5 met het 64-bit systeem (`uname -m` zegt `aarch64`; op een 32-bit systeem
 starten de programma's niet). Ze hebben glibc 2.35 of nieuwer nodig: Ubuntu 22.04, Debian 12, Raspberry Pi OS 12 (64-bit)
 of nieuwer. Download het pakket met de browser op die machine zelf, of kopieer het erheen.
 
 ```
-tar xzf ThetisLink-2.14.1-linux-aarch64.tar.gz
-cd ThetisLink-2.14.1-linux-aarch64
+tar xzf ThetisLink-2.14.2-linux-aarch64.tar.gz
+cd ThetisLink-2.14.2-linux-aarch64
 ./ThetisLink-Server
 ```
 
@@ -323,7 +322,7 @@ zelf en dan is ook CMake nodig. Op een kale machine is deze lijst niet nagelopen
 De releases worden gebouwd met Rust 1.93.1. `tools/build-linux.sh` in de publieke repository bouwt zoals de releases
 gebouwd worden: Opus altijd uit zijn eigen bron, en met controles op wat eruit komt. Bovenaan staat wat hij nodig heeft.
 
-Thetis draait niet op Linux. De server op Linux werkt samen met **hpsdr-rs**, een TCI-server voor HPSDR-radio's van een
+Thetis draait niet op Linux. Op Linux werkt de server samen met **hpsdr-rs** (dat kan ook op Windows), een TCI-server voor HPSDR-radio's van een
 andere maker. Beide zijn nog in ontwikkeling en niet af. De basis werkt: ontvangen, zenden, het spectrum, het volume en
 de bediening van de radio; zo zijn QSO's gevoerd. Niet alles wat ThetisLink met Thetis kan, kan al met hpsdr-rs.
 hpsdr-rs (getest met 0.12 en 0.13) meldt één zendprofiel (`Default`), dus er is niets te kiezen: de klank van je
@@ -340,7 +339,7 @@ Wat anders is dan op Windows:
 
 ## Stap 3: ThetisLink Desktop Client installeren (Windows)
 
-> De ThetisLink Desktop Client is momenteel alleen beschikbaar voor Windows. Een macOS build (Intel) is experimenteel getest maar niet opgenomen in de distributie.
+> De ThetisLink Desktop Client is er voor Windows, en sinds v2.14.1 als Linux-pakket (zie 2.9, nog in ontwikkeling). Een macOS build (Intel) is experimenteel getest maar niet opgenomen in de distributie.
 
 ### 3.1 Installatie
 
@@ -394,14 +393,14 @@ Als de server zelf op de Thetis-PC draait, heeft zijn venster twee tabs: **Statu
 > Instellingen bij de processor- of systeeminformatie.
 
 **Via bestandsbeheer:**
-1. Kopieer `ThetisLink-2.14.1.apk` naar je telefoon (USB, e-mail, of cloud)
+1. Kopieer `ThetisLink-2.14.2.apk` naar je telefoon (USB, e-mail, of cloud)
 2. Open het APK-bestand op de telefoon
 3. Sta "Installeren van onbekende bronnen" toe als gevraagd
 4. Installeer
 
 **Via ADB** (met USB-debugging ingeschakeld):
 ```
-adb install ThetisLink-2.14.1.apk
+adb install ThetisLink-2.14.2.apk
 ```
 
 ### 4.2 Verbinden: begeleide setup-wizard

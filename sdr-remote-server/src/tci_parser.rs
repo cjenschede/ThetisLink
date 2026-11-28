@@ -56,13 +56,15 @@ pub enum TciNotification {
     RxChannelEnable { receiver: u32, channel: u32, enabled: bool },
     MonEnable { enabled: bool },
     AgcMode { receiver: u32, mode: u8 },
-    AgcGain { receiver: u32, gain: u8 },
+    /// `gain` in dB as TCI carries it (`AGC_GAIN_DB`, below 0 too).
+    AgcGain { receiver: u32, gain: i16 },
     RitEnable { receiver: u32, enabled: bool },
     RitOffset { receiver: u32, offset: i32 },
     XitEnable { receiver: u32, enabled: bool },
     XitOffset { receiver: u32, offset: i32 },
     SqlEnable { receiver: u32, enabled: bool },
-    SqlLevel { receiver: u32, level: u8 },
+    /// `level` in dB as TCI carries it (-140..0).
+    SqlLevel { receiver: u32, level: i16 },
     NbEnable { receiver: u32, enabled: bool, level: u8 },
     CwKeyerSpeed { speed: u8 },
     VfoLock { enabled: bool },
@@ -93,6 +95,8 @@ pub enum TciNotification {
     TxProfileEx { name: String },
     /// Server capability flags (Thetis extension)
     TciCapsEx { caps: Vec<String> },
+    /// One of the lines a TCI server sends about itself at connect.
+    Identity(IdentityLine),
     /// What Thetis' TCI TX queue did in one MOX (fork TL2-5, build 212).
     TxQueueReportEx(TxQueueReport),
     /// A `tx_queue_report_ex` in a format version this server does not read.
@@ -256,6 +260,76 @@ impl TxQueueReport {
     }
 }
 
+// ── The radio software's identity ───────────────────────────────────
+
+/// A line in which a TCI server names itself, sent unasked at connect.
+#[derive(Debug, Clone, PartialEq)]
+pub enum IdentityLine {
+    /// `protocol:<name>,<TCI version>;` - Thetis says `Thetis` or, when it
+    /// emulates, `ExpertSDR3`; hpsdr-rs says `ExpertSDR3` too.
+    Protocol { name: String, version: String },
+    /// `device:<model>;`
+    Device { model: String },
+    /// `app_ex:<program>,<version>;` - hpsdr-rs since 20fbe33; Thetis sends none.
+    App { name: String, version: String },
+    /// `receive_only:<bool>;`
+    ReceiveOnly { on: bool },
+    /// `trx_count:<n>;`
+    TrxCount { count: u32 },
+}
+
+/// What the radio software on this TCI connection has said about itself.
+/// Cleared with the connection: the next one may be another program.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct SdrIdentity {
+    pub protocol: Option<(String, String)>,
+    pub device: Option<String>,
+    pub app: Option<(String, String)>,
+    pub receive_only: Option<bool>,
+    pub trx_count: Option<u32>,
+}
+
+impl SdrIdentity {
+    pub fn apply(&mut self, line: IdentityLine) {
+        match line {
+            IdentityLine::Protocol { name, version } => self.protocol = Some((name, version)),
+            IdentityLine::Device { model } => self.device = Some(model),
+            IdentityLine::App { name, version } => self.app = Some((name, version)),
+            IdentityLine::ReceiveOnly { on } => self.receive_only = Some(on),
+            IdentityLine::TrxCount { count } => self.trx_count = Some(count),
+        }
+    }
+
+    /// The one test for "this is hpsdr-rs": its own `app_ex` line. A
+    /// version without that line reads as Thetis, as before.
+    pub fn is_hpsdr_rs(&self) -> bool {
+        self.app.as_ref().is_some_and(|(name, _)| name.eq_ignore_ascii_case("hpsdr-rs"))
+    }
+
+    /// Where the second receiver's frequency lives on the wire, as
+    /// (receiver, channel). Thetis keeps RX2 on VFO B of receiver 0;
+    /// hpsdr-rs has a receiver of its own for it, whose VFO A is RX2,
+    /// and its receiver 0 channel 1 is the main receiver's VFO B.
+    pub fn rx2_vfo(&self) -> (u32, u32) {
+        if self.is_hpsdr_rs() { (1, 0) } else { (0, 1) }
+    }
+
+    /// The server log line.
+    pub fn line(&self) -> String {
+        let pair = |p: &Option<(String, String)>| {
+            p.as_ref().map_or_else(|| "-".to_string(), |(n, v)| format!("{n} {v}"))
+        };
+        format!(
+            "program {}, protocol {}, device {}, receive_only {}, trx_count {}",
+            pair(&self.app),
+            pair(&self.protocol),
+            self.device.as_deref().unwrap_or("-"),
+            self.receive_only.map_or_else(|| "-".to_string(), |v| v.to_string()),
+            self.trx_count.map_or_else(|| "-".to_string(), |v| v.to_string()),
+        )
+    }
+}
+
 // ── Parser functions ────────────────────────────────────────────────
 
 pub fn parse_tci_text(cmd: &str) -> Option<TciNotification> {
@@ -348,6 +422,23 @@ pub fn parse_tci_text(cmd: &str) -> Option<TciNotification> {
             Some(version) => Some(TciNotification::TxQueueReportUnknownVersion { version: version.to_string() }),
             None => None,
         },
+        "protocol" | "device" | "app_ex" | "receive_only" | "trx_count" => {
+            // Names in their own case, for the log.
+            let original: Vec<String> = cmd
+                .split_once(':')
+                .map(|(_, a)| a.trim_end_matches(';').split(',').map(|s| s.trim().to_string()).collect())
+                .unwrap_or_default();
+            let first = original.first().filter(|s| !s.is_empty())?.clone();
+            let second = original.get(1).cloned().unwrap_or_default();
+            let line = match name {
+                "protocol" => IdentityLine::Protocol { name: first, version: second },
+                "device" => IdentityLine::Device { model: first },
+                "app_ex" => IdentityLine::App { name: first, version: second },
+                "receive_only" => IdentityLine::ReceiveOnly { on: first.eq_ignore_ascii_case("true") },
+                _ => IdentityLine::TrxCount { count: first.parse().ok()? },
+            };
+            Some(TciNotification::Identity(line))
+        }
         "vfo" => {
             if args.len() >= 3 {
                 let receiver = args[0].trim().parse().ok()?;
@@ -537,7 +628,11 @@ pub fn parse_tci_text(cmd: &str) -> Option<TciNotification> {
         "agc_gain" => {
             if args.len() >= 2 {
                 let receiver = args[0].trim().parse().ok()?;
-                let gain: u8 = args[1].trim().parse().ok()?;
+                // With its sign: until build 5 read as unsigned, so a gain below
+                // 0 dB was dropped, as the squelch level was until build 4.
+                let db: f32 = args[1].trim().parse().ok()?;
+                if !db.is_finite() { return None; }
+                let gain = db.round().clamp(-1000.0, 1000.0) as i16;
                 Some(TciNotification::AgcGain { receiver, gain })
             } else { None }
         }
@@ -579,7 +674,11 @@ pub fn parse_tci_text(cmd: &str) -> Option<TciNotification> {
         "sql_level" => {
             if args.len() >= 2 {
                 let receiver = args[0].trim().parse().ok()?;
-                let level: u8 = args[1].trim().parse().ok()?;
+                // Negative dB, possibly with decimals: until build 4 read as
+                // an unsigned number, so every real report was dropped.
+                let db: f32 = args[1].trim().parse().ok()?;
+                if !db.is_finite() { return None; }
+                let level = db.round().clamp(-200.0, 200.0) as i16;
                 Some(TciNotification::SqlLevel { receiver, level })
             } else { None }
         }
@@ -849,6 +948,9 @@ pub fn parse_tci_text(cmd: &str) -> Option<TciNotification> {
             if args.len() >= 2 {
                 let low: i32 = args[0].trim().parse().ok()?;
                 let high: i32 = args[1].trim().parse().ok()?;
+                // Two positive edges whatever the mode: hpsdr-rs signs them as
+                // rx_filter_band (-3000,-50 in LSB); Thetis's pass unchanged.
+                let (low, high) = sdr_remote_core::filter_fit::tx_band_from_edges(low, high);
                 Some(TciNotification::TxFilterBandEx { low, high })
             } else { None }
         }
@@ -1197,6 +1299,84 @@ mod tests {
     }
     fn floats(frame: &[u8]) -> Vec<f32> {
         frame[TCI_HEADER_SIZE..].chunks(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()
+    }
+
+    fn identity_of(lines: &[&str]) -> SdrIdentity {
+        let mut id = SdrIdentity::default();
+        for l in lines {
+            match parse_tci_text(l) {
+                Some(TciNotification::Identity(line)) => id.apply(line),
+                _ => panic!("{l} is not read as an identity line"),
+            }
+        }
+        id
+    }
+
+    fn tx_filter(line: &str) -> (i32, i32) {
+        match parse_tci_text(line) {
+            Some(TciNotification::TxFilterBandEx { low, high }) => (low, high),
+            _ => panic!("{line} is not read as a TX filter"),
+        }
+    }
+
+    /// The TX filter reaches the clients as two positive edges: Thetis's as it
+    /// comes, hpsdr-rs's signed ones (1d9619c, from its TCI log) turned round.
+    #[test]
+    fn a_tx_filter_reads_as_two_positive_edges_in_every_mode() {
+        assert_eq!(tx_filter("tx_filter_band_ex:100,2900"), (100, 2900), "Thetis, and hpsdr-rs in USB");
+        assert_eq!(tx_filter("tx_filter_band_ex:-3000,-50"), (50, 3000), "hpsdr-rs in LSB");
+        assert_eq!(tx_filter("tx_filter_band_ex:-3150,-1"), (1, 3150), "LSB with the low edge at 1 Hz");
+        assert_eq!(tx_filter("tx_filter_band_ex:-2800,3000"), (0, 3000), "AM: the wider side");
+        assert_eq!(tx_filter("tx_filter_band_ex:-3200,2700"), (0, 3200), "AM, wider below");
+        assert_eq!(tx_filter("tx_filter_band_ex:0,0"), (0, 0), "hpsdr-rs at connect, before a mode");
+        assert_eq!(tx_filter("TX_FILTER_BAND_EX:0,3000"), (0, 3000), "a low edge of 0");
+        assert_eq!(tx_filter("tx_filter_band_ex:3000,100"), (100, 3000), "reversed: sorted");
+    }
+
+    /// The VFO line read from the text, both addresses RX2 can have.
+    #[test]
+    fn a_vfo_line_reads_its_receiver_and_channel() {
+        for (line, want) in [("vfo:1,0,7078000", (1, 0, 7_078_000)), ("VFO:0,1,14200000", (0, 1, 14_200_000))] {
+            match parse_tci_text(line) {
+                Some(TciNotification::Vfo { receiver, channel, freq }) => assert_eq!((receiver, channel, freq), want, "{line}"),
+                _ => panic!("{line} is not read as a VFO"),
+            }
+        }
+    }
+
+    /// The lines hpsdr-rs 20fbe33 sends at connect, as its TCI log shows them.
+    #[test]
+    fn hpsdr_rs_is_known_by_its_app_ex_line() {
+        let id = identity_of(&[
+            "trx_count:2", "receive_only:false", "device:Orion2",
+            "protocol:ExpertSDR3,2.0", "app_ex:hpsdr-rs,0.15.2;",
+        ]);
+        assert!(id.is_hpsdr_rs());
+        assert_eq!(id.app, Some(("hpsdr-rs".to_string(), "0.15.2".to_string())));
+        assert_eq!(id.device.as_deref(), Some("Orion2"), "the model in its own case");
+        assert_eq!((id.receive_only, id.trx_count), (Some(false), Some(2)));
+        assert_eq!(id.rx2_vfo(), (1, 0), "RX2 is the extra receiver's VFO A");
+        assert_eq!(id.line(),
+            "program hpsdr-rs 0.15.2, protocol ExpertSDR3 2.0, device Orion2, receive_only false, trx_count 2");
+    }
+
+    /// Thetis, also when it says ExpertSDR3, and an hpsdr-rs from before
+    /// app_ex: RX2 stays on receiver 0 channel 1, as it always was.
+    #[test]
+    fn without_app_ex_rx2_stays_on_vfo_b() {
+        for lines in [
+            &["protocol:Thetis,2.0", "device:ANAN-7000DLE"][..],
+            &["protocol:ExpertSDR3,2.0", "device:Orion2"][..],
+            &[][..],
+        ] {
+            let id = identity_of(lines);
+            assert!(!id.is_hpsdr_rs(), "{lines:?}");
+            assert_eq!(id.rx2_vfo(), (0, 1), "{lines:?}");
+        }
+        assert_eq!(SdrIdentity::default().line(),
+            "program -, protocol -, device -, receive_only -, trx_count -");
+        assert!(!identity_of(&["app_ex:other,1"]).is_hpsdr_rs());
+        assert!(identity_of(&["APP_EX:HPSDR-RS,0.16"]).is_hpsdr_rs(), "TCI is case-insensitive");
     }
 
     /// A TX_CHRONO request counts values over all channels (2.13.3 build 12).

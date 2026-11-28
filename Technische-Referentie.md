@@ -1,10 +1,10 @@
-# ThetisLink v2.14.1: Technische Referentie
+# ThetisLink v2.14.2: Technische Referentie
 
 ## 1. Overzicht
 
 ThetisLink is een systeem voor het op afstand bedienen van een Thetis SDR-ontvanger (welke radio Thetis ook bedient, bereikt via TCI en nooit rechtstreeks aangesproken) en van maximaal twee rechtstreeks op de server aangesloten Yaesu transceivers (FT-991A / FTX-1), via een netwerkverbinding. Wat een radio biedt is wat Thetis daarvoor biedt: RX2 en diversity vragen een tweede ontvanger, en de spectrumbreedte volgt de samplerate die de radio kan leveren. Het biedt bidirectionele real-time audio streaming, PTT-bediening, DDC spectrum/waterfall display, volledige RX2/VFO-B ondersteuning, diversity, Yaesu memory channel management en radio settings editor over één versleutelde QUIC-verbinding met Opus codec.
 
-**Versie:** v2.14.1 (gedeeld versienummer in `sdr-remote-core::VERSION`)
+**Versie:** v2.14.2 (gedeeld versienummer in `sdr-remote-core::VERSION`)
 **Ontwikkeltaal:** Rust + Kotlin (Android UI)
 **Doelplatform:** Windows 10/11 en Android 8+ (arm64); macOS (Intel/Apple Silicon) vanaf broncode, experimenteel; Linux x86_64 en aarch64 (server en desktopclient) als pakket sinds v2.14.1, in ontwikkeling
 **Ontwerpprioriteit:** latency > bandbreedte > features
@@ -26,9 +26,21 @@ Alle uitbreidingen zitten achter de **"ThetisLink extensions"** checkbox in Setu
 De standaard IQ sample rate is 384 kHz. Met ThetisLink extensions kan de gebruiker kiezen uit: 48, 96, 192, 384, 768 of **1536 kHz**, selecteerbaar per receiver via de DDC sample rate dropdown in de client.
 
 **Repos:**
-- ThetisLink: [cjenschede/ThetisLink](https://github.com/cjenschede/ThetisLink) (publieke release repo, tag `v2.14.1`)
+- ThetisLink: [cjenschede/ThetisLink](https://github.com/cjenschede/ThetisLink) (publieke release repo, tag `v2.14.2`)
 - Thetis fork: [cjenschede/Thetis](https://github.com/cjenschede/Thetis) (branch `thetislink-tl2`)
 - Origineel Thetis: [ramdor/Thetis](https://github.com/ramdor/Thetis)
+
+### v2.14.2 hoogtepunten
+
+**hpsdr-rs als TCI-bron.** De server herkent hpsdr-rs aan zijn `app_ex`-regel, zet de frequentie van RX2 op zijn extra
+ontvanger (`vfo:1,0`), vult de TX-ring 130 ms voor het eerste antwoord van een over, en beantwoordt een TX-audiovraag
+alleen zolang een ThetisLink-client de PTT heeft; de heartbeat-vlaggen `RADIO_IS_HPSDR_RS` en `RADIO_NAMED_HPSDR_RS`
+laten de clients de software bij naam noemen en grijzen wat hij niet aanneemt. **Live buffers**: `BufferView` (0x3B) en
+`RxBufferView` (0x3C), alleen naar een client die erom vraagt (capability-bits 6 en 7). **Tuners vanaf een client**:
+live staat in het tunerpakket, instellen met `CMD_TUNE_SET`. **Ontvangstversterking per Yaesu op de server**
+(`yaesu_rx_gain_db`, bit 3 van byte 10 van `YaesuPresence`). **COM-poorten terugvinden** op Windows (`port_ids`).
+**Chat**: een ongelezen-teller per station op de chatdienst (`read_marks`, `POST /chat/read`); een melding zegt wat hij
+van de andere kant bij zich heeft. Een programma van 2.14.2 praat met een van 2.14.1, 2.14.0, 2.13.1 en 2.13.2.
 
 ### v2.14.1 hoogtepunten
 
@@ -831,8 +843,11 @@ Backward-compatible: een oudere server stuurt alleen 12-16 bytes (geen StateFlag
 | 2 | RX2 | RX2/VFO-B dual receiver (door geen huidige build gezet of gelezen) |
 | 3 | REPORTS_STATE_FLAGS | Server vult het HeartbeatAck StateFlags-veld (bv. `SINGLE_RECEIVER`) |
 | 4 | FINE_SPECTRUM_VIEW | Server kent `SpectrumPanFine`, `Rx2SpectrumPanFine`, `VrxSpectrumSpanFine` en `VrxSpectrumSpanFine2`; de client stuurt ze alleen dan (2.13.1) |
+| 5 | SIGNED_AGC_GAIN | Server leest `AgcGain` en `Rx2AgcGain` als getekende dB (i16); de client stuurt een gain onder 0 dB alleen dan, een oudere server zou -10 als 120 lezen (2.14.2) |
+| 6 | BUFFER_VIEW | Van de server: hij stuurt de live buffers (`BufferView`). Van de client, in zijn hartslag: hij wil ze nu; de server stuurt alleen naar een client zolang zijn laatste hartslag van de afgelopen 2 s dat zei (2.14.2) |
+| 7 | RX_BUFFER_VIEW | Alleen van de client, in zijn hartslag, naast bit 6: hij wil ook de ontvangstbuffer (`RxBufferView`). De server stuurt die alleen naar een client zolang zijn laatste hartslag van de afgelopen 2 s dat zei; een client die alleen bit 6 zet, krijgt geen `RxBufferView` (2.14.2) |
 
-De server zet bit 3 en 4, wat de client ook stuurt; bit 0-2 worden door geen huidige build gezet of gelezen. De client leest elk bit los, en een bit dat hij niet kent negeert hij.
+De server zet bit 3 tot en met 6, wat de client ook stuurt; bit 7 zet hij niet, dat komt alleen van de client. Een client zet bit 6 en 7 samen zolang hij de buffers tekent. Bit 0-2 worden door geen huidige build gezet of gelezen. De client leest elk bit los, en een bit dat hij niet kent negeert hij.
 
 #### Control Packet (0x04): 7 bytes
 
@@ -915,13 +930,13 @@ niets herhaald; een oudere client stuurt geen nummer en wordt bediend als voorhe
 | ID | Naam | Waarden | TCI commando |
 |----|------|---------|-------------|
 | 0x30 | AgcMode | 0-5 (off/long/slow/med/fast/custom) | `agc_mode` |
-| 0x31 | AgcGain | 0-120 | `agc_gain` |
+| 0x31 | AgcGain | -20..120 dB (i16 als u16) | `agc_gain` |
 | 0x32 | RitEnable | 0/1 | `rit_enable` |
 | 0x33 | RitOffset | i16 als u16 (Hz) | `rit_offset` |
 | 0x34 | XitEnable | 0/1 | `xit_enable` |
 | 0x35 | XitOffset | i16 als u16 (Hz) | `xit_offset` |
 | 0x36 | SqlEnable | 0/1 | `sql_enable` |
-| 0x37 | SqlLevel | 0-160 | `sql_level` |
+| 0x37 | SqlLevel | 0-140 (-140..0 dB op TCI) | `sql_level` |
 | 0x38 | NoiseBlanker | 0/1 | `rx_nb_enable` |
 | 0x39 | CwKeyerSpeed | 1-60 WPM | `cw_keyer_speed` |
 | 0x3A | VfoLock | 0/1 | `vfo_lock` |
@@ -949,9 +964,9 @@ niets herhaald; een oudere client stuurt geen nummer en wordt bediend als voorhe
 | ID | Naam | Waarden | TCI commando |
 |----|------|---------|-------------|
 | 0x50 | Rx2AgcMode | 0-5 | `agc_mode` rx=1 |
-| 0x51 | Rx2AgcGain | 0-120 | `agc_gain` rx=1 |
+| 0x51 | Rx2AgcGain | -20..120 dB (i16 als u16) | `agc_gain` rx=1 |
 | 0x52 | Rx2SqlEnable | 0/1 | `sql_enable` rx=1 |
-| 0x53 | Rx2SqlLevel | 0-160 | `sql_level` rx=1 |
+| 0x53 | Rx2SqlLevel | 0-140 (-140..0 dB op TCI) | `sql_level` rx=1 |
 | 0x54 | Rx2NoiseBlanker | 0/1 | `rx_nb_enable` rx=1 |
 | 0x55 | Rx2Binaural | 0/1 | `rx_bin_enable` rx=1 |
 | 0x56 | Rx2ApfEnable | 0/1 | `rx_apf_enable` rx=1 |
@@ -1066,6 +1081,8 @@ Server->client. Sinds wire-VERSION 3 is het `Level`-veld een **signed i16 in dec
 | 0-3 | 4 | Header | Magic, version, type=0x09, flags |
 | 4-5 | 2 | Level | S-meter niveau (dBm×10) of TX power (W×10): **signed i16** |
 
+Sinds v2.14.2 zet de server in de vlaggenbyte van de header `RADIO_ON_AIR` (0x80) zolang de radio uitzendt, ook bij een over op de radiosoftware zelf of een TUNE; de client telt de ontvangstaudio die dan ontbreekt niet als verlies. Het geldt voor elk soort S-meterpakket. Een oudere client negeert de bit.
+
 #### SmeterRx2 (0x11): 6 bytes
 
 Zelfde formaat, RX2 S-meter.
@@ -1173,6 +1190,8 @@ Multi-channel audio: bundelt 1-4 mono Opus frames in een enkel UDP packet. Perfe
 | 0x38 | PunchOffer | Client -> Server | het openbare adres van de client: familie (4 of 6), adres, poort u16 (sinds v2.13; alleen binnen QUIC, voor een directe verbinding door gaten prikken) |
 | 0x39 | PunchReady | Server -> Client | het adres waarvandaan de server prikte, zelfde opbouw (sinds v2.13; alleen binnen QUIC) |
 | 0x3A | PunchLocal | Server -> Client | de eigen poort van de server op zijn lokale adres, achter dezelfde router, zelfde opbouw; het antwoord op een aanbod in plaats van een prik (sinds v2.13; alleen binnen QUIC) |
+| 0x3B | BufferView | Server -> Client | tien keer per seconde naar een client die erom vraagt (capability-bit 6), per zendketen zolang die afspeelt (tussen de overs niets): de zendketen (0 de radiosoftware, Thetis of hpsdr-rs; 1 radio 1; 2 radio 2), het hoogste doel en de hoogste diepte van de jitterbuffer van de server in frames van 20 ms, de hoogste voorsprong van de ring naar de radio in ms (0xFFFF: geen), en doorlopende tellers (in een pauze, door de terugval, weggegooid boven de grens); 21 bytes (sinds 2.14.2) |
+| 0x3C | RxBufferView | Server -> Client | de ontvangstbuffer van de server voor dezelfde weergave, waar het geluid wacht tot een frame van 20 ms vol is; tien keer per seconde naar een client die erom vraagt (capability-bit 7), ook als niemand zendt: de bron (0 de radiosoftware, Thetis of hpsdr-rs; 1 radio 1; 2 radio 2) en de hoogste vulling van het interval in ms (u16, big-endian). Een bron zonder meting in het interval stuurt niets; vandaag meet alleen de ontvangst van de radiosoftware (bron 0). 7 bytes (sinds 2.14.2) |
 
 ### Protocol-uitbreidingen (v2.2.0)
 
@@ -1245,7 +1264,7 @@ De onderstaande additieve types zijn geïntroduceerd in v2.0.3–v2.4.2 en worde
 | 0x2B | TxFilterBand | TX-modulatiefilter-band (low/high-randen) push (`TxFilterBandPacket`, SIZE 12). |
 | 0x2C | YaesuControl | Getypt Yaesu-control-kanaal (SIZE 8; 12 met een volgnummer van een client van v2.13, zie Control Packet). |
 | 0x2D | YaesuFeature | Yaesu DSP-feature-state-snapshot (toggles/levels/freqs; SIZE 33). |
-| 0x2E | YaesuPresence | Yaesu radio-aanwezigheid (geconfigureerd + actief) per slot, plus een poort-probleemcode per slot: 0 = niets te melden, 1 = de COM-poort wordt vastgehouden door een ander programma, 2 = de COM-poort bestaat niet (SIZE 11; de twee probleem-bytes zijn additief; de 8-byte-vorm van een oudere peer leest als probleem 0, de 10-byte-vorm als geconfigureerd = aanwezig en niet ingesteld). Byte 10: bit 0/1 = slot geconfigureerd, bit 2 = de ontvangstniveaus van de radio's zijn ingesteld volgens de installatiegids, dus gebruiken clients de kleine ontvangstcorrectie (2.13.1; een oudere server leest als niet ingesteld). |
+| 0x2E | YaesuPresence | Yaesu radio-aanwezigheid (geconfigureerd + actief) per slot, plus een poort-probleemcode per slot: 0 = niets te melden, 1 = de COM-poort wordt vastgehouden door een ander programma, 2 = de COM-poort bestaat niet (SIZE 11; de twee probleem-bytes zijn additief; de 8-byte-vorm van een oudere peer leest als probleem 0, de 10-byte-vorm als geconfigureerd = aanwezig en niet ingesteld). Byte 10: bit 0/1 = slot geconfigureerd, bit 2 = de ontvangstniveaus van de radio's zijn ingesteld volgens de installatiegids, dus gebruiken clients de kleine ontvangstcorrectie (2.13.1; een oudere server leest als niet ingesteld), bit 3 = de server past de ontvangstversterking van elke radio zelf toe, dus voegt een client geen eigen correctie toe (2.14.2; een oudere server leest als niet, en dan corrigeert de client zoals voorheen). Een server die bit 3 zet, zet bit 2 altijd: een oudere client, die bit 3 niet leest, legt dan alleen de kleine correctie op de versterking van de server. |
 
 **Control-waarden (client ↔ server):**
 
@@ -1312,6 +1331,15 @@ De server houdt nu per slot een aparte **status**-adresset bij naast de audioset
 #### Heartbeat `SINGLE_RECEIVER`-vlag
 
 `ServerStateFlags` in de `HeartbeatAck` kreeg `SINGLE_RECEIVER = 1 << 4`, gezet als de server met **één** ontvanger is geconfigureerd (`rx2_present = false`). Het bit is **geïnverteerd** (gezet = enkel) zodat een all-zero vlagveld van een oudere server het standaard twee-ontvanger-gedrag behoudt. Clients die het bit zien, verbergen RX2 en VRX2 in de hele UI.
+
+#### Heartbeat-vlaggen voor hpsdr-rs (v2.14.2)
+
+`ServerStateFlags` kreeg twee bits voor de radiosoftware achter de TCI-verbinding van de server. De server zet ze in elke `HeartbeatAck`; de motor van de client (`sdr_remote_logic`) leest ze, voor desktop en telefoon allebei.
+
+- `RADIO_IS_HPSDR_RS = 1 << 7`: de radiosoftware op de huidige TCI-verbinding is hpsdr-rs, herkend aan zijn `app_ex`-regel (zie [hpsdr-rs als TCI-bron](#hpsdr-rs-als-tci-bron-v2142)). De server leest het uit de identiteit van de verbinding, die met de verbinding gewist wordt. Clients noemen het radiotabblad dan naar hpsdr-rs en grijzen uit wat hpsdr-rs niet aanneemt: aan/uit, Thetis automatisch starten, APF, auto-AGC, diversity en VFO-sync (`sdr_remote_logic::radio_software`).
+- `RADIO_NAMED_HPSDR_RS = 1 << 8`: de radiosoftware die de server in deze run het laatst op zijn TCI-verbinding zag, was hpsdr-rs. Dit is de naam die de schermen tonen terwijl de verbinding weg is, zoals het serverscherm zelf ook doet. Staat de verbinding, dan volgt de client voor de naam bit 7; is ze weg, dan neemt hij bit 8 over, en anders houdt hij de naam die hij in deze sessie het laatst zag.
+
+Beide bits ontbreken bij een oudere server en bij Thetis; het tabblad heet dan Thetis.
 
 ---
 
@@ -1490,7 +1518,7 @@ ThetisLink praat TCI met zowel **stock Thetis v2.10.3.15** als de **PA3GHM fork*
 | TCI notification | Beschrijving | Mapped state |
 |-----------------|-------------|-------------|
 | `vfo:0,0,freq;` | VFO-A frequentie | vfo_a_freq |
-| `vfo:0,1,freq;` / `vfo:1,0,freq;` | VFO-B frequentie | vfo_b_freq |
+| `vfo:0,1,freq;` / `vfo:1,0,freq;` | VFO-B frequentie (RX2); met hpsdr-rs alleen `vfo:1,0` | vfo_b_freq |
 | `modulation:0,mode;` | Operating mode RX1 | vfo_a_mode |
 | `modulation:1,mode;` | Operating mode RX2 | vfo_b_mode |
 | `trx:0,bool;` | TX actief | tx_active |
@@ -1556,6 +1584,14 @@ TCI binary header: 16 x u32 = 64 bytes. Stream type op offset 24, sample format 
 | VFO lock | `VFO_LOCK:{bool};` |
 | Binaural | `RX_BIN_ENABLE:{R},{bool};` |
 | APF | `RX_APF_ENABLE:{R},{bool};` |
+
+### hpsdr-rs als TCI-bron (v2.14.2)
+
+De server praat ook met hpsdr-rs, een TCI-server voor HPSDR-radio's. Er is één toets: de `app_ex`-regel die hpsdr-rs bij het verbinden stuurt, met de naam `hpsdr-rs` (`SdrIdentity::is_hpsdr_rs` in `tci_parser.rs`). Een versie zonder die regel leest als Thetis. De identiteit wordt met de verbinding gewist. De server meldt het aan de clients met `RADIO_IS_HPSDR_RS` en `RADIO_NAMED_HPSDR_RS` (zie [Heartbeat-vlaggen voor hpsdr-rs](#heartbeat-vlaggen-voor-hpsdr-rs-v2142)).
+
+- **RX2 op de extra ontvanger.** Thetis houdt RX2 op VFO B van ontvanger 0 (`vfo:0,1`). hpsdr-rs heeft er een eigen ontvanger voor, waarvan VFO A RX2 is (`vfo:1,0`); zijn `vfo:0,1` is VFO B van de hoofdontvanger. Met hpsdr-rs stuurt de server de RX2-frequentie dus als `VFO:1,0,<hz>;`, negeert hij een binnenkomende `vfo:0,1`, en volgt hij RX2 op `rx_channel_enable:1,0` (`SdrIdentity::rx2_vfo`). Zodra hij hpsdr-rs herkent, vraagt hij `VFO:1,0;`, omdat de toestandsdump bij het verbinden `vfo:0,1` al vóór `app_ex` gaf.
+- **Voorsprong in de TX-ring.** Aan het begin van een over bouwt de TX-ring voor hpsdr-rs 130 ms op voordat het eerste verzoek om TX-audio een antwoord krijgt (`HPSDR_TX_LEAD_MS` in `tci.rs`). hpsdr-rs vraagt tot wat het heeft plus wat het vroeg op 100 ms komt; met 130 ms gaan de eerste 100 ms meteen en blijven er 30 ms in de ring. Dat kost 130 ms vertraging aan het begin van een over. Tot de voorsprong staat, wacht het eerste verzoek hooguit 230 ms (de voorsprong plus `TX_HOLD_MAX`), ruim onder de 500 ms waarna hpsdr-rs opnieuw vraagt. Thetis houdt zijn eigen voorsprong en krijgt er hier geen.
+- **TX-audio alleen met onze PTT.** De server beantwoordt een verzoek om TX-audio (`TX_CHRONO`) alleen zolang een ThetisLink-client de PTT vasthoudt; dat geldt voor elke radiosoftware. Is de zender op de radiosoftware zelf gesleuteld, of door een ander programma, dan krijgt het verzoek geen antwoord, ook geen stilte. De reden is hpsdr-rs: dat vraagt ook om audio als het zelf gesleuteld is, en in zijn bron Auto wint elk antwoord, ook stilte, van zijn eigen microfoon. Zonder antwoord houdt het zijn microfoon.
 
 ---
 
@@ -1713,10 +1749,10 @@ Alle controls zijn bidirectioneel: server ontvangt push updates via TCI en broad
 | **Monitor** | Toggle knop | TX Monitor aan/uit |
 | **Tune** | Toggle knop | Thetis TUNE |
 | **AGC Mode** | Cycle knop | OFF/Long/Slow/Med/Fast/Custom |
-| **AGC Gain** | Slider | 0-120 |
+| **AGC Gain** | Slider | -20..120 dB (vanaf 0 tegen een server van voor 2.14.2) |
 | **RIT** | Toggle + offset | Enable + Hz offset |
 | **XIT** | Toggle + offset | Enable + Hz offset |
-| **SQL** | Toggle + level | Squelch enable + level (0-160) |
+| **SQL** | Toggle + level | Squelch enable + level (0-140) |
 | **NB** | Toggle knop | Noise Blanker |
 | **CW Speed** | Slider | 1-60 WPM |
 | **VFO Lock** | Toggle knop | VFO vergrendeling |
@@ -1834,6 +1870,7 @@ Server past spectrum FPS per client aan op basis van gerapporteerde loss:
 - **0-5% loss:** Normale FPS
 - **5-15% loss:** Halve FPS (skip every other frame)
 - **>15% loss:** Spectrum gepauzeerd: audio heeft prioriteit
+- Sinds v2.14.2 tellen een over op de radiosoftware zelf en een TUNE niet als verlies (de server zet dan `RADIO_ON_AIR` op de S-meterpakketten, zie hieronder), dus daar pauzeert het spectrum niet.
 
 ### Server-side CTUN auto-recenter (fork)
 
@@ -1963,6 +2000,24 @@ ThetisLink heeft 7 wire-protocol `DeviceType`-waarden (0x01..0x07). Status wordt
 > de MCP2221A zelf en stuurt sleutelflanken als `CwEdges`-pakketten; zie de
 > Gebruikershandleiding, sectie "Morsesleutel: peddel op een MCP2221A".
 
+### COM-poorten terugvinden na een hernummering (Windows, v2.14.2)
+
+Windows houdt het COM-nummer van een apparaat alleen vast als het dat apparaat herkent. Een apparaat zonder eigen serienummer herkent het aan de USB-aansluiting, dus een kabel in een andere poort kan het een ander nummer geven. Daarom bewaart de server naast elke gekozen COM-poort wat het apparaat is (`sdr-remote-server/src/usb_identity.rs`), in de instelling `port_ids` van `thetislink-server.conf`:
+
+```
+port_ids=COM5=0403:6010:if=1,COM7=0403:6001:sn=A1B2C3D4
+```
+
+Per poort: vendor-id en product-id (hex), `if=` voor de interface van een samengesteld apparaat of het kanaal van een dubbele FTDI, en `sn=` voor het serienummer, alleen als het apparaat een echt eigen serienummer heeft. De lijst wordt afgeleid bij het opslaan van de instellingen en nooit getypt; voor een poort die op dat moment niet aanwezig is, blijft de vorige identiteit staan. Het geldt voor de vijf COM-poorten van de conf: radio 1, radio 2, Amplitec, SPE Expert en UltraBeam.
+
+Bij de start van de server met de instellingen-GUI zoekt de server elke opgeslagen poort die er niet is, of waar nu een ander apparaat op zit, op onder zijn identiteit:
+
+- **Eén kandidaat:** genomen, gemeld in de log en teruggeschreven in de conf.
+- **Meer dan één** (twee gelijke apparaten zonder serienummer): niet geraden; een waarschuwing in de log vraagt de poort opnieuw te kiezen.
+- **Geen:** de poort blijft zoals hij was; zit er een ander apparaat op, dan meldt de log dat.
+
+Een verhuizing naar een naam die een andere poort daarna ook zou krijgen, wordt niet genomen. Twee poorten die van nummer wisselden, worden wel allebei genomen. Op Linux draait dit niet: daar is de naam onder `/dev/serial/by-id/` al zo'n identiteit.
+
 ### Amplitec 6/2 Antenneschakelaar
 
 6-poorts coax switch met twee onafhankelijke schakelaars (A en B).
@@ -2011,6 +2066,26 @@ State `5` (DoneAssumed) bestond in v2.0.2 voor de assume-tuned compensatie en is
 - `tuner<N>_min_tune_ms`: hoe lang na de druk een stijging van de gele draad als einde van de tune mag tellen (default 0, tot 10000); het stelt uit, het beoordeelt niet
 - `tuner<N>_tuned_below_v`: de gele draad moet na een tune onder dit niveau tot rust komen om als getuned te tellen (default 4,5 V, 0 tot 6,0; 0 = geen controle). Bij DoneOk zet een niveau op of erboven (de tuner is uit en weer aan gezet) de toestand terug naar Idle
 - `mcp2221_section_expanded`: open/dicht-stand van het status-paneel MCP-blok
+
+**Live toestand en instellingen vanaf een client (v2.14.2).** Het tunerpakket (`EquipmentStatus` met `DeviceType` 0x02) draagt in `switch_a` de tunertoestand, in `switch_b` of er voor de actieve antenne een tuner is, en in `labels` elke tuner met zijn gele draad en zijn vijf instellingen (`sdr_remote_core::tuner_settings`). Tuners staan gescheiden door `|`, de velden van één tuner door `;`, in deze volgorde:
+
+```
+slot;label;verbonden;geel_V;drempel;hysterese;min_druk;min_tune;getuned_onder;actieve_rand;rust_rand;geklemd
+```
+
+`slot` is het slot in de conf (vanaf 0), `label` de naam (het serienummer van de MCP2221A, zonder de twee scheidingstekens), `verbonden` en `geklemd` zijn 0 of 1, en `geel_V` is leeg zonder meting. De twee randen zijn de niveaus in volt waarmee de bridge elke meting vergelijkt; `geklemd` zegt dat ze zijn bijgesteld omdat de combinatie van drempel en hysterese nooit zou schakelen. Een tuner met minder dan twaalf velden wordt overgeslagen, en velden na het twaalfde leest een client niet. Een oudere client leest de `labels` van de tuner niet.
+
+Een client zet één instelling met een `EquipmentCommand` `CMD_TUNE_SET = 0x03`, naast `CMD_TUNE_START = 0x01` en `CMD_TUNE_ABORT = 0x02`. De data is 6 bytes: slot (u8), instelling (u8), waarde (f32, big-endian). De instelling noemt haar eigen tuner (het slot), niet die op de actieve antenne. De server klemt de waarde op haar bereik en zet hem op de bridge en in de conf, zodat hij geldt voor de volgende tune en een herstart overleeft. Een data van een andere lengte, een onbekende instelling of een slot zonder tuner wordt gelogd en verder genegeerd.
+
+| Nr | Instelling | Bereik | Stap | Conf-sleutel |
+|----|-----------|--------|------|--------------|
+| 1 | drempel | 0,5 tot 4,5 V | 0,01 V | `tuner<N>_threshold_v` |
+| 2 | hysterese | 0,1 tot 2,0 V | 0,01 V | `tuner<N>_hysteresis_v` |
+| 3 | minimale druk | 0 tot 2000 ms | 10 ms | `tuner<N>_min_press_ms` |
+| 4 | minimale tunetijd | 0 tot 10000 ms | 100 ms | `tuner<N>_min_tune_ms` |
+| 5 | getuned onder | 0 tot 6,0 V (0 = geen controle) | 0,05 V | `tuner<N>_tuned_below_v` |
+
+De twee in ms worden op hele milliseconden afgerond.
 
 Legacy v2.0.2 keys (`tuner_assume_tuned`, `tuner{1,2}_assume_tuned`, `threshold_ratio`, `baseline_override`) worden stilzwijgend genegeerd bij inlezen: bestaande config-files breken niet.
 
@@ -2460,7 +2535,7 @@ WAV recorder voor RX audio in de client, met playback naar speaker of TX.
 - Formaat: WAV, 16-bit mono (PCM). De sample-rate volgt de gedecodeerde stream-rate: meestal **8 kHz** (smalband) of **16 kHz** (breedband), dus meelopend met de RX-bandbreedte-instelling; hij wordt vastgelegd bij de eerste write van elk bestand
 - Bestandsnaam: automatisch met timestamp, bijv. `rx1_2026-04-05_14-30-00.wav`
 - Opname start/stop via checkboxes in de client GUI
-- PCM na Opus decode, voor resampling naar device rate. Thetis en VRX zoals gedecodeerd; een Yaesu met de ontvangstcorrectie die de luidspreker en de meter ook krijgen (`yaesu_rx_correction`, niet het volume), sinds 2.13.1
+- PCM na Opus decode, voor resampling naar device rate. Thetis en VRX zoals gedecodeerd; een Yaesu met de ontvangstcorrectie die de luidspreker en de meter ook krijgen (`yaesu_rx_correction`, niet het volume), sinds 2.13.1; van een server die de versterking zelf toepast (2.14.2) zit die al in het geluid en voegt de client niets toe
 
 ### Playback
 
@@ -2607,6 +2682,18 @@ Gedetailleerde flow (PTT-toggle, server-gedreven). De server gebruikt **gecachte
    - Als serial-reconnect plaatsvindt tijdens TX, wordt het gecachte memory-kanaal weggegooid. De gebruiker landt in DATA-FM/VFO en moet het memory-kanaal handmatig terugroepen.
 
 De velden `auto_dfm_active: bool` en `auto_dfm_saved_memory_channel: u16` leven op de gecachte Yaesu-status struct (0 = geen opgeslagen kanaal).
+
+### Ontvangstversterking op de server (v2.14.2)
+
+De ontvangstversterking van elke Yaesu staat op de server en wordt daar toegepast, op het geluid van de radio vóór de squelch en de Opus-encoder (`sdr_remote_core::yaesu_rx_gain`, `sdr-remote-server/src/yaesu_rx_gain.rs`). De opname, de niveaumeter en de luidspreker van desktop en telefoon horen daardoor hetzelfde. Elke server heeft zijn eigen waarde, want het besturingssysteem bepaalt hoe luid de USB-geluidskaart van een radio levert.
+
+Serverinstellingen (`thetislink-server.conf`):
+
+- `yaesu_rx_gain_db` / `yaesu2_rx_gain_db`: de versterking van radio 1 en radio 2 in dB, van -12 tot +30 in stappen van 0,5. Leeg is de standaard van het model, uit de tabel die `yaesu_rx_levels_tuned` kiest: fabriek FT-991A +10 dB en FTX-1 +24,5 dB, ingesteld FT-991A +6 dB en FTX-1 +2 dB. Een waarde buiten het bereik wordt geklemd; NaN leest als leeg.
+
+Het serverscherm zet de waarde met een schuif of met een niveauknop. De niveauknop luistert drie seconden naar wat de radio levert, vóór de versterking, en zet de versterking zo dat de pieken van een station op -10 dBFS komen. Hij neemt daarvoor niet het luidste frame van 20 ms, maar het frame op een tiende van boven. Onder -60 dBFS vindt hij geen station; komt er binnen zes seconden niet genoeg geluid, omdat niemand naar de radio luistert, dan vindt hij niets. In beide gevallen blijft de versterking staan. Een te hoge versterking klipt op volle schaal.
+
+De server meldt dat hij de versterking toepast met bit 3 van byte 10 van `YaesuPresence` (0x2E); een client voegt dan geen eigen correctie toe.
 
 ### Memory Channel Editor
 
@@ -3015,6 +3102,7 @@ een vaste omschakeldag.
 | GET | `/chat/state` | ticket |
 | POST | `/chat/consent`, `/chat/leave` | ticket |
 | GET | `/chat/messages?since=` | ticket |
+| POST | `/chat/read` | ticket, alleen een deelnemer (2.14.2) |
 | POST | `/chat/message` | ticket + `chat:write` |
 | POST | `/chat/message/edit` | ticket + `chat:write`: een eigen bericht, binnen 15 minuten |
 | POST | `/chat/diagnosis` | ticket + `chat:write` + dagteller |
@@ -3028,6 +3116,29 @@ Een melding vraagt **geen toestemming**: meedoen aan de chat betekent instemmen 
 een naam die anderen zien, terwijl een melding een privélijn naar de beheerder is.
 Het eerste eisen voor het tweede zou een publieke identiteit afdwingen voor een
 privébericht.
+
+**Ongelezen berichten per station (2.14.2).** De chatdienst houdt per station bij tot
+welk bericht het gelezen heeft, in de tabel `read_marks` (station, laatst gelezen id,
+tijd). Daardoor is de teller "(N)" op de chatknop op elke client van een station
+dezelfde. `unread` staat in het antwoord van `/chat/state` (alleen voor een deelnemer)
+en van elke `/chat/messages`; het telt de berichten van anderen na de markering, niet
+de eigen. Een station zonder markering krijgt er een op het nieuwste bericht, en begint
+dus zonder ongelezen berichten. `POST /chat/read` met `{"id": N}` zet de markering op
+bericht N, alleen vooruit en nooit voorbij het nieuwste bericht, en antwoordt met wat
+nog ongelezen is. Wie geen deelnemer is, krijgt 403. Wie de chat verlaat, verliest zijn
+markering.
+
+Een client meldt een bericht als gelezen nadat het nieuwste bericht vijf seconden in
+beeld stond (`READ_AFTER` in `sdr-remote-chat/src/model.rs`): op desktop en server met
+het chatvenster open, in focus en niet naar de taakbalk weggezet, op de telefoon met het
+chatscherm open en de app op de voorgrond. Een nieuwer bericht laat de vijf seconden
+opnieuw beginnen.
+
+Het relay-adres is op desktop en server een tekstveld dat live meeloopt. Een gewijzigd
+adres neemt de chat pas over als het een seconde stilstaat (`RELAY_SETTLE`), zodat
+typen geen verbinding start en geen ticket naar een half adres stuurt. Het adres bij
+de start geldt meteen. Een ander relay-adres is een andere chatdienst: wat de chat van
+de vorige wist, vervalt.
 
 ### 31.4 De beheerderskant
 
@@ -3101,6 +3212,26 @@ na 20 seconden.
 Alleen een geauthenticeerde client kan het vragen (al het andere wordt ruim daarvoor
 bij de auth-poort weggegooid), en dat is de bedoelde drempel: wie de zender kan
 laten zenden, mag de log erover lezen.
+
+De telefoon haalt de log van de server op dezelfde manier op als de desktop, via
+dezelfde motor (`chat_request_server_report` en `chat_server_report` in
+`sdr-remote-android/src/bridge.rs`; 2.14.2).
+
+Een melding zegt sinds 2.14.2 wat ze van de andere kant bevat (`OtherSide` in
+`sdr-remote-core/src/diagnose.rs`, gedeeld door desktop, serverscherm en telefoon).
+Achter de eigen bijlage komt een van vijf afsluitende regels:
+
+| Geval | Regel in de melding |
+|---|---|
+| de log van de server is aangekomen | `--- the server, on its own machine ---`, gevolgd door die log |
+| gevraagd, maar niet compleet | `--- the server's log was requested but did not arrive (<have> of <parts> parts) ---` |
+| de melder liet hem weg | `--- the server's log was left out by the reporter ---` |
+| geen verbinding met een server | `--- not connected to a server: the server's log is not included ---` |
+| verstuurd vanaf de server zelf | `--- sent from the server: no client's log is included ---` |
+
+Tekst die is aangekomen telt, ook als de verbinding daarna wegviel. Draagt een melding
+de log van de server niet, dan vraagt de client voor het versturen of dat zo moet; het
+serverscherm zegt vooraf dat het geen log van een client meestuurt.
 
 ### 31.8 Uitrol
 

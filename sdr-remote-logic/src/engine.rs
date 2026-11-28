@@ -277,6 +277,7 @@ pub(crate) fn apply_yaesu_presence(state: &mut RadioState, p: &YaesuPresencePack
     state.yaesu_configured = p.slot0_configured;
     state.yaesu2_configured = p.slot1_configured;
     state.yaesu_rx_levels_tuned = p.rx_levels_tuned;
+    state.yaesu_rx_gain_on_server = p.rx_gain_on_server;
     state.radios_known = true;
     // An absent radio cannot report high SWR. Without this an old
     // hi_swr flag stays set and the other radio keeps the alarm alive
@@ -904,6 +905,10 @@ impl ClientEngine {
         // failure instead of a wait with no end.
         let mut server_report_parts: Vec<Option<Vec<u8>>> = Vec::new();
         let mut server_report_deadline: Option<Instant> = None;
+        // The server the last report was asked of. Connecting to another one
+        // drops what that one sent: a form kept open keeps a log it holds
+        // across a link that comes back, but not across another server.
+        let mut server_report_from: Option<String> = None;
         let mut yaesu2_menu_data_clear_at: Option<Instant> = None;
         // Thetis's transmit stream: sequence, flag and burst (`tx_stream`,
         // build 291).
@@ -1244,6 +1249,8 @@ impl ClientEngine {
         // What send_control! held back from a server that does not take it,
         // sent by the restore block once one does.
         let mut held_back = crate::session_intent::HeldBack::default();
+        // Until when the heartbeats ask for the live buffer view (build 5).
+        let mut buffer_view_wanted_until: Option<Instant> = None;
 
         // The Thetis streams while a Yaesu is the radio being heard. Kept here
         // rather than in the Android screen: it is a timing rule with three
@@ -1708,6 +1715,13 @@ impl ClientEngine {
                                 Some(to) => info!("Connect: QUIC to {} (typed: {})", to, addr),
                                 None => info!("Connect: QUIC via the relay (label: {})", addr),
                             }
+                            if server_report_from.as_deref().is_some_and(|from| from != addr) {
+                                state.server_report = None;
+                                state.server_report_failed = None;
+                                server_report_parts = Vec::new();
+                                server_report_deadline = None;
+                                server_report_from = None;
+                            }
                             server_addr = Some(addr);
                             auth_password = pw;
                             _auth_completed = false;
@@ -1997,6 +2011,14 @@ impl ClientEngine {
                         }
                     }
                     Command::SetControl(id, value) => {
+                        // A gain below 0 dB only to a server that reads it as
+                        // such; an older one would set 120. One place for the
+                        // sliders and MIDI.
+                        let value = match id {
+                            ControlId::AgcGain | ControlId::Rx2AgcGain => (value as i16)
+                                .max(sdr_remote_core::agc_gain_floor(state.server_signed_agc_gain)) as u16,
+                            _ => value,
+                        };
                         if let Some(ref addr) = server_addr {
                             // RX2's FFT size as RX1's: the receiver's for every
                             // client, so live only from one that looks, as in the
@@ -2142,8 +2164,8 @@ impl ClientEngine {
                         spectrum_fft_size_k = size_k;
                         if let Some(ref addr) = server_addr {
                             // The receiver's size, for every client: only from one
-                            // that looks (the phone asks for 128K on every connect,
-                            // also one that changes nothing).
+                            // that looks (a size chosen with the spectrum closed
+                            // changes nothing for the others).
                             if was_connected && crate::thetis_streams::stream_value(
                                 spectrum_enabled, thetis_streams_stopped) {
                                 let _ = send_control!(ControlId::SpectrumFftSize, size_k, addr.as_str());
@@ -2194,6 +2216,18 @@ impl ClientEngine {
                                 data: vec![],
                             };
                             let mut buf = Vec::with_capacity(8);
+                            pkt.serialize(&mut buf);
+                            let _ = send_tx!(&buf, addr.as_str());
+                        }
+                    }
+                    Command::TunerSetting { slot, setting, value } => {
+                        if let Some(ref addr) = server_addr {
+                            let pkt = EquipmentCommandPacket {
+                                device_type: DeviceType::Tuner,
+                                command_id: CMD_TUNE_SET,
+                                data: sdr_remote_core::tuner_settings::encode_set(slot, setting, value),
+                            };
+                            let mut buf = Vec::with_capacity(16);
                             pkt.serialize(&mut buf);
                             let _ = send_tx!(&buf, addr.as_str());
                         }
@@ -2493,12 +2527,7 @@ impl ClientEngine {
                         // Translate the 0/1/2 source choice into the per-RX bitmap
                         // expected by the server (one bit per RX × source). We apply
                         // the same choice to both RX1 (bits 0-2) and RX2 (bits 4-6).
-                        let mask: u16 = match source {
-                            0 => 0x11, // Sig: bit 0 (RX1) + bit 4 (RX2)
-                            1 => 0x22, // Avg: bit 1 + bit 5  (default)
-                            2 => 0x44, // MaxBin: bit 2 + bit 6
-                            _ => 0x22,
-                        };
+                        let mask = crate::state::smeter_source_mask(source);
                         smeter_source = source;
                         if let Some(ref addr) = server_addr {
                             let _ = send_control!(ControlId::SmeterSources, mask, addr.as_str());
@@ -2816,10 +2845,18 @@ impl ClientEngine {
                         }
                     }
                     Command::RequestServerReport => {
+                        // Asked is asked: what an earlier report fetched must
+                        // not pass as this one's. Without a server there is
+                        // nothing to ask, and that is exactly when the old one
+                        // would otherwise be sent (after a Disconnect).
+                        state.server_report = None;
+                        state.server_report_failed = None;
+                        server_report_parts = Vec::new();
+                        // And an earlier ask's deadline: it would otherwise
+                        // fire later and report a transfer this ask never made.
+                        server_report_deadline = None;
                         if let Some(ref addr) = server_addr {
-                            state.server_report = None;
-                            state.server_report_failed = None;
-                            server_report_parts = Vec::new();
+                            server_report_from = Some(addr.clone());
                             // Nothing has arrived yet, so nothing knows how many
                             // parts to expect; the deadline is set here so a
                             // request that is never answered at all still ends.
@@ -3213,8 +3250,17 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             let _ = send_tx!(&buf[..n], addr.as_str());
                         }
                     }
+                    Command::WantBufferView => {
+                        buffer_view_wanted_until = Some(Instant::now() + crate::buffer_view::BUFFER_VIEW_ASK_FOR);
+                    }
                     Command::SetVfoSync(enabled) => {
-                        state.vfo_sync = enabled;
+                        // Shown at once only where the radio software takes it:
+                        // hpsdr-rs never reports it on, so the button would stay
+                        // lit until the server's next resend.
+                        if crate::radio_software::takes(state.radio_is_hpsdr_rs,
+                                crate::radio_software::RadioControl::VfoSync) {
+                            state.vfo_sync = enabled;
+                        }
                         if let Some(ref addr) = server_addr {
                             let _ = send_control!(ControlId::VfoSync, enabled as u16, addr.as_str());
                         }
@@ -3556,6 +3602,12 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             state.server_fine_spectrum_view = ack.capabilities.has(
                                 sdr_remote_core::protocol::Capabilities::FINE_SPECTRUM_VIEW,
                             );
+                            state.server_signed_agc_gain = ack.capabilities.has(
+                                sdr_remote_core::protocol::Capabilities::SIGNED_AGC_GAIN,
+                            );
+                            state.server_buffer_view = ack.capabilities.has(
+                                sdr_remote_core::protocol::Capabilities::BUFFER_VIEW,
+                            );
 
                             // Only trust state_flags
                             // when the server explicitly advertises REPORTS_STATE_FLAGS.
@@ -3613,6 +3665,20 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                 state.rx_only_unguarded = ack.state_flags.has(
                                     sdr_remote_core::protocol::ServerStateFlags::RX_ONLY_UNGUARDED,
                                 );
+                                // hpsdr-rs instead of Thetis behind the server.
+                                state.radio_is_hpsdr_rs = ack.state_flags.has(
+                                    sdr_remote_core::protocol::ServerStateFlags::RADIO_IS_HPSDR_RS,
+                                );
+                                // The name the screens say: the live one while the
+                                // link is up; while it is down what the server last
+                                // saw (build 20), or else what this session last saw.
+                                if tci_up {
+                                    state.radio_name_is_hpsdr_rs = state.radio_is_hpsdr_rs;
+                                } else if ack.state_flags.has(
+                                    sdr_remote_core::protocol::ServerStateFlags::RADIO_NAMED_HPSDR_RS,
+                                ) {
+                                    state.radio_name_is_hpsdr_rs = true;
+                                }
                                 // A server with no cluster can never send a spot,
                                 // so the subscription comes off. Here rather than
                                 // in each front end: the desktop had its own copy
@@ -3862,12 +3928,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                     // session resets to default 0x22 (Avg-only) on every new
                                     // ClientSession insert, so we must restore the user's choice
                                     // after auth completes.
-                                    let mask: u16 = match smeter_source {
-                                        0 => 0x11,
-                                        1 => 0x22,
-                                        2 => 0x44,
-                                        _ => 0x22,
-                                    };
+                                    let mask = crate::state::smeter_source_mask(smeter_source);
                                     let _ = send_control!(ControlId::SmeterSources, mask, addr.as_str());
                                     // Re-send DX-spots opt-out: server's ClientSession resets
                                     // to default ON on every new insert, so without this path
@@ -3909,8 +3970,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                         }
                         Ok(Packet::Smeter(sm_pkt)) => {
                             state.smeter = sm_pkt.level as f32 / 10.0;
-                            state.other_tx = sm_pkt.flags.held_by_other();
-                            state.server_tx = sm_pkt.flags.ptt();
+                            state.take_smeter_flags(sm_pkt.flags);
                         }
                         Ok(Packet::Spectrum(sp)) => {
                             state.spectrum_bins = sp.bins;
@@ -4021,13 +4081,13 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             let dbm = sm_pkt.level as f32 / 10.0;
                             state.smeter_sig = dbm;
                             state.smeter = dbm;
-                            state.other_tx = sm_pkt.flags.held_by_other();
+                            state.take_smeter_flags(sm_pkt.flags);
                         }
                         Ok(Packet::SmeterMaxBin(sm_pkt)) => {
                             let dbm = sm_pkt.level as f32 / 10.0;
                             state.smeter_peakbin = dbm;
                             state.smeter = dbm;
-                            state.other_tx = sm_pkt.flags.held_by_other();
+                            state.take_smeter_flags(sm_pkt.flags);
                         }
                         Ok(Packet::SmeterRx2Sig(sm_pkt)) => {
                             let dbm = sm_pkt.level as f32 / 10.0;
@@ -4136,7 +4196,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                 ControlId::Rx2NoiseReduction => state.rx2_nr_level = ctrl.value.min(4) as u8,
                                 ControlId::Rx2AutoNotchFilter => state.rx2_anf_on = ctrl.value != 0,
                                 ControlId::Rx2AgcMode => state.rx2_agc_mode = ctrl.value as u8,
-                                ControlId::Rx2AgcGain => state.rx2_agc_gain = ctrl.value as u8,
+                                ControlId::Rx2AgcGain => state.rx2_agc_gain = ctrl.value as i16,
                                 ControlId::Rx2SqlEnable => state.rx2_sql_enable = ctrl.value != 0,
                                 ControlId::Rx2SqlLevel => state.rx2_sql_level = ctrl.value as u8,
                                 ControlId::Rx2NoiseBlanker => state.rx2_nb_enable = ctrl.value != 0,
@@ -4145,7 +4205,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                 ControlId::Rx2VfoLock => state.rx2_vfo_lock = ctrl.value != 0,
                                 ControlId::MonitorOn => state.mon_on = ctrl.value != 0,
                                 ControlId::AgcMode => state.agc_mode = ctrl.value as u8,
-                                ControlId::AgcGain => state.agc_gain = ctrl.value as u8,
+                                ControlId::AgcGain => state.agc_gain = ctrl.value as i16,
                                 ControlId::RitEnable => state.rit_enable = ctrl.value != 0,
                                 ControlId::RitOffset => state.rit_offset = ctrl.value as i16,
                                 ControlId::XitEnable => state.xit_enable = ctrl.value != 0,
@@ -4264,6 +4324,13 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                     state.tuner_state = eq.switch_a;
                                     state.tuner_can_tune = eq.switch_b != 0;
                                     state.tuner_connected = eq.connected;
+                                    // Every tuner's live state; a server older
+                                    // than build 15 sends none.
+                                    state.tuners_live = eq
+                                        .labels
+                                        .as_deref()
+                                        .map(sdr_remote_core::tuner_settings::decode_tuners)
+                                        .unwrap_or_default();
                                 }
                                 DeviceType::SpeExpert => {
                                     state.spe_connected = eq.connected;
@@ -4507,6 +4574,18 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                 state.yaesu2_feature_toggles = pkt.toggles;
                                 state.yaesu2_feature_levels = pkt.levels;
                                 state.yaesu2_feature_freqs = pkt.freqs;
+                            }
+                        }
+                        Ok(Packet::BufferView(pkt)) => {
+                            state.buffer_view = Some(pkt);
+                            state.buffer_view_seq = state.buffer_view_seq.wrapping_add(1);
+                        }
+                        // The receive lines are of the radio software's stream,
+                        // so its buffer on the server is the one they draw.
+                        Ok(Packet::RxBufferView(pkt)) => {
+                            if pkt.target == sdr_remote_core::protocol::BufferViewTarget::Thetis {
+                                state.rx_buffer_view_ms = Some(pkt.fill_ms);
+                                state.rx_buffer_view_seq = state.rx_buffer_view_seq.wrapping_add(1);
                             }
                         }
                         Ok(Packet::TxFilterBand(pkt)) => {
@@ -4753,6 +4832,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                 state.radios_known,
                                 [state.yaesu_model, state.yaesu2_model],
                                 state.yaesu_rx_levels_tuned,
+                                state.yaesu_rx_gain_on_server,
                             );
                             let (c0, c1) = apply_yaesu_presence(&mut state, &p);
                             // Presence may have cleared the hi_swr flag; the alarm
@@ -4766,14 +4846,23 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             // whenever the model or the server's choice changes.
                             let models = [p.slot0_model, p.slot1_model];
                             for (slot, (present, came)) in [(p.slot0_present, c0), (p.slot1_present, c1)].into_iter().enumerate() {
-                                if present && (came || !before.0 || before.1[slot] != models[slot] || before.2 != p.rx_levels_tuned) {
-                                    info!(
-                                        "[radio{}] receive correction: {} levels, {:+.1} dB ({})",
-                                        slot,
-                                        if p.rx_levels_tuned { "tuned" } else { "factory" },
-                                        20.0 * yaesu_rx_correction(models[slot], p.rx_levels_tuned).log10(),
-                                        sdr_remote_core::protocol::radio_model_name(models[slot]),
-                                    );
+                                let changed = before.2 != p.rx_levels_tuned || before.3 != p.rx_gain_on_server;
+                                if present && (came || !before.0 || before.1[slot] != models[slot] || changed) {
+                                    if p.rx_gain_on_server {
+                                        info!(
+                                            "[radio{}] receive correction: none here, the server applies the gain ({})",
+                                            slot,
+                                            sdr_remote_core::protocol::radio_model_name(models[slot]),
+                                        );
+                                    } else {
+                                        info!(
+                                            "[radio{}] receive correction: {} levels, {:+.1} dB ({})",
+                                            slot,
+                                            if p.rx_levels_tuned { "tuned" } else { "factory" },
+                                            20.0 * yaesu_rx_correction(models[slot], p.rx_levels_tuned).log10(),
+                                            sdr_remote_core::protocol::radio_model_name(models[slot]),
+                                        );
+                                    }
                                 }
                             }
                         }
@@ -5355,6 +5444,8 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                         let target_ring_low = crate::measure::ring_items(crate::after_tx::RING_TARGET_MS, playback_rate, stereo_output);
                         let target_ring_high = crate::measure::ring_items(crate::after_tx::RING_CEILING_MS, playback_rate, stereo_output);
                         let ring_level = audio.playback_buffer_level();
+                        state.playback_ring_ms = crate::buffer_view::samples_to_ms(
+                            ring_level, playback_rate, if stereo_output { 2 } else { 1 });
                         after_tx.ptt(ptt, Instant::now());
                         after_tx_yaesu.ptt(yaesu_ptt, Instant::now());
                         after_tx_yaesu2.ptt(yaesu2_ptt, Instant::now());
@@ -5726,6 +5817,12 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             // link), while a radio's audio can already arrive. Then the small one:
                             // at worst a moment too quiet, never 22 dB too loud (build 63).
                             let rx_levels_tuned = state.yaesu_rx_levels_tuned || !state.radios_known;
+                            // A server that applies the gain itself (build 18): none here.
+                            // And none before the first presence packet either: against
+                            // such a server the correction would come on top of its own;
+                            // against an older one this is a moment too quiet, the side
+                            // build 63 chose.
+                            let rx_gain_on_server = state.yaesu_rx_gain_on_server || !state.radios_known;
                             macro_rules! mix_yaesu_rx {
                                 ($stream:expr, $name:literal, $logged_first:ident, $jb:ident, $wanted:ident,
                                  $st:ident, $rec:ident, $accum:ident, $count:ident, $volume:ident,
@@ -5741,7 +5838,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                     if $logged_first
                                         && ($jb.depth() > 0 || (was_connected && $wanted)) {
                                         // One gain for the speaker, the bar and the recording.
-                                        let rx_gain = yaesu_rx_correction(state.$model, rx_levels_tuned);
+                                        let rx_gain = if rx_gain_on_server { 1.0 } else { yaesu_rx_correction(state.$model, rx_levels_tuned) };
                                         // One ring: as long as what was written before, or the tick's count
                                         // when nothing was (build 156).
                                         let opened = crate::after_tx::open_tick(&mut playback_buf, frames_wanted, frame_samples);
@@ -6474,7 +6571,8 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                 yaesu2_wanted,
                                 vrx1_wanted,
                                 vrx2_wanted,
-                            ),
+                            )
+                            .while_radio_transmits(state.radio_transmits()),
                         );
                         // No test watches this threshold, so the proof that
                         // it works is this line in a field log. One line when the
@@ -6597,7 +6695,8 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             rtt_ms: last_hb_ack_rtt,
                             loss_percent: loss_meter.reported(),
                             jitter_ms: jitter_buf.jitter_ms().min(255.0) as u8,
-                            capabilities: Capabilities::NONE,
+                            // The live buffer view, asked for while it is drawn.
+                            capabilities: crate::buffer_view::heartbeat_capabilities(buffer_view_wanted_until, Instant::now()),
                             // What this client calls itself, so the server can
                             // say out loud when the two are not the same build.
                             version: Some(
@@ -6798,6 +6897,11 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                     } else {
                         // Normal mic capture path
                         // Read all available samples into accumulation buffer
+                        // Buffer 1 of the live view: the ring and the accumulator
+                        // before this read takes from it.
+                        state.capture_backlog_ms = audio.capture_buffer_level().map(|ring| {
+                            crate::buffer_view::samples_to_ms(ring + accum_buf.len(), capture_rate, 1)
+                        });
                         let read = audio.read_capture(&mut read_buf);
                         if read > 0 {
                             accum_buf.extend_from_slice(&read_buf[..read]);
@@ -7275,13 +7379,13 @@ fn next_mic_try(wait: Duration) -> Duration {
 /// Thetis RX1 (-10.2 dBFS): FT-991A (OUT LEVEL 100, Windows 0 dB) -16.2 dBFS,
 /// so +6.0 dB; FTX-1 (Windows +23 dB, one receiver's channel) -12.2 dBFS, so
 /// +2.0 dB.
+///
+/// Since build 18 the table is in core (`yaesu_rx_gain::default_db`), where a
+/// server that applies the gain itself takes its default from; a client uses it
+/// only for a server that does not.
 fn yaesu_rx_correction(model: u8, tuned: bool) -> f32 {
-    match (model, tuned) {
-        (1, false) => 16.8,  // FTX-1, +24.5 dB
-        (_, false) => 3.16,  // FT-991A, +10 dB
-        (1, true) => 1.26,   // FTX-1, +2.0 dB
-        (_, true) => 2.0,    // FT-991A, +6.0 dB
-    }
+    use sdr_remote_core::yaesu_rx_gain::{default_db, factor};
+    factor(default_db(model, tuned))
 }
 
 /// Apply volume scaling to audio samples
@@ -8001,7 +8105,7 @@ mod tests {").unwrap()];
 
         // Both present → both connected, models adopted, both changed.
         let (c0, c1) = apply_yaesu_presence(&mut state, &YaesuPresencePacket {
-            slot0_present: true, slot0_model: 0, slot1_present: true, slot1_model: 1, slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false,
+            slot0_present: true, slot0_model: 0, slot1_present: true, slot1_model: 1, slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false, rx_gain_on_server: false,
         });
         assert!(c0 && c1);
         assert!(state.yaesu_connected && state.yaesu2_connected);
@@ -8011,7 +8115,7 @@ mod tests {").unwrap()];
         // Slot 0 drops out → connected flips to false (core of the dynamics),
         // slot 1 unchanged (no change flag).
         let (c0, c1) = apply_yaesu_presence(&mut state, &YaesuPresencePacket {
-            slot0_present: false, slot0_model: 0, slot1_present: true, slot1_model: 1, slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false,
+            slot0_present: false, slot0_model: 0, slot1_present: true, slot1_model: 1, slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false, rx_gain_on_server: false,
         });
         assert!(c0 && !c1);
         assert!(!state.yaesu_connected);
@@ -8019,7 +8123,7 @@ mod tests {").unwrap()];
 
         // Idempotent: same presence again → no change flags.
         let (c0, c1) = apply_yaesu_presence(&mut state, &YaesuPresencePacket {
-            slot0_present: false, slot0_model: 0, slot1_present: true, slot1_model: 1, slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false,
+            slot0_present: false, slot0_model: 0, slot1_present: true, slot1_model: 1, slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false, rx_gain_on_server: false,
         });
         assert!(!c0 && !c1);
     }
@@ -8031,21 +8135,21 @@ mod tests {").unwrap()];
     fn presence_absence_clears_hi_swr() {
         let mut state = RadioState::default();
         apply_yaesu_presence(&mut state, &YaesuPresencePacket {
-            slot0_present: true, slot0_model: 0, slot1_present: true, slot1_model: 1, slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false,
+            slot0_present: true, slot0_model: 0, slot1_present: true, slot1_model: 1, slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false, rx_gain_on_server: false,
         });
         state.yaesu_hi_swr = true;
         state.yaesu2_hi_swr = true;
 
         // Slot 1 disappears → only its flag is cleared.
         apply_yaesu_presence(&mut state, &YaesuPresencePacket {
-            slot0_present: true, slot0_model: 0, slot1_present: false, slot1_model: 1, slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false,
+            slot0_present: true, slot0_model: 0, slot1_present: false, slot1_model: 1, slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false, rx_gain_on_server: false,
         });
         assert!(state.yaesu_hi_swr, "the radio that is present keeps its flag");
         assert!(!state.yaesu2_hi_swr, "the radio that is gone loses its flag");
 
         // Slot 0 disappears too → nothing remains to feed the alarm.
         apply_yaesu_presence(&mut state, &YaesuPresencePacket {
-            slot0_present: false, slot0_model: 0, slot1_present: false, slot1_model: 1, slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false,
+            slot0_present: false, slot0_model: 0, slot1_present: false, slot1_model: 1, slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false, rx_gain_on_server: false,
         });
         assert!(!state.yaesu_hi_swr && !state.yaesu2_hi_swr);
     }
@@ -8059,15 +8163,43 @@ mod tests {").unwrap()];
         assert!(!state.yaesu_configured && !state.yaesu2_configured);
         apply_yaesu_presence(&mut state, &YaesuPresencePacket {
             slot0_present: false, slot0_model: 0, slot1_present: false, slot1_model: 1,
-            slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false,
+            slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false, rx_gain_on_server: false,
         });
         assert!(state.yaesu_configured && state.yaesu2_configured, "both configured");
         assert!(!state.yaesu_connected && !state.yaesu2_connected, "neither connected");
         // The server loses slot 1 from its configuration: the flag follows.
         apply_yaesu_presence(&mut state, &YaesuPresencePacket {
             slot0_present: true, slot0_model: 0, slot1_present: false, slot1_model: 1,
-            slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: false, rx_levels_tuned: false,
+            slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: false, rx_levels_tuned: false, rx_gain_on_server: false,
         });
         assert!(state.yaesu_configured && !state.yaesu2_configured);
+    }
+
+    /// The server that applies the receive gain (build 18) says so in bit 3,
+    /// and the client then adds none of its own; until the first presence
+    /// packet it adds none either (build 19). And the name the screens say
+    /// follows the software only while the TCI link is up.
+    #[test]
+    fn a_server_that_applies_the_gain_gets_no_correction_on_top() {
+        let mut state = RadioState::default();
+        apply_yaesu_presence(&mut state, &YaesuPresencePacket {
+            slot0_present: true, slot0_model: 0, slot1_present: true, slot1_model: 1,
+            slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: true, rx_gain_on_server: true,
+        });
+        assert!(state.yaesu_rx_gain_on_server, "bit 3 reaches the state");
+        apply_yaesu_presence(&mut state, &YaesuPresencePacket {
+            slot0_present: true, slot0_model: 0, slot1_present: true, slot1_model: 1,
+            slot0_trouble: 0, slot1_trouble: 0, slot0_configured: true, slot1_configured: true, rx_levels_tuned: false, rx_gain_on_server: false,
+        });
+        assert!(!state.yaesu_rx_gain_on_server, "an older server: the client corrects");
+        let src = &sdr_remote_core::source_text::production_code(include_str!("engine.rs"));
+        assert_eq!(src.matches("let rx_gain_on_server = state.yaesu_rx_gain_on_server || !state.radios_known;").count(), 1, "none before the first presence packet");
+        assert_eq!(src.matches("let rx_gain = if rx_gain_on_server { 1.0 } else { yaesu_rx_correction(state.$model, rx_levels_tuned) };").count(), 1, "the one gain of speaker, bar and recording");
+        assert_eq!(src.matches("if tci_up {
+                                    state.radio_name_is_hpsdr_rs = state.radio_is_hpsdr_rs;
+                                } else if ack.state_flags.has(
+                                    sdr_remote_core::protocol::ServerStateFlags::RADIO_NAMED_HPSDR_RS,
+                                ) {
+                                    state.radio_name_is_hpsdr_rs = true;").count(), 1, "the live name while the link is up, the server's last one while it is down");
     }
 }

@@ -5,6 +5,11 @@ package com.sdrremote.ui.screens
 import com.sdrremote.prefs.YaesuTxPrefs
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontFamily
+import com.sdrremote.ui.components.Fold
+import com.sdrremote.ui.components.rememberFollowingValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -61,6 +66,7 @@ fun ExternalDevicesScreen(
     onSpeDriveUp: () -> Unit = {},
     onTunerTune: () -> Unit = {},
     onTunerAbort: () -> Unit = {},
+    onTunerSetting: (UByte, UByte, Float) -> Unit = { _, _, _ -> },
     onRf2kOperate: (Boolean) -> Unit = {},
     onRf2kTune: () -> Unit = {},
     onRf2kAnt1: () -> Unit = {},
@@ -143,7 +149,7 @@ fun ExternalDevicesScreen(
     val tabs = remember(hasAmplitec, hasTuner, hasSpe, hasRf2k, hasUltraBeam, hasRotor, hasYaesu) {
         buildList {
             if (hasAmplitec) add("Amplitec" to 0)
-            if (hasTuner) add("JC-4s" to 1)
+            if (hasTuner) add("JC-Xs" to 1)
             if (hasSpe) add("SPE" to 2)
             if (hasRf2k) add("RF2K-S" to 3)
             if (hasUltraBeam) add("UBeam" to 4)
@@ -194,7 +200,7 @@ fun ExternalDevicesScreen(
         // Content
         when (selectedTab) {
             0 -> AmplitecTab(state, onSetSwitchA, onSetSwitchB)
-            1 -> TunerTab(state, onTunerTune, onTunerAbort)
+            1 -> TunerTab(state, onTunerTune, onTunerAbort, onTunerSetting)
             2 -> SpeExpertTab(state, onSpeOperate, onSpeTune, onSpeAntenna, onSpeInput, onSpePower, onSpeOff, onSpePowerOn, onSpeDriveDown, onSpeDriveUp)
             3 -> Rf2kTab(state, onRf2kOperate, onRf2kTune, onRf2kAnt1, onRf2kAnt2, onRf2kAnt3, onRf2kAnt4, onRf2kAntExt, onRf2kErrorReset, onRf2kClose, onRf2kDriveUp, onRf2kDriveDown, onRf2kTunerMode, onRf2kTunerBypass, onRf2kTunerReset, onRf2kTunerStore, onRf2kTunerLUp, onRf2kTunerLDown, onRf2kTunerCUp, onRf2kTunerCDown, onRf2kTunerK)
             4 -> UltraBeamTab(state, onUbSetFrequency, onUbRetract, onUbReadElements)
@@ -369,6 +375,7 @@ private fun TunerTab(
     state: SdrUiState,
     onTunerTune: () -> Unit,
     onTunerAbort: () -> Unit,
+    onTunerSetting: (UByte, UByte, Float) -> Unit,
 ) {
     val amber = Color(0xFFFFAA28)
 
@@ -460,6 +467,13 @@ private fun TunerTab(
             color = amber,
             fontSize = 14.sp,
         )
+    }
+
+    // Every tuner's live yellow wire and five settings, as on the server
+    // screen, and adjustable from here.
+    for (t in state.tunersLive) {
+        Spacer(Modifier.height(12.dp))
+        TunerLiveCard(t, amber, onTunerSetting)
     }
 }
 
@@ -2007,7 +2021,7 @@ private fun YaesuTab(
             )
             if (yaesuActive) {
                 Spacer(Modifier.width(8.dp))
-                Text(if (fullState.thetisConfigured) stringResource(R.string.dev_thetis_off) else stringResource(R.string.dev_audio_on),
+                Text(if (fullState.thetisConfigured) stringResource(R.string.dev_radio_software_off, fullState.radioSoftwareName) else stringResource(R.string.dev_audio_on),
                     fontSize = 12.sp, color = Color.Gray)
             }
         }
@@ -2348,18 +2362,6 @@ private fun YaesuTab(
         var eqExp0 by rememberSaveable { mutableStateOf(false) }
         var eqExp1 by rememberSaveable { mutableStateOf(false) }
         val eqSlidersExpanded = if (state.selectedRadio == 1) eqExp1 else eqExp0
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = eqEnabled, onCheckedChange = {
-                eqEnabled = it; onEqEnabled(it)
-                YaesuTxPrefs.setEqEnabled(eqPrefs, eqRadio, it)
-            })
-            Text(
-                if (eqSlidersExpanded) "▼ EQ" else "▶ EQ",
-                fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable { if (state.selectedRadio == 1) eqExp1 = !eqExp1 else eqExp0 = !eqExp0 }.padding(vertical = 4.dp),
-            )
-        }
-
         // Client-side TX chain: an AGC toggle per radio (radio processing does not work on USB).
         // EQ -> compressor -> AGC -> gain. The compressor slider sits with Mic gain (above).
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2403,6 +2405,20 @@ private fun YaesuTab(
                 "seq=${load.seq}, on=$eqEnabled, mic gain $micText, comp ${compLevel.toInt()}, AGC $txAgc, bands $bandsText)")
         }
 
+        // The EQ as one fold between two lines: its on/off before the arrow, so
+        // the state is seen and changed without opening it; inside the presets,
+        // their automatic choice and the sliders.
+        Fold(
+            expanded = eqSlidersExpanded,
+            onToggle = { if (state.selectedRadio == 1) eqExp1 = !eqExp1 else eqExp0 = !eqExp0 },
+            title = "EQ",
+            leading = {
+                Checkbox(checked = eqEnabled, onCheckedChange = {
+                    eqEnabled = it; onEqEnabled(it)
+                    YaesuTxPrefs.setEqEnabled(eqPrefs, eqRadio, it)
+                })
+            },
+        ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2517,6 +2533,32 @@ private fun YaesuTab(
             }
         }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                bandLabels.forEachIndexed { i, label ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(56.dp)) {
+                        Text("${eqGains[i].floatValue.toInt()}", fontSize = 10.sp)
+                        // Vertical slider: the EQ column has plenty of vertical room, so the
+                        // gain sliders read like a real graphic-EQ (up = boost) instead of
+                        // cramped horizontal ones (feedback #4).
+                        VerticalSlider(
+                            value = eqGains[i].floatValue,
+                            onValueChange = {
+                                eqGains[i].floatValue = it; onEqBand(i, it)
+                                YaesuTxPrefs.setBand(eqPrefs, eqRadio, i, it)
+                            },
+                            valueRange = -12f..12f,
+                            modifier = Modifier.width(40.dp).height(75.dp),
+                        )
+                        Text(label, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+
         if (showSaveDialog) {
             var saveName by remember { mutableStateOf(selectedPreset) }
             AlertDialog(
@@ -2548,32 +2590,6 @@ private fun YaesuTab(
             )
         }
 
-        if (eqSlidersExpanded) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                bandLabels.forEachIndexed { i, label ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(56.dp)) {
-                        Text("${eqGains[i].floatValue.toInt()}", fontSize = 10.sp)
-                        // Vertical slider: the EQ column has plenty of vertical room, so the
-                        // gain sliders read like a real graphic-EQ (up = boost) instead of
-                        // cramped horizontal ones (feedback #4).
-                        VerticalSlider(
-                            value = eqGains[i].floatValue,
-                            onValueChange = {
-                                eqGains[i].floatValue = it; onEqBand(i, it)
-                                YaesuTxPrefs.setBand(eqPrefs, eqRadio, i, it)
-                            },
-                            valueRange = -12f..12f,
-                            modifier = Modifier.width(40.dp).height(75.dp),
-                        )
-                        Text(label, fontSize = 10.sp)
-                    }
-                }
-            }
-        }
 
         Spacer(Modifier.height(8.dp))
 
@@ -2622,16 +2638,12 @@ private fun YaesuTab(
         var memExp1 by rememberSaveable { mutableStateOf(false) }
         val memListExpanded = if (state.selectedRadio == 1) memExp1 else memExp0
         if (memChannels.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                (if (memListExpanded) "▼ " else "▶ ") + stringResource(R.string.dev_memory_channels, memChannels.size),
-                fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { if (state.selectedRadio == 1) memExp1 = !memExp1 else memExp0 = !memExp0 }
-                    .padding(vertical = 4.dp),
-            )
-            if (memListExpanded) {
+            Spacer(Modifier.height(4.dp))
+            Fold(
+                expanded = memListExpanded,
+                onToggle = { if (state.selectedRadio == 1) memExp1 = !memExp1 else memExp0 = !memExp0 },
+                title = stringResource(R.string.dev_memory_channels, memChannels.size),
+            ) {
             Spacer(Modifier.height(4.dp))
             Column(
                 modifier = Modifier
@@ -2677,10 +2689,20 @@ private fun YaesuTab(
             }
         }
 
-        // Menu settings list (scrollable)
+        // Menu settings list (scrollable), behind an arrow as on the desktop;
+        // folded state per radio. Right under the memory channels it shares
+        // their line below.
+        var menuExp0 by rememberSaveable { mutableStateOf(false) }
+        var menuExp1 by rememberSaveable { mutableStateOf(false) }
+        val menuExpanded = if (state.selectedRadio == 1) menuExp1 else menuExp0
         if (menuItems.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text(stringResource(R.string.dev_ex_menu, menuItems.size), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            if (memChannels.isEmpty()) Spacer(Modifier.height(4.dp))
+            Fold(
+                expanded = menuExpanded,
+                onToggle = { if (state.selectedRadio == 1) menuExp1 = !menuExp1 else menuExp0 = !menuExp0 },
+                title = stringResource(R.string.dev_ex_menu, menuItems.size),
+                lineAbove = memChannels.isEmpty(),
+            ) {
             Spacer(Modifier.height(4.dp))
             Column(
                 modifier = Modifier
@@ -2712,6 +2734,7 @@ private fun YaesuTab(
                         Text(value, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
             }
         }
     }
@@ -2778,12 +2801,12 @@ private fun YaesuDspSection(state: SdrUiState, onDspControl: (Int, Int) -> Unit)
     val hf6m = state.yaesuFreqA in 1L until 54_000_000L
 
     Column {
-        Text(
-            (if (expanded) "▼ " else "▶ ") + stringResource(R.string.dev_dsp_functions),
-            fontWeight = FontWeight.Bold, fontSize = 14.sp,
-            modifier = Modifier.fillMaxWidth().clickable { if (state.selectedRadio == 1) dspExp1 = !dspExp1 else dspExp0 = !dspExp0 }.padding(vertical = 4.dp),
-        )
-        if (expanded) {
+        Fold(
+            expanded = expanded,
+            onToggle = { if (state.selectedRadio == 1) dspExp1 = !dspExp1 else dspExp0 = !dspExp0 },
+            title = stringResource(R.string.dev_dsp_functions),
+            fontSize = 14.sp,
+        ) {
             // Toggles: ATT / BK-IN / NAR / DNF
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 DspToggleBtn("ATT", bit(0), hf6m) { onDspControl(0, if (bit(0)) 0 else 1) }
@@ -3037,4 +3060,87 @@ private fun VerticalSlider(
                 }
             },
     )
+}
+
+/** The label and hover text of a tuner setting, by its number on the wire. */
+@Composable
+private fun tunerSettingTexts(id: Int): Pair<String, String> = when (id) {
+    1 -> stringResource(R.string.dev_tuner_threshold) to stringResource(R.string.dev_tuner_threshold_hover)
+    2 -> stringResource(R.string.dev_tuner_hysteresis) to stringResource(R.string.dev_tuner_hysteresis_hover)
+    3 -> stringResource(R.string.dev_tuner_min_press) to stringResource(R.string.dev_tuner_min_press_hover)
+    4 -> stringResource(R.string.dev_tuner_min_tune) to stringResource(R.string.dev_tuner_min_tune_hover)
+    else -> stringResource(R.string.dev_tuner_tuned_below) to stringResource(R.string.dev_tuner_tuned_below_hover)
+}
+
+/** One tuner: its name, the live yellow wire, the five settings and the edges. */
+@Composable
+private fun TunerLiveCard(
+    t: uniffi.sdr_remote.BridgeTunerLive,
+    amber: Color,
+    onTunerSetting: (UByte, UByte, Float) -> Unit,
+) {
+    // Range, step and unit from the one source the server clamps to.
+    val settings = remember { uniffi.sdr_remote.tunerSettings() }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
+            .padding(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Text(t.label, fontWeight = FontWeight.Bold)
+            StatusIndicator(t.connected)
+        }
+        val yellow = t.yellowV
+        Text(
+            stringResource(R.string.dev_tuner_live) + " " +
+                (if (yellow != null) stringResource(R.string.dev_tuner_yellow) + " " + "%.2f V".format(yellow) else stringResource(R.string.dev_tuner_no_sample)),
+            fontFamily = FontFamily.Monospace,
+        )
+        settings.forEachIndexed { i, def -> key(t.slot.toInt(), def.id.toInt()) {
+            val server = t.values.getOrNull(i)
+            val follow = rememberFollowingValue(server)
+            val (label, hint) = tunerSettingTexts(def.id.toInt())
+            val shown = if (def.inMs) "%.0f ms".format(follow.value) else "%.2f V".format(follow.value)
+            Spacer(Modifier.height(4.dp))
+            Text(label + " " + shown, fontSize = 14.sp)
+            // The two callbacks are remembered on what does not change: the
+            // tuner state `t` comes thirty times a second as a new object, and
+            // a callback that captures it is new every time; material3 then
+            // builds a new slider state and the drag breaks off under the
+            // finger (see `FollowingValue`).
+            val slot = t.slot
+            val id = def.id
+            val lo = def.lo
+            val hi = def.hi
+            val step = def.step
+            val send by rememberUpdatedState(onTunerSetting)
+            val onChange = remember(follow, lo, hi, step) {
+                { v: Float -> follow.drag((Math.round(v / step) * step).coerceIn(lo, hi)) }
+            }
+            val onFinished = remember(follow, slot, id) {
+                {
+                    follow.release()
+                    send(slot, id, follow.value)
+                }
+            }
+            Slider(
+                value = follow.value.coerceIn(lo, hi),
+                onValueChange = onChange,
+                onValueChangeFinished = onFinished,
+                valueRange = lo..hi,
+            )
+            Text(hint, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } }
+        Spacer(Modifier.height(4.dp))
+        val edges = stringResource(R.string.dev_tuner_edges) + " " +
+            stringResource(R.string.dev_tuner_active) + " " + "%.2f V".format(t.activeEdgeV) + "   " +
+            stringResource(R.string.dev_tuner_idle) + " " + "%.2f V".format(t.idleEdgeV)
+        if (t.edgesClamped) {
+            Text(edges + "   " + stringResource(R.string.dev_tuner_clamped), color = amber, fontFamily = FontFamily.Monospace)
+            Text(stringResource(R.string.dev_tuner_clamped_hover), fontSize = 11.sp, color = amber)
+        } else {
+            Text(edges, fontFamily = FontFamily.Monospace)
+        }
+    }
 }

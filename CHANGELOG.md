@@ -14,6 +14,77 @@ hardware notes, see `Technical-Reference.md` and `User-Manual-EN.md`
 
 ---
 
+## [2.14.2] 2026-11-28 (hpsdr-rs by its own name, the live buffers, the tuners from a client, and the chat count per station)
+
+> **Who this release changes things for.** **Anyone who runs hpsdr-rs instead of Thetis**: ThetisLink now knows it by
+> name, every screen calls it hpsdr, controls hpsdr-rs does not take are greyed, and transmitting through it no longer
+> stutters at the start of an over. **Anyone who wants to see the audio chain**: the buffers of the transmit and the
+> receive chain are drawn live, on the desktop and on the phone. **Anyone with JC-4s or JC-3s tuners**: their live
+> voltage and five settings can be read and set from the desktop and the phone. **Anyone with a Yaesu**: the server sets
+> each radio's receive level, with a level button, so every client hears the same. **Anyone in the chat**: the number of
+> unread messages is kept per station, the same on every client, and shown as soon as the program runs. **Anyone who
+> reports a problem**: the phone now sends the server's log too, and every client asks before it sends a report without
+> it. **Anyone whose COM ports get a new number on Windows**: the server finds them again.
+>
+> **Works with 2.14.1, 2.14.0, 2.13.1 and 2.13.2, in both directions.** What is new is sent only to a program that asks
+> for it. Against an older server the live buffers stay empty, the tuner settings are not sent, and the client corrects
+> a Yaesu's receive level itself as before. Against an older client the server's receive level for a Yaesu comes on top
+> of the small correction that client still adds (about 6 dB for an FT-991A, 2 dB for an FTX-1); update the clients
+> with the server for the same level everywhere.
+>
+> **Thetis.** Unchanged: stock Thetis v2.10.3.15 suffices, and the fork **PA3GHM TL2-18** still applies.
+>
+> **Going back to 2.14.1 works.** The new settings (the receive level per Yaesu, the USB identity of the COM ports) are
+> ignored by an older version; the COM port numbers stay saved as before.
+
+### hpsdr-rs (in development)
+- The server recognises hpsdr-rs by the line it announces itself with, and every screen names the radio software as it
+  is: hpsdr or Thetis. Controls hpsdr-rs does not take (power on/off, starting it automatically, APF, auto AGC, diversity and VFO sync) are greyed and
+  send nothing.
+- RX2's frequency goes to hpsdr-rs's extra receiver, not to VFO B.
+- Its TX filter, sent with signs in LSB, no longer reads as 0 Hz in the client.
+- Transmitting: the server fills 130 ms before it answers the first audio request of an over, so a late packet uses the
+  reserve instead of making a gap. An audio request is answered only while a ThetisLink client holds the PTT, so
+  hpsdr-rs keyed on its own keeps its own microphone.
+
+### The live buffers
+- **Live buffers** under a fold on the server screen of the desktop client, and a **Buffers** button beside Spectrum on
+  the phone: the three receive buffers on the top row (RX 1 server, RX 2 network, RX 3 playback) and the three transmit
+  buffers below them (TX 1 client, TX 2 network, TX 3 radio), drawn live over the last 30 seconds. The server sends them
+  only while a screen draws them.
+
+### Tuners
+- The tuner tab is called **JC-Xs antenna tuner(s)** and shows, per tuner, the live voltage of its yellow wire and its
+  five settings (threshold, hysteresis, min press, min tune time, tuned below), with the same ranges and
+  explanations as the server screen. A setting changed from a client is applied and saved on the server.
+
+### Yaesu
+- The receive level of each Yaesu is set on the server: a slider in dB, a **Set level** button that measures a station and
+  puts its peaks at -10 dBFS, and **Default**. It is kept per server and applied there, so the desktop, the phone, the
+  level bars and the recordings all hear the same. See the installation guide.
+
+### Chat and problem reports
+- The number after **Chat** is the number of messages your station has not read yet. The chat service keeps it, so it
+  is the same on every client, and it is there shortly after the program starts, without opening the chat. A message
+  counts as read when the newest one was on screen for five seconds with the chat window in front (on the phone: the
+  app in front).
+- The phone sends the connected server's log with a report, as the desktop does: a tick, the state of the transfer,
+  and the log shown before it goes.
+- The report form says that both logs make a good report. Sending without the server's log (not connected, the tick
+  off, or a log that did not arrive) asks first and says why. In the server's own window the form says that a report
+  from a client connected to that server is fuller. Every report says at the end what it holds of the other side.
+- A relay address you type is taken by the chat only once it has stood still for a second.
+
+### Other
+- On Windows the server keeps the USB identity of each COM port and finds the port again when Windows gives it another
+  number; a sound device found under another Windows number is recognised too.
+- The spectrum keeps running during a local transmission and during a TUNE.
+- The squelch slider covers the whole range of the radio software (0 to 140), and the AGC gain goes down to -20 dB (to a
+  server that reads it).
+- Every arrow that folds something open sits between two lines, on all three programs.
+
+---
+
 ## [2.14.1] 2026-11-21 (ThetisLink for Linux as a download, for a PC and for a Raspberry Pi)
 
 > **Who this release changes things for.** **Anyone who wants ThetisLink on Linux**: the

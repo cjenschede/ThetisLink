@@ -589,6 +589,12 @@ struct ThetisTick {
     no_listener: bool,
     /// A listener arrived: the buffer lengths before they were lined up.
     aligned: Option<(usize, usize, usize)>,
+    /// RX1's fill after the ceiling and before a frame is taken, in samples:
+    /// the receive buffer of the live view (build 17), measured where and when
+    /// the ten-second feed line measures it: only on a tick that line counts
+    /// (someone listened the tick before), so the tick a listener arrives, with
+    /// the buffer still at its ceiling, is not drawn as a peak.
+    fill: Option<usize>,
     /// The frames to encode, and what RX1 kept after its own.
     rx1: Option<Vec<f32>>,
     rx1_left: usize,
@@ -657,7 +663,7 @@ impl ThetisBuffers {
             win.feed_bin_r.tick(self.bin_r.len());
             if self.bin_r.len() < f { win.feed_bin_r.starved(); }
         }
-        let mut out = ThetisTick::default();
+        let mut out = ThetisTick { fill: listening.then_some(self.rx1.len()), ..ThetisTick::default() };
         if self.rx1.len() < f {
             // Nothing came in: Thetis has paused its RX audio, which is what it
             // does while transmitting. Remember it, so the burst that arrives
@@ -861,6 +867,7 @@ pub async fn tci_multichannel_audio_loop(
     start: Instant,
     audio_stats: Arc<crate::audio_stats::AudioActivityStats>,
     server_start: Instant,
+    buffer_views: Arc<crate::buffer_view::BufferViews>,
 ) -> Result<()> {
     let tci_rate = 48000u32;
     let tci_frame_samples = (tci_rate * 20 / 1000) as usize; // 960
@@ -956,6 +963,10 @@ pub async fn tci_multichannel_audio_loop(
                 // The ceiling, the count, a pause ending, a listener arriving and
                 // the frames to send, in one place the tests run too (build 151).
                 let step = bufs.step(&mut win, !addrs.is_empty());
+                // The receive buffer for the live view: atomics only.
+                if let Some(fill) = step.fill {
+                    buffer_views.note_rx(sdr_remote_core::protocol::BufferViewTarget::Thetis, fill * 20 / tci_frame_samples);
+                }
                 if win.m_since.elapsed() >= Duration::from_secs(10) {
                     if win.feed.ticks() > 0 {
                         dev_info!("RX1 audio feed (10 s): {}", win.feed.summary(tci_frame_samples));
@@ -1308,6 +1319,8 @@ pub async fn yaesu_audio_loop(
     // RI-poll gates the USB-audio. 991A: squelch_open stays true -> no effect.
     // std::sync::Mutex (matches YaesuRadio.status; audio_loops' `Mutex` = tokio).
     status: Arc<std::sync::Mutex<crate::yaesu::YaesuState>>,
+    // The radio's receive gain (build 18), applied before anything else.
+    rx_gains: Arc<crate::yaesu_rx_gain::RxGains>,
 ) -> Result<()> {
     let audio_ptype = if slot == 0 { PacketType::AudioYaesu } else { PacketType::AudioYaesu2 };
     let sample_rate = capture_rate.get();
@@ -1463,6 +1476,10 @@ pub async fn yaesu_audio_loop(
                     }
                     RadioTick::Starved => continue,
                 };
+                // The receive gain, first: the level button hears what the
+                // radio delivers, the squelch and the encoders what the clients
+                // will hear. Atomics only.
+                rx_gains.receive(slot as usize, &mut frame);
 
                 // Software-squelch: fade to silence on closed squelch (only FTX-1
                 // sets squelch_open=false; 991A stays open -> start_g/end_g==1.0 -> no-op).

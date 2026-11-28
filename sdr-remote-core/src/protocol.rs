@@ -187,6 +187,16 @@ pub enum PacketType {
     /// at this local address" (server -> client), same shape. The answer to an
     /// offer instead of a punch.
     PunchLocal = 0x3A,
+    /// The transmit buffers on the server, for the live view on the client's
+    /// server screen (server -> client, build 5 of 2.14.2-dev), see
+    /// [`BufferViewPacket`]. Only to a client that asks for it in its
+    /// heartbeat (`Capabilities::BUFFER_VIEW`); an older client never asks.
+    BufferView = 0x3B,
+    /// The receive buffer on the server, for the same view (server -> client,
+    /// build 17 of 2.14.2-dev), see [`RxBufferViewPacket`]. Only to a client
+    /// that asks for it (`Capabilities::RX_BUFFER_VIEW`): a client from before
+    /// it would log every one as an unknown packet type.
+    RxBufferView = 0x3C,
 }
 
 impl PacketType {
@@ -359,7 +369,7 @@ pub enum ControlId {
     YaesuSetMenu = 0x2F,
     /// AGC mode (value: 0=off, 1=long, 2=slow, 3=med, 4=fast, 5=custom; TCI: agc_mode)
     AgcMode = 0x30,
-    /// AGC gain (value: 0-120; TCI: agc_gain)
+    /// AGC gain in dB (value: i16 cast to u16, `AGC_GAIN_DB`; TCI: agc_gain)
     AgcGain = 0x31,
     /// RIT enable (value: 0/1; TCI: rit_enable)
     RitEnable = 0x32,
@@ -371,7 +381,7 @@ pub enum ControlId {
     XitOffset = 0x35,
     /// Squelch enable (value: 0/1; TCI: sql_enable)
     SqlEnable = 0x36,
-    /// Squelch level (value: 0-160; TCI: sql_level)
+    /// Squelch level (value: 0..=`SQL_LEVEL_MAX`, the server makes it dB; TCI: sql_level)
     SqlLevel = 0x37,
     /// Noise Blanker enable (value: 0/1; TCI: rx_nb_enable)
     NoiseBlanker = 0x38,
@@ -911,6 +921,23 @@ impl Capabilities {
     /// does not acknowledge them either - it fails to parse them - so the client
     /// sends them only where this bit stands.
     pub const FINE_SPECTRUM_VIEW: u32 = 1 << 4;
+    /// The server reads the AGC gain as signed dB (`AGC_GAIN_DB`, build 5 of
+    /// 2.14.2-dev). An older one reads `min(120) as u8`, so -10 (65526 on the
+    /// wire) would set the gain to 120: the client goes below 0 dB only where
+    /// this bit stands (`agc_gain_floor`).
+    pub const SIGNED_AGC_GAIN: u32 = 1 << 5;
+    /// The live buffer view (build 5). From the server in the heartbeat ack: it
+    /// can send `PacketType::BufferView`. From the client in its heartbeat: it
+    /// wants them now, because the view is on screen. The client's bit is the
+    /// subscription: it stands only while the view is drawn, so it lapses by
+    /// itself and needs no replay after a reconnect. An older server does not
+    /// read the client's bits.
+    pub const BUFFER_VIEW: u32 = 1 << 6;
+    /// The receive buffer of the live view (build 17), from the client in its
+    /// heartbeat, beside `BUFFER_VIEW`: it reads `PacketType::RxBufferView`.
+    /// Its own bit, so a client of builds 5 to 16, which asks for the transmit
+    /// buffers, is not sent a packet type it does not know.
+    pub const RX_BUFFER_VIEW: u32 = 1 << 7;
 
     pub fn has(self, flag: u32) -> bool {
         self.0 & flag != 0
@@ -1028,6 +1055,23 @@ impl Flags {
 
     pub fn server_closed(self) -> bool {
         self.0 & 0x40 != 0
+    }
+
+    /// The radio software is on the air, whoever keyed it: our PTT, its own
+    /// MOX or a local microphone, or a TUNE. Set on the three S-meter packets
+    /// from what the server knows (`TxNow::on_the_air`).
+    ///
+    /// `PTT` is our own PTT only, and it also carries the TX meter and the PTT
+    /// button on the client, so it is not widened. This bit is for what needs
+    /// to know that the radio software transmits: hpsdr-rs stops its receive
+    /// audio then, and the loss figure must not read that as the link.
+    ///
+    /// The last spare bit, so an older client simply ignores it, and an older
+    /// server never sets it (the client then has `PTT` alone, as before).
+    pub const RADIO_ON_AIR: Self = Self(0x80);
+
+    pub fn radio_on_air(self) -> bool {
+        self.0 & 0x80 != 0
     }
 
     /// Which transmitter a `PttDenied` is about, in bits 4 and 5.
@@ -1287,6 +1331,183 @@ impl VrxFrequencyPacket {
         let vrx_id = buf[4];
         let frequency_hz = u64::from_be_bytes(buf[5..13].try_into().unwrap());
         Ok(Self { vrx_id, frequency_hz })
+    }
+}
+
+/// Which transmit chain a [`BufferViewPacket`] is about: the radio software
+/// over TCI, or one of the two radio slots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BufferViewTarget {
+    Thetis,
+    Radio1,
+    Radio2,
+}
+
+impl BufferViewTarget {
+    pub const ALL: [BufferViewTarget; 3] = [BufferViewTarget::Thetis, BufferViewTarget::Radio1, BufferViewTarget::Radio2];
+
+    pub fn index(self) -> usize {
+        match self {
+            BufferViewTarget::Thetis => 0,
+            BufferViewTarget::Radio1 => 1,
+            BufferViewTarget::Radio2 => 2,
+        }
+    }
+
+    pub fn from_index(i: u8) -> Option<Self> {
+        Self::ALL.get(i as usize).copied()
+    }
+}
+
+/// The receive buffer on the server over one interval (~100 ms), for the live
+/// view (server -> client): the audio of the radio software or a radio waits
+/// there until a 20 ms frame is full, and a standing surplus is let go after
+/// ten seconds (`Backlog`). Its highest fill of the interval, like the
+/// transmit buffers'.
+///
+/// Layout: header(4) + target u8 + fill_ms u16 = 7 bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RxBufferViewPacket {
+    /// Whose audio: the radio software, or one of the two radio slots.
+    pub target: BufferViewTarget,
+    /// The highest fill in the interval, in ms.
+    pub fill_ms: u16,
+}
+
+impl RxBufferViewPacket {
+    pub const SIZE: usize = Header::SIZE + 1 + 2;
+
+    pub fn serialize(&self, buf: &mut [u8; Self::SIZE]) {
+        Header::new(PacketType::RxBufferView, Flags::NONE).serialize(buf);
+        buf[4] = self.target.index() as u8;
+        buf[5..7].copy_from_slice(&self.fill_ms.to_be_bytes());
+    }
+
+    pub fn deserialize(buf: &[u8]) -> Result<Self> {
+        if buf.len() < Self::SIZE {
+            bail!("rx buffer view packet too short: {} < {}", buf.len(), Self::SIZE);
+        }
+        let Some(target) = BufferViewTarget::from_index(buf[4]) else {
+            bail!("rx buffer view packet: unknown target {}", buf[4]);
+        };
+        Ok(Self { target, fill_ms: u16::from_be_bytes(buf[5..7].try_into().unwrap()) })
+    }
+}
+
+/// The transmit buffers on the server over one interval (~100 ms), for the
+/// live view (server -> client). Buffer 2 is the jitter buffer that takes the
+/// network's unevenness, buffer 3 what waits for the radio: the TCI ring for
+/// Thetis or hpsdr-rs, the sound card's queue for a radio slot.
+///
+/// The highest values of the interval, not a snapshot, so a peak between two
+/// packets is not lost; the counts run on, so a lost packet loses no trim.
+///
+/// Layout: header(4) + target u8 + target_frames u8 + depth_frames u8 +
+/// lead_ms u16 + in_pause u32 + by_fallback u32 + thrown u32 = 21 bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BufferViewPacket {
+    pub target: BufferViewTarget,
+    /// Buffer 2: its highest target in the interval, in 20 ms frames.
+    pub target_frames: u8,
+    /// Buffer 2: its highest depth in the interval, in frames.
+    pub depth_frames: u8,
+    /// Buffer 3: its highest lead in the interval, in ms; `None` when the
+    /// server has no measure of it.
+    pub lead_ms: Option<u16>,
+    /// Frames let go in a pause of speech to catch up, since the server started.
+    pub in_pause: u32,
+    /// Frames let go after a second without a pause, since the server started.
+    pub by_fallback: u32,
+    /// Frames thrown away on arrival above the cap, since the server started.
+    pub thrown: u32,
+}
+
+impl BufferViewPacket {
+    pub const SIZE: usize = Header::SIZE + 1 + 1 + 1 + 2 + 4 + 4 + 4;
+    /// `lead_ms` on the wire when there is none.
+    const NO_LEAD: u16 = u16::MAX;
+
+    pub fn serialize(&self, buf: &mut [u8; Self::SIZE]) {
+        Header::new(PacketType::BufferView, Flags::NONE).serialize(buf);
+        buf[4] = self.target.index() as u8;
+        buf[5] = self.target_frames;
+        buf[6] = self.depth_frames;
+        buf[7..9].copy_from_slice(&self.lead_ms.map_or(Self::NO_LEAD, |l| l.min(Self::NO_LEAD - 1)).to_be_bytes());
+        buf[9..13].copy_from_slice(&self.in_pause.to_be_bytes());
+        buf[13..17].copy_from_slice(&self.by_fallback.to_be_bytes());
+        buf[17..21].copy_from_slice(&self.thrown.to_be_bytes());
+    }
+
+    pub fn deserialize(buf: &[u8]) -> Result<Self> {
+        if buf.len() < Self::SIZE {
+            bail!("buffer view packet too short: {} < {}", buf.len(), Self::SIZE);
+        }
+        let Some(target) = BufferViewTarget::from_index(buf[4]) else {
+            bail!("buffer view packet: unknown target {}", buf[4]);
+        };
+        let lead = u16::from_be_bytes(buf[7..9].try_into().unwrap());
+        Ok(Self {
+            target,
+            target_frames: buf[5],
+            depth_frames: buf[6],
+            lead_ms: (lead != Self::NO_LEAD).then_some(lead),
+            in_pause: u32::from_be_bytes(buf[9..13].try_into().unwrap()),
+            by_fallback: u32::from_be_bytes(buf[13..17].try_into().unwrap()),
+            thrown: u32::from_be_bytes(buf[17..21].try_into().unwrap()),
+        })
+    }
+}
+
+#[cfg(test)]
+mod buffer_view_tests {
+    use super::*;
+
+    /// Every field there and back, for every target, with and without a lead.
+    #[test]
+    fn a_buffer_view_goes_there_and_back() {
+        for target in BufferViewTarget::ALL {
+            for lead_ms in [None, Some(0), Some(5), Some(1000)] {
+                let p = BufferViewPacket { target, target_frames: 7, depth_frames: 8, lead_ms, in_pause: 3, by_fallback: 2, thrown: 1 };
+                let mut buf = [0u8; BufferViewPacket::SIZE];
+                p.serialize(&mut buf);
+                assert_eq!(BufferViewPacket::deserialize(&buf).unwrap(), p);
+                match Packet::deserialize(&buf).unwrap() {
+                    Packet::BufferView(q) => assert_eq!(q, p),
+                    _ => panic!("not read as a buffer view"),
+                }
+            }
+        }
+        let mut buf = [0u8; BufferViewPacket::SIZE];
+        BufferViewPacket { target: BufferViewTarget::Thetis, target_frames: 0, depth_frames: 0, lead_ms: None,
+                           in_pause: 0, by_fallback: 0, thrown: 0 }.serialize(&mut buf);
+        buf[4] = 3;
+        assert!(BufferViewPacket::deserialize(&buf).is_err(), "an unknown target is refused, not read as another");
+        assert!(BufferViewPacket::deserialize(&buf[..BufferViewPacket::SIZE - 1]).is_err());
+        assert!(!PacketType::BufferView.is_audio() && !PacketType::BufferView.is_spectrum());
+    }
+
+    /// The receive buffer there and back for every target; an unknown target
+    /// and a short packet refused; its own bit, apart from the transmit one.
+    #[test]
+    fn a_receive_buffer_view_goes_there_and_back() {
+        for target in BufferViewTarget::ALL {
+            for fill_ms in [0, 20, 199, u16::MAX] {
+                let p = RxBufferViewPacket { target, fill_ms };
+                let mut buf = [0u8; RxBufferViewPacket::SIZE];
+                p.serialize(&mut buf);
+                match Packet::deserialize(&buf).unwrap() {
+                    Packet::RxBufferView(q) => assert_eq!(q, p),
+                    _ => panic!("not read as a receive buffer view"),
+                }
+            }
+        }
+        let mut buf = [0u8; RxBufferViewPacket::SIZE];
+        RxBufferViewPacket { target: BufferViewTarget::Thetis, fill_ms: 5 }.serialize(&mut buf);
+        buf[4] = 3;
+        assert!(RxBufferViewPacket::deserialize(&buf).is_err());
+        assert!(RxBufferViewPacket::deserialize(&buf[..RxBufferViewPacket::SIZE - 1]).is_err());
+        assert!(!PacketType::RxBufferView.is_audio() && !PacketType::RxBufferView.is_spectrum());
+        assert_eq!(Capabilities::RX_BUFFER_VIEW & Capabilities::BUFFER_VIEW, 0);
     }
 }
 
@@ -1738,6 +1959,16 @@ impl ServerStateFlags {
     /// PTT - not a footswitch or the MOX button in Thetis (build 215). Clients
     /// say so. Absent on older servers, which never warned.
     pub const RX_ONLY_UNGUARDED: u32 = 1 << 6;
+    /// The radio software on the server's TCI link is hpsdr-rs (its
+    /// `app_ex:hpsdr-rs` line), not Thetis. Clients name the radio's tab
+    /// after it and grey out what hpsdr-rs does not take. Absent on older
+    /// servers and with Thetis: the tab stays Thetis.
+    pub const RADIO_IS_HPSDR_RS: u32 = 1 << 7;
+    /// The radio software the server last saw on its TCI link in this run was
+    /// hpsdr-rs (build 20): the name the screens say while the link is down,
+    /// as the server's own screen does. `RADIO_IS_HPSDR_RS` is the live one,
+    /// cleared when the link goes. Absent on older servers.
+    pub const RADIO_NAMED_HPSDR_RS: u32 = 1 << 8;
 
     pub fn has(self, flag: u32) -> bool {
         self.0 & flag != 0
@@ -1766,6 +1997,8 @@ mod server_state_flags_tests {
             F::SINGLE_RECEIVER,
             F::NO_DX_CLUSTER,
             F::RX_ONLY_UNGUARDED,
+            F::RADIO_IS_HPSDR_RS,
+            F::RADIO_NAMED_HPSDR_RS,
         ];
         let mut seen = 0u32;
         for flag in all {
@@ -2533,6 +2766,8 @@ pub const CMD_AMPLITEC_SET_POWER_TABLE: u8 = 0x10;
 /// Tuner command IDs (client → server via EquipmentCommand)
 pub const CMD_TUNE_START: u8 = 0x01;
 pub const CMD_TUNE_ABORT: u8 = 0x02;
+/// Set one tuner setting: `tuner_settings::encode_set` (slot, setting, value).
+pub const CMD_TUNE_SET: u8 = 0x03;
 
 /// SPE Expert command IDs (client → server via EquipmentCommand)
 pub const CMD_SPE_OPERATE: u8 = 0x01;
@@ -3161,6 +3396,10 @@ pub const PORT_TROUBLE_MISSING: u8 = 2;
 /// uses the small receive correction instead of the one for factory settings
 /// (`yaesu_rx_correction` in the client's engine). An old server's packet reads
 /// as not tuned: the correction a client always used.
+///
+/// The gain bit (bit 3, build 18 of 2.14.2-dev) says the server applies each
+/// radio's receive gain itself (`yaesu_rx_gain`), so a client adds none of its
+/// own. An old server's packet reads as not: the client corrects as before.
 pub struct YaesuPresencePacket {
     pub slot0_present: bool,
     pub slot0_model: u8,
@@ -3171,6 +3410,7 @@ pub struct YaesuPresencePacket {
     pub slot0_configured: bool,
     pub slot1_configured: bool,
     pub rx_levels_tuned: bool,
+    pub rx_gain_on_server: bool,
 }
 
 impl YaesuPresencePacket {
@@ -3188,7 +3428,8 @@ impl YaesuPresencePacket {
         buf[9] = self.slot1_trouble;
         buf[10] = (self.slot0_configured as u8)
             | ((self.slot1_configured as u8) << 1)
-            | ((self.rx_levels_tuned as u8) << 2);
+            | ((self.rx_levels_tuned as u8) << 2)
+            | ((self.rx_gain_on_server as u8) << 3);
     }
 
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
@@ -3211,6 +3452,7 @@ impl YaesuPresencePacket {
             slot0_configured: buf.get(10).map(|b| b & 1 != 0).unwrap_or(buf[4] != 0),
             slot1_configured: buf.get(10).map(|b| b & 2 != 0).unwrap_or(buf[6] != 0),
             rx_levels_tuned: buf.get(10).map(|b| b & 4 != 0).unwrap_or(false),
+            rx_gain_on_server: buf.get(10).map(|b| b & 8 != 0).unwrap_or(false),
         })
     }
 }
@@ -3436,6 +3678,8 @@ pub enum Packet {
     FrequencyVrx(VrxFrequencyPacket),
     FrequencyVrxActual(VrxFrequencyPacket),
     TxFilterBand(TxFilterBandPacket),
+    BufferView(BufferViewPacket),
+    RxBufferView(RxBufferViewPacket),
     YaesuControl(YaesuControlPacket),
     YaesuFeature(YaesuFeaturePacket),
     YaesuPresence(YaesuPresencePacket),
@@ -3542,6 +3786,8 @@ impl Packet {
             PacketType::FrequencyVrx => Ok(Packet::FrequencyVrx(VrxFrequencyPacket::deserialize(buf)?)),
             PacketType::FrequencyVrxActual => Ok(Packet::FrequencyVrxActual(VrxFrequencyPacket::deserialize(buf)?)),
             PacketType::TxFilterBand => Ok(Packet::TxFilterBand(TxFilterBandPacket::deserialize(buf)?)),
+            PacketType::BufferView => Ok(Packet::BufferView(BufferViewPacket::deserialize(buf)?)),
+            PacketType::RxBufferView => Ok(Packet::RxBufferView(RxBufferViewPacket::deserialize(buf)?)),
             PacketType::YaesuControl => Ok(Packet::YaesuControl(YaesuControlPacket::deserialize(buf)?)),
             PacketType::YaesuFeature => Ok(Packet::YaesuFeature(YaesuFeaturePacket::deserialize(buf)?)),
             PacketType::YaesuPresence => Ok(Packet::YaesuPresence(YaesuPresencePacket::deserialize(buf)?)),
@@ -3752,7 +3998,7 @@ mod tests {
             // Slot 1 configured but off: the case the byte exists for.
             slot0_configured: true,
             slot1_configured: true,
-            rx_levels_tuned: false,
+            rx_levels_tuned: false, rx_gain_on_server: false,
         };
         let mut buf = [0u8; YaesuPresencePacket::SIZE];
         pkt.serialize(&mut buf);
@@ -3786,7 +4032,7 @@ mod tests {
                 slot1_trouble: PORT_TROUBLE_NONE,
                 slot0_configured: bits & 4 != 0,
                 slot1_configured: bits & 8 != 0,
-                rx_levels_tuned: false,
+                rx_levels_tuned: false, rx_gain_on_server: false,
             };
             let mut buf = [0u8; YaesuPresencePacket::SIZE];
             pkt.serialize(&mut buf);
@@ -3811,7 +4057,7 @@ mod tests {
             slot1_trouble: PORT_TROUBLE_BUSY,
             slot0_configured: false, // must NOT survive either: an old server
             slot1_configured: true,  // says nothing, so configured = present
-            rx_levels_tuned: true,   // nor about the receive levels: not tuned
+            rx_levels_tuned: true, rx_gain_on_server: false,   // nor about the receive levels: not tuned
         };
         let mut buf = [0u8; YaesuPresencePacket::SIZE];
         pkt.serialize(&mut buf);
@@ -3823,17 +4069,18 @@ mod tests {
         assert!(p.slot0_configured, "present, so an old server has it");
         assert!(!p.slot1_configured, "not present, and an old server cannot say more");
         assert!(!p.rx_levels_tuned, "an old server's radios are not tuned");
+        assert!(!p.rx_gain_on_server, "an old server applies no gain: the client corrects as before");
         // The ten-byte form (trouble, no configured byte) reads the same way.
         let p = YaesuPresencePacket::deserialize(&buf[..10]).unwrap();
         assert!(p.slot0_configured && !p.slot1_configured);
         assert!(!p.rx_levels_tuned);
     }
 
-    /// The tuned bit shares a byte with the two configured bits: each of the
-    /// eight combinations comes back as it went.
+    /// The tuned bit and the gain bit share a byte with the two configured
+    /// bits: each of the sixteen combinations comes back as it went.
     #[test]
     fn yaesu_presence_tuned_bit_is_independent_of_configured() {
-        for bits in 0u8..8 {
+        for bits in 0u8..16 {
             let pkt = YaesuPresencePacket {
                 slot0_present: true,
                 slot0_model: 0,
@@ -3844,6 +4091,7 @@ mod tests {
                 slot0_configured: bits & 1 != 0,
                 slot1_configured: bits & 2 != 0,
                 rx_levels_tuned: bits & 4 != 0,
+                rx_gain_on_server: bits & 8 != 0,
             };
             let mut buf = [0u8; YaesuPresencePacket::SIZE];
             pkt.serialize(&mut buf);
@@ -3851,6 +4099,7 @@ mod tests {
             assert_eq!(p.slot0_configured, bits & 1 != 0, "row {bits}");
             assert_eq!(p.slot1_configured, bits & 2 != 0, "row {bits}");
             assert_eq!(p.rx_levels_tuned, bits & 4 != 0, "row {bits}");
+            assert_eq!(p.rx_gain_on_server, bits & 8 != 0, "row {bits}");
         }
     }
 
@@ -4345,6 +4594,8 @@ mod held_by_other_tests {
         assert_eq!(taken | Flags::TX_MASK.0, 0x3F, "0x40 and 0x80 were the spare ones left");
         assert_eq!((taken | Flags::TX_MASK.0) & Flags::SERVER_CLOSED.0, 0, "SERVER_CLOSED took a used bit");
         assert_eq!(taken | Flags::TX_MASK.0 | Flags::SERVER_CLOSED.0, 0x7F, "0x80 is the one spare left");
+        assert_eq!(Flags::RADIO_ON_AIR.0, 0x80, "RADIO_ON_AIR took it");
+        assert!(Flags::RADIO_ON_AIR.radio_on_air() && !Flags(0x7F).radio_on_air());
     }
 
 }
@@ -4855,6 +5106,14 @@ mod spectrum_view_wire_tests {
         for other in [Capabilities::WIDEBAND_AUDIO, Capabilities::SPECTRUM, Capabilities::RX2, Capabilities::REPORTS_STATE_FLAGS] {
             assert_eq!(other & Capabilities::FINE_SPECTRUM_VIEW, 0, "a bit of its own");
         }
+        for other in [Capabilities::WIDEBAND_AUDIO, Capabilities::SPECTRUM, Capabilities::RX2,
+                      Capabilities::REPORTS_STATE_FLAGS, Capabilities::FINE_SPECTRUM_VIEW] {
+            assert_eq!(other & Capabilities::SIGNED_AGC_GAIN, 0, "a bit of its own");
+            assert_eq!(other & Capabilities::BUFFER_VIEW, 0, "a bit of its own");
+            assert_eq!(other & Capabilities::RX_BUFFER_VIEW, 0, "a bit of its own");
+        }
+        assert_eq!(Capabilities::SIGNED_AGC_GAIN & Capabilities::BUFFER_VIEW, 0);
+        assert_eq!(Capabilities::SIGNED_AGC_GAIN & Capabilities::RX_BUFFER_VIEW, 0);
     }
 
     /// The VRX width in steps of 25 Hz (build 75), and the whole kHz beside it

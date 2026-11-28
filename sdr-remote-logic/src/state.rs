@@ -281,6 +281,31 @@ pub struct RadioState {
     /// pan and VRX width only then, and the screens draw with the pan as this
     /// server receives it. False until its first ack says so.
     pub server_fine_spectrum_view: bool,
+    /// The server reads the AGC gain as signed dB
+    /// (`Capabilities::SIGNED_AGC_GAIN`, build 5): only then does the client
+    /// go below 0 dB (`sdr_remote_core::agc_gain_floor`). False until its
+    /// first ack says so.
+    pub server_signed_agc_gain: bool,
+    /// The server sends the live buffer view (`Capabilities::BUFFER_VIEW`,
+    /// build 5). False until its first ack says so: without it the view says
+    /// "no data", which is not the same as an empty buffer.
+    pub server_buffer_view: bool,
+    /// The last interval of the transmitting chain's buffers 2 and 3 (the
+    /// packet names its chain), and a count that moves with every packet so a
+    /// screen sampling the state can tell a new one from the same one.
+    pub buffer_view: Option<sdr_remote_core::protocol::BufferViewPacket>,
+    pub buffer_view_seq: u32,
+    /// The receive buffer on the server of the radio software's stream, the
+    /// stream the receive lines are of: its highest fill of the last interval
+    /// in ms (build 17), and a count that moves with every packet. `None`
+    /// until a server sends one (an older one never does).
+    pub rx_buffer_view_ms: Option<u16>,
+    pub rx_buffer_view_seq: u32,
+    /// Buffer 1: what waits in the microphone's ring and the frame accumulator,
+    /// in ms (`None`: the backend cannot say).
+    pub capture_backlog_ms: Option<u32>,
+    /// The playback ring the receive audio waits in, in ms.
+    pub playback_ring_ms: u32,
     /// The measurement file being written, when measurement mode is on
     /// (`crate::measure`). Not a session matter: measuring goes
     /// on across sessions, so `forget_session` leaves it alone.
@@ -325,6 +350,10 @@ pub struct RadioState {
     /// for a Yaesu the server keyed (the flag is one bit for the station),
     /// which is why nothing reads it without a second condition of its own.
     pub server_tx: bool,
+    /// The radio software is on the air, whoever keyed it (`Flags::RADIO_ON_AIR`):
+    /// our PTT, a local over on it, or a TUNE. What the loss figure needs;
+    /// always false from a server older than build 14.
+    pub radio_on_air: bool,
     /// The Thetis meter carries watts now (`ptt_button::meter_shows_tx`);
     /// what every meter that draws `smeter` chooses its scale on (build 169).
     pub smeter_tx: bool,
@@ -362,6 +391,10 @@ pub struct RadioState {
     /// an old server says nothing and reads as not tuned. Cleared with the link,
     /// like `yaesu_configured`: it is a fact about that server.
     pub yaesu_rx_levels_tuned: bool,
+    /// The server applies each radio's receive gain itself (build 18): the
+    /// client adds no correction of its own. From the same packet; an old
+    /// server reads as not. Cleared with the link: a fact about that server.
+    pub yaesu_rx_gain_on_server: bool,
     /// The server's list of radios is known for this session: set by the
     /// presence packet, cleared with the link. Until then a transmit choice is
     /// not redirected to another radio (`ble_ptt::effective_target`).
@@ -370,6 +403,17 @@ pub struct RadioState {
     /// receiver (SINGLE_RECEIVER flag). Default true = normal 2-RX radio, so
     /// old servers and the default config keep RX2/VRX2 visible.
     pub rx2_present: bool,
+    /// The server's radio software is hpsdr-rs, not Thetis
+    /// (`ServerStateFlags::RADIO_IS_HPSDR_RS`): the radio tab is named after
+    /// it and what hpsdr-rs does not take is greyed out. Cleared in
+    /// `forget_session`, so a next server with Thetis shows Thetis again.
+    pub radio_is_hpsdr_rs: bool,
+    /// The radio software the screens name (build 19): the last one seen while
+    /// the server's TCI link was up, in this session. Not the live flag above,
+    /// which the server clears when the link goes: then every screen said
+    /// "Thetis" exactly when someone looked because something was not
+    /// connected. Cleared in `forget_session`, like the flag.
+    pub radio_name_is_hpsdr_rs: bool,
     pub thetis_starting: bool,
     /// The server raised the alarm: the drive went up while a PA may be
     /// amplifying out of reach. Stays on until the server can reach it again.
@@ -430,7 +474,7 @@ pub struct RadioState {
     pub rx2_nr_level: u8,
     pub rx2_anf_on: bool,
     pub rx2_agc_mode: u8,
-    pub rx2_agc_gain: u8,
+    pub rx2_agc_gain: i16,
     pub rx2_sql_enable: bool,
     pub rx2_sql_level: u8,
     pub rx2_nb_enable: bool,
@@ -509,6 +553,9 @@ pub struct RadioState {
     // JC-4s antenna tuner
     pub tuner_available: bool,    // true once any tuner device-status packet is received
     pub tuner_connected: bool,  // Hardware connected
+    /// Every tuner's live yellow wire and five settings (`tuner_settings`),
+    /// from the server's tuner packet; empty from an older server.
+    pub tuners_live: Vec<sdr_remote_core::tuner_settings::TunerLive>,
     pub tuner_state: u8,        // 0=Idle, 1=Tuning, 2=DoneOk, 3=Timeout, 4=Aborted
     pub tuner_can_tune: bool,   // Amplitec switch A on JC-4s position
 
@@ -699,7 +746,7 @@ pub struct RadioState {
     pub yaesu2_menu_data: Option<String>,   // EX/menu values radio 2, own field (see slot 0)
     // New TCI controls (v2.10.3.13)
     pub agc_mode: u8,       // 0=off, 1=long, 2=slow, 3=med, 4=fast, 5=custom
-    pub agc_gain: u8,       // 0-120
+    pub agc_gain: i16,      // dB, `AGC_GAIN_DB`
     pub rit_enable: bool,
     pub rit_offset: i16,    // Hz
     pub xit_enable: bool,
@@ -802,6 +849,14 @@ impl Default for RadioState {
             agc_enabled: false,
             server_build: sdr_remote_core::protocol::PeerBuild::Unknown,
             server_fine_spectrum_view: false,
+            server_signed_agc_gain: false,
+            server_buffer_view: false,
+            buffer_view: None,
+            buffer_view_seq: 0,
+            rx_buffer_view_ms: None,
+            rx_buffer_view_seq: 0,
+            capture_backlog_ms: None,
+            playback_ring_ms: 0,
             measurement_file: None,
             relay_only: false,
             force_tcp: false,
@@ -812,6 +867,7 @@ impl Default for RadioState {
             rx_only_unguarded: false,
             engine_dead: false,
             server_tx: false,
+            radio_on_air: false,
             smeter_tx: false,
             tx_window_open: false,
             auto_ref_paused: false,
@@ -825,8 +881,11 @@ impl Default for RadioState {
             yaesu_configured: false,
             yaesu2_configured: false,
             yaesu_rx_levels_tuned: false,
+            yaesu_rx_gain_on_server: false,
             radios_known: false,
             rx2_present: true,
+            radio_is_hpsdr_rs: false,
+            radio_name_is_hpsdr_rs: false,
             thetis_starting: false,
             pa_drive_warning: false,
             pa_drive_alarm: false,
@@ -902,6 +961,7 @@ impl Default for RadioState {
             amplitec_power_loaded: false,
             tuner_available: false,
             tuner_connected: false,
+            tuners_live: Vec::new(),
             tuner_state: 0,
             tuner_can_tune: false,
             spe_connected: false,
@@ -1088,12 +1148,46 @@ impl Default for RadioState {
     }
 }
 
+/// The S-meter source the operator chose (0 Sig, 1 Avg, 2 MaxBin) as the
+/// per-receiver bitmap the server takes: one bit per receiver and source, the
+/// same choice for RX1 (bits 0-2) and RX2 (bits 4-6). One table for the choice
+/// and for the resend after a new session.
+///
+/// Every mask holds an RX1 bit, and that is load-bearing: only the three RX1
+/// S-meter packets carry the flags (`take_smeter_flags`), so a mask without one
+/// would leave `server_tx` and `radio_on_air` standing for the session.
+pub fn smeter_source_mask(source: u8) -> u16 {
+    match source {
+        0 => 0x11, // Sig: bit 0 (RX1) + bit 4 (RX2)
+        1 => 0x22, // Avg: bit 1 + bit 5 (default)
+        2 => 0x44, // MaxBin: bit 2 + bit 6
+        _ => 0x22,
+    }
+}
+
 impl RadioState {
     /// Whether this server takes `id`: everything, except the fine spectrum
     /// view from a server that has not said it takes it. The engine's one
     /// gate and the replay ask here, so the two cannot disagree.
     pub fn server_takes(&self, id: sdr_remote_core::protocol::ControlId) -> bool {
         self.server_fine_spectrum_view || !sdr_remote_core::protocol::needs_fine_spectrum_view(id)
+    }
+
+    /// The flags of an S-meter packet, from whichever of the three kinds it is
+    /// (`Smeter`, `SmeterSig`, `SmeterMaxBin`). One place, read by all three:
+    /// a client subscribed to another source than the average gets no
+    /// `Smeter` packet after an over, and a flag read only there stayed on.
+    pub fn take_smeter_flags(&mut self, flags: sdr_remote_core::protocol::Flags) {
+        self.other_tx = flags.held_by_other();
+        self.server_tx = flags.ptt();
+        self.radio_on_air = flags.radio_on_air();
+    }
+
+    /// Whether the radio software is on the air as far as the loss figure
+    /// goes: our own PTT (`server_tx`, all an older server says) or anything
+    /// else it reports (`radio_on_air`: a local over, a TUNE).
+    pub fn radio_transmits(&self) -> bool {
+        self.server_tx || self.radio_on_air
     }
 
     /// What a lost session must not leave behind.
@@ -1139,6 +1233,7 @@ impl RadioState {
         self.rx_volume_synced = false;
         self.ptt_denial.clear();
         self.server_tx = false;
+        self.radio_on_air = false;
         self.smeter_tx = false;
         self.tx_window_open = false;
         self.auto_ref_paused = false;
@@ -1149,6 +1244,7 @@ impl RadioState {
         self.yaesu_configured = false;
         self.yaesu2_configured = false;
         self.yaesu_rx_levels_tuned = false;
+        self.yaesu_rx_gain_on_server = false;
         self.radios_known = false;
         self.yaesu_loading = 0;
         self.yaesu2_loading = 0;
@@ -1178,6 +1274,11 @@ impl RadioState {
         // has said so we know nothing about it. Re-learned on its first ack.
         self.server_build = sdr_remote_core::protocol::PeerBuild::Unknown;
         self.server_fine_spectrum_view = false;
+        self.server_signed_agc_gain = false;
+        // The buffers of the last server are not this one's.
+        self.server_buffer_view = false;
+        self.buffer_view = None;
+        self.rx_buffer_view_ms = None;
         // Two more things the server says about itself, with an inverted
         // default (absent = it has one): a server that said "single receiver"
         // or "no cluster" left a false behind that only a server reporting
@@ -1186,6 +1287,9 @@ impl RadioState {
         // Back to the default, like `radios_known` above.
         self.rx2_present = true;
         self.dx_cluster_available = true;
+        // Which radio software the next server has is its own to say.
+        self.radio_is_hpsdr_rs = false;
+        self.radio_name_is_hpsdr_rs = false;
         // The mirror of those two: what the server HAS. Each of these latches
         // on the first status packet of its device and nothing ever cleared
         // it, so after a station with a rotor the rotor panel stood against a
@@ -1219,6 +1323,7 @@ impl RadioState {
         self.amplitec_switch_a = 0;
         self.amplitec_switch_b = 0;
         self.tuner_connected = false;
+        self.tuners_live.clear();
         self.spe_connected = false;
         self.rf2k_connected = false;
         self.ub_connected = false;
@@ -1286,6 +1391,21 @@ mod forget_session_tests {
         assert_eq!(sync.matches("(2, state.ddc_centre_rx2_khz, &mut self.ddc_centre_rx2_hz),").count(), 1);
     }
 
+    /// Every tuner's live state from the tuner packet, a setting sent as its
+    /// command, and nothing of the last server's tuners left at a link-down.
+    #[test]
+    fn the_tuners_come_from_the_tuner_packet_and_go_with_the_session() {
+        let engine = include_str!("engine.rs");
+        assert!(engine.contains(".map(sdr_remote_core::tuner_settings::decode_tuners)"));
+        assert!(engine.contains("data: sdr_remote_core::tuner_settings::encode_set(slot, setting, value),"));
+        assert!(engine.contains("command_id: CMD_TUNE_SET,"));
+        let mut s = RadioState::default();
+        s.tuners_live = sdr_remote_core::tuner_settings::decode_tuners("0;tun_a;1;3.30;2.25;0.5;400;0;4.5;2.00;2.50;0");
+        assert_eq!(s.tuners_live.len(), 1);
+        let _ = s.forget_session();
+        assert!(s.tuners_live.is_empty(), "the last server's tuners");
+    }
+
     /// A dead engine thread leaves the screen as a lost session does, and not
     /// connected: nothing wrote the state after a panic, so it froze on the last
     /// one - connected, and transmitting if it was.
@@ -1295,6 +1415,7 @@ mod forget_session_tests {
         s.connected = true;
         s.connect_status = super::ConnectStatus::Connected;
         s.server_tx = true;
+        s.radio_on_air = true;
         s.smeter_tx = true;
         s.tx_window_open = true;
         s.other_tx = true;
@@ -1306,6 +1427,7 @@ mod forget_session_tests {
         assert_eq!(s.connect_status, super::ConnectStatus::Disconnected);
         assert!(!s.server_tx && !s.other_tx, "a dead engine still showed a transmitter");
         assert!(!s.smeter_tx, "a dead engine still drew watts");
+        assert!(!s.radio_on_air, "a dead engine still had the radio on the air");
         assert!(!s.tx_window_open, "a dead engine still held the mode buttons");
         assert_eq!(s.path, None, "a dead engine still named a way");
     }
@@ -1325,6 +1447,7 @@ mod forget_session_tests {
         s.yaesu_configured = true;
         s.yaesu2_configured = true;
         s.yaesu_rx_levels_tuned = true;
+        s.yaesu_rx_gain_on_server = true;
         s.radios_known = true;
         s.yaesu_loading = sdr_remote_core::protocol::YAESU_LOADING_MEMORIES;
         s.yaesu2_loading = sdr_remote_core::protocol::YAESU_LOADING_TONES;
@@ -1335,6 +1458,13 @@ mod forget_session_tests {
         s.thetis_tune = true;
         s.thetis_tune_known = true;
         s.rx_only_unguarded = true;
+        s.radio_is_hpsdr_rs = true;
+        s.radio_name_is_hpsdr_rs = true;
+        s.server_signed_agc_gain = true;
+        s.server_buffer_view = true;
+        s.buffer_view = Some(sdr_remote_core::protocol::BufferViewPacket {
+            target: sdr_remote_core::protocol::BufferViewTarget::Thetis, target_frames: 3, depth_frames: 4,
+            lead_ms: Some(5), in_pause: 1, by_fallback: 0, thrown: 0 });
         s.totp_required = true;
         s.server_build = sdr_remote_core::protocol::PeerBuild::Different("2.11.0".into());
         s.rx2_present = false;
@@ -1392,12 +1522,19 @@ mod forget_session_tests {
         assert!(!s.thetis_tune, "the TUNE button claimed a carrier of a server that is gone");
         assert!(!s.thetis_tune_known, "the next server may be one that never says whether Thetis tunes");
         assert!(!s.rx_only_unguarded, "the next server may guard its RX-only positions");
+        assert!(!s.radio_is_hpsdr_rs, "the next server may have Thetis: the tab would keep saying hpsdr");
+        assert!(!s.radio_name_is_hpsdr_rs, "the next server may have Thetis: the screens would keep saying hpsdr");
+        assert!(!s.server_signed_agc_gain, "the next server may be an older one that reads -10 dB as 120");
+        assert!(!s.server_buffer_view, "the next server may not send the buffer view: the screen would wait for it");
+        assert_eq!(s.buffer_view, None, "the last server's buffers would stand as this one's");
+        assert_eq!(s.rx_buffer_view_ms, None, "the last server's receive buffer would stand as this one's");
         assert!(!s.totp_required, "a code step does not outlive its session: the next connect would send no heartbeats");
         assert!(!s.server_tx);
         assert!(!s.yaesu_tx_active && !s.yaesu2_tx_active);
         assert!(!s.pa_drive_warning && !s.pa_drive_alarm);
         assert!(!s.yaesu_configured && !s.yaesu2_configured);
         assert!(!s.yaesu_rx_levels_tuned, "the next server may not have tuned its radios: they would play far too quietly");
+        assert!(!s.yaesu_rx_gain_on_server, "the next server may be an older one that applies no gain: its radios would play without any");
         assert!(!s.radios_known);
         assert_eq!(
             (s.yaesu_loading, s.yaesu2_loading),

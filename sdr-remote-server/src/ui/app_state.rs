@@ -13,10 +13,15 @@
 use super::*;
 
 impl ServerApp {
-    pub fn new(config: ServerConfig, log_buffer: LogBuffer) -> Self {
+    pub fn new(mut config: ServerConfig, log_buffer: LogBuffer) -> Self {
         super::window_placement::log_monitor_layout();
         let serial_ports = crate::serial_ports::names();
         crate::serial_ports::log_ports(&serial_ports);
+        // A chosen port that Windows gave another number: found again under
+        // what the device is, before the screen shows it, and written back.
+        if crate::usb_identity::follow_ports(&mut config) {
+            crate::config::save(&config);
+        }
 
         let has_spe = config.spe_port.is_some();
         let has_rf2k = config.rf2k_addr.is_some();
@@ -49,7 +54,6 @@ impl ServerApp {
             ssb_switch_on_ptt: [config.yaesu_ssb_switch_on_ptt, config.yaesu2_ssb_switch_on_ptt],
             memory_write_ack: [config.yaesu_memory_write_ack, config.yaesu2_memory_write_ack],
             audio_channel: [config.yaesu_audio_channel, config.yaesu2_audio_channel],
-            yaesu_rx_levels_tuned: config.yaesu_rx_levels_tuned,
             probe_model: [config.yaesu_model_last, config.yaesu2_model_last],
             probe_busy: [false; 2],
             probe_attempted: [false; 2],

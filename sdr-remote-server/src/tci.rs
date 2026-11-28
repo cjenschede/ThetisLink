@@ -26,7 +26,7 @@ fn drop_reason<T>(e: &mpsc::error::TrySendError<T>) -> &'static str {
     }
 }
 
-/// Size of the TX audio ring buffer (samples at 48kHz, ~0.5 sec)
+/// Size of the TX audio ring buffer (samples at 48kHz, 1 s)
 const TX_RING_CAPACITY: usize = 48000;
 
 /// Default TCI address
@@ -107,7 +107,7 @@ pub struct TciConnection {
     pub rx2_nr_level: u8,
     pub rx2_anf_on: bool,
     pub rx2_agc_mode: u8,
-    pub rx2_agc_gain: u8,
+    pub rx2_agc_gain: i16,
     pub rx2_sql_enable: bool,
     pub rx2_sql_level: u8,
     pub rx2_nb_enable: bool,
@@ -142,7 +142,7 @@ pub struct TciConnection {
     pub vfo_sync_on: bool,
     // New TCI controls (v2.10.3.13)
     pub agc_mode: u8,
-    pub agc_gain: u8,
+    pub agc_gain: i16,
     pub rit_enable: bool,
     pub rit_offset: i32,
     pub xit_enable: bool,
@@ -220,11 +220,20 @@ pub struct TciConnection {
     /// What stands in the reader's TX ring, published by the ring itself
     /// (build 193); `None` while there is no reader.
     tx_ring_level: Option<Arc<AtomicUsize>>,
+    /// The lead the reader's TX ring builds at the start of an over, in samples
+    /// (`tx_lead_samples`); set when the radio software says who it is.
+    /// `None` while there is no reader.
+    tx_lead: Option<Arc<AtomicUsize>>,
     /// How many times this server sent Thetis TRX off (build 196): the reader
     /// drops the requests that wait when it changes, at once - Thetis's own
     /// `trx:..,false` comes only after its whole switch to RX, and an answer
     /// in between went into Thetis's next MOX (home test of build 195).
     tx_off_count: Arc<AtomicU64>,
+    /// `tx_active` for the reader: a TX audio request is answered only while a
+    /// ThetisLink client holds the PTT. hpsdr-rs asks also when it was keyed
+    /// on its own, and in its Auto source an answer, even silence, wins over
+    /// its own microphone.
+    tx_keyed_here: Arc<AtomicBool>,
     /// TX audio chunks lost at a full channel to the reader (build 105).
     tx_audio_dropped: u64,
     /// Whether audio streams are active
@@ -276,6 +285,9 @@ pub struct TciConnection {
     // --- Server capabilities ---
     /// Feature flags received from Thetis via tci_caps_ex
     pub server_caps: HashSet<String>,
+    /// What the radio software said about itself at connect (`app_ex`,
+    /// `protocol`, `device`, ...); cleared with the connection.
+    pub sdr_identity: crate::tci_parser::SdrIdentity,
 
     /// Last poll for filter preset index (ZZFI/ZZFJ via run_cat_ex)
     /// - stock v2.10.3.14 has no native push for filter preset index.
@@ -313,6 +325,8 @@ pub struct TciConnection {
     /// recenter-burst during TX. This flag mirrors the TRX-event so the
     /// trigger-eval can choose `tx_active OR thetis_tx_active`.
     thetis_tx_active: bool,
+    /// What the "TCI TRX" line last said (`TrxLine`), forgotten at a link-down.
+    trx_line: TrxLine,
     /// The receiver of Thetis' last "transmitting" report, so the RX-only loop
     /// can stop a TX that was already on there (build 220).
     pub thetis_tx_receiver: u32,
@@ -438,6 +452,111 @@ pub(crate) fn volume_from_db(db: f32) -> u8 {
         return 0;
     }
     (10f32.powf(db / 20.0) * 100.0).round().clamp(0.0, 100.0) as u8
+}
+
+/// A receiver's squelch level as the dB TCI carries (-140..0) from the
+/// clients' slider (0..=`SQL_LEVEL_MAX`; above it is 0 dB). One place for RX1 and RX2:
+/// until 2.14.2-dev build 4 only RX1 converted, and RX2 sent the slider as dB
+/// (`sql_level:1,80`), a threshold no signal reaches, so RX2 fell silent as
+/// soon as its squelch was on.
+pub(crate) fn sql_level_to_db(level: u16) -> i16 {
+    let max = sdr_remote_core::SQL_LEVEL_MAX;
+    level.min(max) as i16 - max as i16
+}
+
+/// The slider position for a squelch level TCI reports, the way back of
+/// [`sql_level_to_db`]. Until build 4 a report was read as an unsigned number,
+/// so every real one (negative) was dropped, and a level the server set itself
+/// was kept as its dB wrapped into a byte (-98 as 158).
+pub(crate) fn sql_level_from_db(db: i16) -> u8 {
+    let max = sdr_remote_core::SQL_LEVEL_MAX as i16;
+    (db.clamp(-max, 0) + max) as u8
+}
+
+/// The AGC gain as the server sets and keeps it: in `AGC_GAIN_DB`, whatever a
+/// client or a report says. One place for both receivers.
+pub(crate) fn agc_gain_in_range(db: i16) -> i16 {
+    db.clamp(*sdr_remote_core::AGC_GAIN_DB.start(), *sdr_remote_core::AGC_GAIN_DB.end())
+}
+
+#[cfg(test)]
+mod agc_gain_tests {
+    use super::agc_gain_in_range;
+    use crate::tci_parser::{parse_tci_text, TciNotification};
+
+    /// A gain below 0 dB is read with its sign (until build 5 the report was
+    /// dropped), and the server keeps every gain in `AGC_GAIN_DB`.
+    #[test]
+    fn the_agc_gain_is_read_with_its_sign_and_kept_in_range() {
+        for (line, want) in [("agc_gain:0,-10", (0, -10)), ("agc_gain:1,95", (1, 95)), ("agc_gain:0,-20.0", (0, -20))] {
+            match parse_tci_text(line) {
+                Some(TciNotification::AgcGain { receiver, gain }) => assert_eq!((receiver, gain), want, "{line}"),
+                _ => panic!("{line}: not read as an AGC gain"),
+            }
+        }
+        assert_eq!(agc_gain_in_range(-50), -20);
+        assert_eq!(agc_gain_in_range(200), 120);
+        assert_eq!(agc_gain_in_range(80), 80);
+        assert_eq!(sdr_remote_core::AGC_GAIN_DB, -20..=120, "Thetis's own range");
+        let net = &sdr_remote_core::source_text::production_code(include_str!("network.rs"));
+        assert_eq!(net.matches("ptt.set_agc_gain(ctrl.value as i16).await;").count(), 1);
+        assert_eq!(net.matches("ptt.set_rx2_agc_gain(ctrl.value as i16).await;").count(), 1);
+        assert!(!net.contains("min(120) as u8"));
+        // The way back: the server's push keeps the sign in the u16's bits, the
+        // engine reads it back as i16 (`sdr-remote-logic`, `buffer_view.rs`).
+        assert_eq!(net.matches("(ControlId::AgcGain, agc_gain as u16),").count(), 1);
+        assert_eq!(net.matches("(ControlId::Rx2AgcGain, rx2_agc_gain as u16),").count(), 1);
+        assert_eq!(((-10i16) as u16) as i16, -10, "the sign survives the round trip");
+    }
+}
+
+#[cfg(test)]
+mod sql_level_tests {
+    use super::{sql_level_from_db, sql_level_to_db};
+
+    /// Every slider step goes there and back as itself, for both receivers
+    /// (one function), and a report from the radio software reads back to its
+    /// step.
+    #[test]
+    fn every_squelch_step_goes_there_and_back_as_itself() {
+        for level in 0..=140u16 {
+            let db = sql_level_to_db(level);
+            assert!((-140..=0).contains(&db), "{level}: {db}");
+            assert_eq!(sql_level_from_db(db), level as u8, "{level}");
+        }
+        for level in 141..=200u16 {
+            assert_eq!(sql_level_to_db(level), 0, "{level}: the top is 0 dB");
+        }
+        assert_eq!(sql_level_to_db(0), -140, "open");
+        assert_eq!(sql_level_to_db(42), -98, "hpsdr-rs's own level at connect");
+        assert_eq!(sql_level_from_db(-98), 42);
+        assert_eq!(sql_level_from_db(-200), 0);
+        assert_eq!(sql_level_from_db(10), 140);
+        assert_eq!(sdr_remote_core::SQL_LEVEL_MAX, 140, "the top of the slider is 0 dB");
+
+        // A report is read with its sign (hpsdr-rs at connect, Thetis).
+        use crate::tci_parser::{parse_tci_text, TciNotification};
+        for (line, want) in [("sql_level:0,-98", (0, -98)), ("sql_level:1,0", (1, 0)), ("sql_level:1,-60.4", (1, -60))] {
+            match parse_tci_text(line) {
+                Some(TciNotification::SqlLevel { receiver, level }) => assert_eq!((receiver, level), want, "{line}"),
+                _ => panic!("{line}: not read as a squelch level"),
+            }
+        }
+
+        // Both receivers convert, there and back; the old ways are gone.
+        let cmds = include_str!("tci_commands.rs");
+        assert_eq!(cmds.matches("let db = sql_level_to_db(level);").count(), 2, "RX1 and RX2");
+        assert_eq!(cmds.matches("sql_level_from_db(db);").count(), 2);
+        let net = include_str!("network.rs");
+        assert_eq!(net.matches("ptt.set_sql_level(ctrl.value).await;").count(), 1);
+        assert_eq!(net.matches("ptt.set_rx2_sql_level(ctrl.value).await;").count(), 1);
+        assert!(!net.contains("(ctrl.value as i16) - 140"));
+        let src = include_str!("tci.rs");
+        let me = src.find("mod sql_level_tests").unwrap();
+        let tci = format!("{}{}", &src[..me], &src[me + src[me..].find("\n}\n").unwrap()..]);
+        assert_eq!(tci.matches("TciNotification::SqlLevel { receiver: 0, level } => { self.sql_level = sql_level_from_db(level); }").count(), 1);
+        assert_eq!(tci.matches("TciNotification::SqlLevel { receiver: 1, level } => { self.rx2_sql_level = sql_level_from_db(level); }").count(), 1);
+    }
 }
 
 /// What one receiver's volume did since its last line: the value a client
@@ -745,6 +864,129 @@ mod filter_mode_tests {
         let cmds = include_str!("tci_commands.rs");
         assert_eq!(cmds.matches("self.asked_mode_a = Some((mode, Instant::now()));").count(), 1);
         assert_eq!(cmds.matches("self.asked_mode_b = Some((mode, Instant::now()));").count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod sdr_identity_tests {
+    use super::*;
+    use crate::tci_parser::IdentityLine;
+
+    fn vfo_lines(rx: &mut mpsc::Receiver<String>) -> Vec<String> {
+        let mut v = Vec::new();
+        while let Ok(c) = rx.try_recv() {
+            if c.to_ascii_uppercase().starts_with("VFO:") {
+                v.push(c);
+            }
+        }
+        v
+    }
+
+    fn hpsdr_rs() -> TciNotification {
+        TciNotification::Identity(IdentityLine::App { name: "hpsdr-rs".into(), version: "0.15.2".into() })
+    }
+
+    fn vfo(receiver: u32, channel: u32, freq: u64) -> TciNotification {
+        TciNotification::Vfo { receiver, channel, freq }
+    }
+
+    /// RX2 on hpsdr-rs is its extra receiver, both ways, and only for the
+    /// connection that said so: the next one, after a disconnect, is Thetis
+    /// again until it says otherwise (the second session).
+    #[test]
+    fn rx2_goes_to_the_extra_receiver_of_hpsdr_rs_and_only_there() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let mut t = TciConnection::new(None);
+        for session in 0..2 {
+            let (tx, mut rx) = mpsc::channel::<String>(256);
+            t.connected = true;
+            t.cmd_tx = Some(tx);
+
+            // The state dump: vfo:0,1 before app_ex is read as RX2, as for Thetis.
+            rt.block_on(t.handle_notification(vfo(0, 1, 7_100_000)));
+            assert_eq!(t.vfo_b_freq, 7_100_000, "session {session}");
+            rt.block_on(t.set_vfo_b_freq(7_050_000));
+            assert_eq!(vfo_lines(&mut rx), vec!["VFO:0,1,7050000;"], "session {session}: not known yet");
+
+            rt.block_on(t.handle_notification(hpsdr_rs()));
+            assert_eq!(vfo_lines(&mut rx), vec!["VFO:1,0;"], "session {session}: RX2's own asked for");
+            rt.block_on(t.handle_notification(hpsdr_rs()));
+            assert!(vfo_lines(&mut rx).is_empty(), "session {session}: asked once");
+
+            rt.block_on(t.handle_notification(vfo(1, 0, 7_078_000)));
+            assert_eq!(t.vfo_b_freq, 7_078_000, "session {session}");
+            rt.block_on(t.handle_notification(vfo(0, 1, 7_114_000)));
+            assert_eq!(t.vfo_b_freq, 7_078_000, "session {session}: the main receiver's VFO B is not RX2");
+            rt.block_on(t.set_vfo_b_freq(7_060_000));
+            assert_eq!(vfo_lines(&mut rx), vec!["VFO:1,0,7060000;"], "session {session}");
+
+            t.handle_disconnect();
+            assert_eq!(t.sdr_identity, crate::tci_parser::SdrIdentity::default(), "session {session}");
+        }
+
+        // A sync asked of hpsdr-rs, which does not take it, does not mirror
+        // VFO A into RX2; RX2 opening on its own receiver
+        // restarts its audio and IQ.
+        let (tx, mut rx) = mpsc::channel::<String>(256);
+        t.connected = true;
+        t.cmd_tx = Some(tx);
+        rt.block_on(t.handle_notification(hpsdr_rs()));
+        rt.block_on(t.handle_notification(vfo(1, 0, 7_078_000)));
+        rt.block_on(t.set_vfo_sync(true));
+        assert!(!t.vfo_sync_on, "hpsdr-rs has no VFO sync");
+        rt.block_on(t.handle_notification(vfo(0, 0, 3_700_000)));
+        assert_eq!(t.vfo_b_freq, 7_078_000, "VFO A did not land in RX2");
+        t.audio_started = true;
+        while rx.try_recv().is_ok() {}
+        rt.block_on(t.handle_notification(TciNotification::RxChannelEnable { receiver: 1, channel: 0, enabled: true }));
+        let sent: Vec<String> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(sent.iter().any(|c| c == "AUDIO_START:1;") && sent.iter().any(|c| c == "IQ_START:1;"), "{sent:?}");
+        // Its main receiver's channel B is not RX2: nothing restarts.
+        rt.block_on(t.handle_notification(TciNotification::RxChannelEnable { receiver: 0, channel: 1, enabled: true }));
+        let sent: Vec<String> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(sent.is_empty(), "rx_channel_enable:0,1 is not RX2 on hpsdr-rs: {sent:?}");
+        // 0,0 at connect is not a band.
+        rt.block_on(t.handle_notification(TciNotification::TxFilterBandEx { low: 0, high: 0 }));
+        assert!(!t.tx_filter_known);
+        rt.block_on(t.handle_notification(TciNotification::TxFilterBandEx { low: 50, high: 3000 }));
+        assert!(t.tx_filter_known);
+        // What goes on the wire for the squelch and the AGC gain, both
+        // receivers: dB with its sign, kept in range (the squelch of RX2 went
+        // out as the slider until build 4).
+        while rx.try_recv().is_ok() {}
+        rt.block_on(t.set_sql_level(42));
+        rt.block_on(t.set_rx2_sql_level(42));
+        rt.block_on(t.set_agc_gain(-10));
+        rt.block_on(t.set_rx2_agc_gain(200));
+        let sent: Vec<String> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(sent, vec!["sql_level:0,-98;", "sql_level:1,-98;", "agc_gain:0,-10;", "agc_gain:1,120;"]);
+        assert_eq!((t.sql_level, t.rx2_sql_level, t.agc_gain, t.rx2_agc_gain), (42, 42, -10, 120));
+        // The other position of the range for each receiver: a set outside
+        // it goes out at the edge, one inside as itself; a report outside it
+        // is kept at the edge too.
+        rt.block_on(t.set_agc_gain(-50));
+        rt.block_on(t.set_rx2_agc_gain(-10));
+        let sent: Vec<String> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(sent, vec!["agc_gain:0,-20;", "agc_gain:1,-10;"]);
+        rt.block_on(t.handle_notification(TciNotification::AgcGain { receiver: 0, gain: 150 }));
+        rt.block_on(t.handle_notification(TciNotification::AgcGain { receiver: 1, gain: -60 }));
+        assert_eq!((t.agc_gain, t.rx2_agc_gain), (120, -20), "reports kept in range");
+        // A Thetis with sync and diversity on, then a disconnect: nothing of it stays.
+        t.vfo_sync_on = true;
+        t.diversity_enabled = true;
+        t.handle_disconnect();
+        assert!(!t.vfo_sync_on, "a sync from the last program would mirror VFO A into the next one's RX2");
+        assert!(!t.diversity_enabled, "a diversity left on opens the phone's null search under a grey DIV");
+        assert!(!t.tx_filter_known && (t.tx_filter_low_hz, t.tx_filter_high_hz) == (0, 0));
+
+        // A Thetis after it: VFO B as always.
+        let (tx, mut rx) = mpsc::channel::<String>(256);
+        t.connected = true;
+        t.cmd_tx = Some(tx);
+        rt.block_on(t.handle_notification(vfo(0, 1, 7_120_000)));
+        assert_eq!(t.vfo_b_freq, 7_120_000);
+        rt.block_on(t.set_vfo_b_freq(7_130_000));
+        assert_eq!(vfo_lines(&mut rx), vec!["VFO:0,1,7130000;"]);
     }
 }
 
@@ -1237,7 +1479,9 @@ impl TciConnection {
             bin_r_audio_rx: None,
             tx_audio_tx: None,
             tx_ring_level: None,
+            tx_lead: None,
             tx_off_count: Arc::new(AtomicU64::new(0)),
+            tx_keyed_here: Arc::new(AtomicBool::new(false)),
             tx_audio_dropped: 0,
             audio_started: false,
             iq_rx1_rx: None,
@@ -1265,6 +1509,7 @@ impl TciConnection {
             diversity_gain_multi: 100,  // 1.00x default (matches DiversityForm spinner default)
             diversity_phase: 0,
             server_caps: HashSet::new(),
+            sdr_identity: Default::default(),
             last_filter_preset_poll: Instant::now()
                 .checked_sub(std::time::Duration::from_secs(60))
                 .unwrap_or_else(Instant::now),
@@ -1276,6 +1521,7 @@ impl TciConnection {
             effective_zoom_rx1_cache: None,
             effective_zoom_rx2_cache: None,
             thetis_tx_active: false,
+            trx_line: TrxLine::default(),
             thetis_tx_receiver: 0,
             connections: 0,
             answers_run_cat_ex: false,
@@ -1339,6 +1585,9 @@ impl TciConnection {
         self.tx_audio_tx = Some(tx_audio_tx);
         let tx_ring_level = Arc::new(AtomicUsize::new(0));
         self.tx_ring_level = Some(tx_ring_level.clone());
+        // No lead until the radio software says who it is (`Identity`).
+        let tx_lead = Arc::new(AtomicUsize::new(0));
+        self.tx_lead = Some(tx_lead.clone());
 
         let chrono_bin_tx = self.bin_tx.clone().unwrap();
         tokio::spawn(tci_reader_task(
@@ -1352,7 +1601,9 @@ impl TciConnection {
             tx_audio_rx,
             chrono_bin_tx,
             tx_ring_level,
+            tx_lead,
             self.tx_off_count.clone(),
+            self.tx_keyed_here.clone(),
         ));
 
         info!("TCI: WebSocket connected to ws://{}", self.addr);
@@ -1850,6 +2101,20 @@ impl TciConnection {
                     self.send("auto_recenter_owner_ex:true;").await;
                 }
             }
+            TciNotification::Identity(line) => {
+                let was_hpsdr_rs = self.sdr_identity.is_hpsdr_rs();
+                self.sdr_identity.apply(line);
+                info!("TCI: radio software: {}", self.sdr_identity.line());
+                if let Some(lead) = &self.tx_lead {
+                    lead.store(tx_lead_samples(self.sdr_identity.is_hpsdr_rs()), Ordering::Relaxed);
+                }
+                if !was_hpsdr_rs && self.sdr_identity.is_hpsdr_rs() {
+                    info!("TCI: hpsdr-rs: RX2 is its extra receiver (vfo:1,0), not VFO B (vfo:0,1)");
+                    // Its state dump at connect gave vfo:0,1 before app_ex, and
+                    // that was the main receiver's VFO B; ask for RX2's own.
+                    self.send("VFO:1,0;").await;
+                }
+            }
             TciNotification::Ready => {
                 info!("TCI: READY received, sending init commands");
                 self.power_on = true;
@@ -1903,6 +2168,9 @@ impl TciConnection {
                             self.trigger_eval_and_act_rx1(z).await;
                         }
                     }
+                    // hpsdr-rs: receiver 0 channel 1 is its main receiver's
+                    // VFO B, not RX2 (SdrIdentity::rx2_vfo).
+                    (0, 1) if self.sdr_identity.is_hpsdr_rs() => {}
                     (0, 1) | (1, 0) => {
                         if freq != self.vfo_b_freq {
                             log::debug!("TCI VFO B: {} Hz", freq);
@@ -2006,8 +2274,8 @@ impl TciConnection {
                     self.send(&format!("TRX:{},false;", receiver)).await;
                     return;
                 }
-                if active != self.tx_active {
-                    info!("TCI TRX: {}", if active { "TX" } else { "RX" });
+                if let Some(state) = self.trx_line.note(self.thetis_tx_active, self.tx_active) {
+                    info!("TCI TRX: {}", state);
                 }
             }
             TciNotification::Drive { receiver: _, value } => {
@@ -2157,8 +2425,13 @@ impl TciConnection {
             TciNotification::TxChrono { .. } => {
                 // Handled directly in reader task for low latency
             }
-            TciNotification::RxChannelEnable { receiver: 0, channel: 1, enabled } => {
-                info!("TCI: RX2 (channel B) {}", if enabled { "enabled" } else { "disabled" });
+            // RX2's own address: Thetis's VFO B, hpsdr-rs's extra receiver,
+            // which says rx_channel_enable:1,0,true when it opens.
+            TciNotification::RxChannelEnable { receiver, channel, enabled }
+                if (receiver, channel) == self.sdr_identity.rx2_vfo() =>
+            {
+                info!("TCI: RX2 (rx_channel_enable:{},{}) {}", receiver, channel,
+                    if enabled { "enabled" } else { "disabled" });
                 if enabled && self.audio_started {
                     // (Re)start audio and IQ for RX2 when it gets enabled
                     self.send("AUDIO_START:1;").await;
@@ -2175,8 +2448,8 @@ impl TciConnection {
             TciNotification::AgcMode { receiver: 0, mode } => { self.agc_mode = mode; }
             TciNotification::AgcMode { receiver: 1, mode } => { self.rx2_agc_mode = mode; }
             TciNotification::AgcMode { .. } => {}
-            TciNotification::AgcGain { receiver: 0, gain } => { self.agc_gain = gain; }
-            TciNotification::AgcGain { receiver: 1, gain } => { self.rx2_agc_gain = gain; }
+            TciNotification::AgcGain { receiver: 0, gain } => { self.agc_gain = agc_gain_in_range(gain); }
+            TciNotification::AgcGain { receiver: 1, gain } => { self.rx2_agc_gain = agc_gain_in_range(gain); }
             TciNotification::AgcGain { .. } => {}
             TciNotification::RitEnable { receiver: 0, enabled } => { self.rit_enable = enabled; }
             TciNotification::RitEnable { .. } => {}
@@ -2189,8 +2462,8 @@ impl TciConnection {
             TciNotification::SqlEnable { receiver: 0, enabled } => { self.sql_enable = enabled; }
             TciNotification::SqlEnable { receiver: 1, enabled } => { self.rx2_sql_enable = enabled; }
             TciNotification::SqlEnable { .. } => {}
-            TciNotification::SqlLevel { receiver: 0, level } => { self.sql_level = level; }
-            TciNotification::SqlLevel { receiver: 1, level } => { self.rx2_sql_level = level; }
+            TciNotification::SqlLevel { receiver: 0, level } => { self.sql_level = sql_level_from_db(level); }
+            TciNotification::SqlLevel { receiver: 1, level } => { self.rx2_sql_level = sql_level_from_db(level); }
             TciNotification::SqlLevel { .. } => {}
             TciNotification::NbEnable { receiver: 0, enabled, level } => {
                 // Symmetric with the RxNrEnable handler: force level=0 when enabled=false.
@@ -2416,6 +2689,9 @@ impl TciConnection {
                 else { self.preamp_att_rx2 = db; }
                 debug!("TCI: rx_preamp_att_ex RX{} = {} dB (signed)", receiver + 1, db);
             }
+            // hpsdr-rs says 0,0 at connect, before it has a mode: not a band,
+            // and the first push to the clients must be a real one.
+            TciNotification::TxFilterBandEx { low: 0, high: 0 } => {}
             TciNotification::TxFilterBandEx { low, high } => {
                 self.tx_filter_low_hz = low;
                 self.tx_filter_high_hz = high;
@@ -2763,7 +3039,22 @@ impl TciConnection {
         self.iq_started = false;
         self.tx_audio_tx = None;
         self.tx_ring_level = None;
+        self.tx_lead = None;
         self.server_caps.clear();
+        // The next program on this address may be another one.
+        self.sdr_identity = Default::default();
+        // What it said about VFO sync and the TX filter is its own; the next
+        // one is asked again at READY (`vfo_sync_ex;`, `tx_filter_band_ex;`).
+        // Left standing, a sync from a Thetis mirrored VFO A into RX2 of an
+        // hpsdr-rs.
+        self.vfo_sync_on = false;
+        self.tx_filter_low_hz = 0;
+        self.tx_filter_high_hz = 0;
+        self.tx_filter_known = false;
+        // Diversity likewise: the fork pushes its diversity block again at
+        // connect, and a stock Thetis or hpsdr-rs never sets it. Left standing,
+        // the phone opened a live null search under a grey DIV.
+        self.diversity_enabled = false;
         // The next Thetis may not send the _ex sensors - and the values this
         // one left must not stand in for the meter (the getters prefer them)
         // until a PTT happens to clear them.
@@ -2774,6 +3065,7 @@ impl TciConnection {
         // guard for good - the same class as the Yaesu `connected` gate
         // found on build 65, found here by asking the same question of Thetis.
         self.thetis_tx_active = false;
+        self.trx_line = TrxLine::default();
         self.tune_active = false;
         self.tune_rx = [false; 2];
         self.tune_ours = [false; 2];
@@ -2956,6 +3248,7 @@ impl TciConnection {
     }
 
     pub fn set_tx_active(&mut self, active: bool) {
+        self.tx_keyed_here.store(active, Ordering::Relaxed);
         if active != self.tx_active {
             self.tx_active = active;
             self.smeter_window.clear();
@@ -3027,6 +3320,31 @@ pub(crate) struct TxRing {
     /// How long a request waits before it is padded: `TX_HOLD_MAX`, another
     /// only in the replay (build 255).
     hold_max: std::time::Duration,
+    /// The audio an over gathers before its first answer, in samples
+    /// (`tx_lead_samples`): 0 for Thetis. `primed` once it stood there, or the
+    /// first request waited `lead_hold`; cleared at a TRX off and a new over.
+    lead: usize,
+    primed: bool,
+}
+
+/// The lead for hpsdr-rs, in ms: more than the 100 ms it asks ahead, so its
+/// first requests are answered at once. hpsdr-rs asks until what it holds plus
+/// what it asked comes to 100 ms, and counts what it asked as there; with the
+/// ring at 0 every late frame was a block of silence on the air. With 130 ms
+/// the first 100 ms go at once and 30 ms stay here. It costs that much delay at
+/// the start of an over. Thetis keeps its own lead, and gets none.
+///
+/// The ceiling: until the lead stands here the first request waits
+/// `lead_hold`, this lead plus `TX_HOLD_MAX`. hpsdr-rs sets its count of open
+/// requests back to 0 when no answer came for 500 ms since the start of its
+/// transmission or its last answer, and then asks again; `lead_hold` stays well
+/// under that (the test holds it under 300 ms), so no request is asked twice.
+pub(crate) const HPSDR_TX_LEAD_MS: usize = 130;
+
+/// The lead the TX ring builds at an over's start for this radio software, in
+/// samples of the ring (48 kHz mono).
+pub(crate) fn tx_lead_samples(hpsdr_rs: bool) -> usize {
+    if hpsdr_rs { HPSDR_TX_LEAD_MS * 48 } else { 0 }
 }
 
 /// A TX_CHRONO request from Thetis, kept until there is audio for it (build
@@ -3094,6 +3412,13 @@ pub(crate) struct OverStats {
     held_max_ms: u64,
     silence_at_limit: u32,
     dropped_waiting: u32,
+    /// The lead this over waits for before its first answer, in samples, set
+    /// where the over begins (0: none, Thetis), and when it stood there or the
+    /// wait was given up, in ms after the first request (build 10 of 2.14.2);
+    /// `None` while nothing was answered.
+    lead_wanted: usize,
+    primed_after_ms: Option<u64>,
+    lead_given_up: bool,
 }
 
 /// How many requests at the start of an over are timed (build 194).
@@ -3153,7 +3478,20 @@ impl TxRing {
             waiting: VecDeque::new(),
             trx_off_seen: 0,
             hold_max: TX_HOLD_MAX,
+            lead: 0,
+            primed: false,
         }
+    }
+
+    /// The lead an over gathers before its first answer, in samples (0: none).
+    pub(crate) fn set_lead(&mut self, samples: usize) {
+        self.lead = samples;
+    }
+
+    /// How long the first request of an over waits for the lead: the lead's own
+    /// time, then the hold any request gets.
+    fn lead_hold(&self) -> std::time::Duration {
+        std::time::Duration::from_millis((self.lead / 48) as u64) + self.hold_max
     }
 
     /// A ring that publishes its length to `level` (build 193).
@@ -3192,6 +3530,15 @@ impl TxRing {
             // Old by definition: it belongs to the previous over.
             self.ring.clear();
             self.over = OverStats::default();
+            self.primed = false;
+            self.over.lead_wanted = self.lead;
+            // hpsdr-rs asks from its MOX on, before the client's first audio is
+            // here: those requests wait into this over, and its first request is
+            // the oldest of them, with nothing in the ring yet.
+            if let Some(w) = self.waiting.front() {
+                self.over.first_ready = Some(0);
+                self.over.first_request_at = Some(w.at);
+            }
         } else {
             // A late feed inside the over (build 192).
             if let Some(last) = self.last_feed {
@@ -3261,8 +3608,22 @@ impl TxRing {
     pub(crate) fn answer_ready(&mut self, now: Instant) -> Vec<(Waiting, Vec<f32>)> {
         let mut out = Vec::new();
         while let Some(&w) = self.waiting.front() {
-            let full = self.ring.len() >= w.n;
             let waited = now.saturating_duration_since(w.at);
+            // The over's lead first: nothing goes out before it stands here, or
+            // before the first request waited `lead_hold`.
+            if !self.primed {
+                if self.lead > 0 && self.ring.len() < self.lead && waited < self.lead_hold() {
+                    break;
+                }
+                self.primed = true;
+                if self.lead > 0 {
+                    self.over.lead_wanted = self.lead;
+                    self.over.primed_after_ms =
+                        self.over.first_request_at.map(|t| now.saturating_duration_since(t).as_millis() as u64);
+                    self.over.lead_given_up = self.ring.len() < self.lead;
+                }
+            }
+            let full = self.ring.len() >= w.n;
             if !full && waited < self.hold_max {
                 break;
             }
@@ -3295,12 +3656,15 @@ impl TxRing {
             self.trx_off_seen = count;
             self.drop_waiting();
             self.pending_pad = (0, 0);
+            self.primed = false;
         }
     }
 
-    /// When the oldest waiting request reaches `TX_HOLD_MAX`.
+    /// When the oldest waiting request reaches `TX_HOLD_MAX`, or, before the
+    /// over's lead stood here, `lead_hold`.
     pub(crate) fn next_deadline(&self) -> Option<Instant> {
-        self.waiting.front().map(|w| w.at + self.hold_max)
+        let hold = if self.primed || self.lead == 0 { self.hold_max } else { self.lead_hold() };
+        self.waiting.front().map(|w| w.at + hold)
     }
 
     /// What a request tells about the over when it comes: the lead at the
@@ -3355,6 +3719,14 @@ fn over_line(r: &OverReport) -> String {
     } else {
         seen.iter().map(|t| format!("+{}", t)).collect::<Vec<_>>().join(" ")
     };
+    // The lead an over gathers is the reserve here: "lead" is already the
+    // ring's level at the first request, further on in this line.
+    let lead = match (r.stats.lead_wanted, r.stats.primed_after_ms) {
+        (0, _) => "no reserve".to_string(),
+        (want, Some(after)) if r.stats.lead_given_up => format!("reserve of {} ms given up after {} ms", ms(want), after),
+        (want, Some(after)) => format!("reserve of {} ms there after {} ms", ms(want), after),
+        (want, None) => format!("reserve of {} ms, nothing answered", ms(want)),
+    };
     // The field-log line for the TX ring (builds 105, 183,
     // 185, 192, 193, 194).
     format!(
@@ -3362,7 +3734,7 @@ fn over_line(r: &OverReport) -> String {
          {} ms fed after its last request, {} ms taken after the last audio, {} ms left - dropped, \
          {} ms padded with silence before more audio came, in {} request(s), {} ms pushed out by newer audio, \
          {} feed gap(s) {} ms late in all, requests up to {} ms, lead {} ms at the first request and {} ms one second later, first requests at {} ms, \
-         held {} request(s) up to {} ms, {} answered with silence at the {} ms limit, {} dropped at TRX off or a new over",
+         held {} request(s) up to {} ms, {} answered with silence at the {} ms limit, {} dropped at TRX off or a new over, {}",
         opt(r.stats.first_ready),
         opt(r.stats.lowest),
         ms(r.stats.fed_after_take),
@@ -3382,7 +3754,8 @@ fn over_line(r: &OverReport) -> String {
         r.stats.silence_at_limit,
         // The hold as it runs: 150 ms written in the text until build 258.
         TX_HOLD_MAX.as_millis(),
-        r.stats.dropped_waiting
+        r.stats.dropped_waiting,
+        lead
     )
 }
 
@@ -3440,6 +3813,72 @@ fn send_tx_answers(chrono_bin_tx: &mpsc::Sender<Vec<u8>>, answers: Vec<(Waiting,
     }
 }
 
+/// TX audio requests left unanswered because no ThetisLink client holds the
+/// PTT, counted per transmission of the radio software. A request in a
+/// transmission in which one of ours already came through the gate is the tail
+/// of our own over (our PTT lets go first, the radio software stops a moment
+/// later): not answered either, and counted apart, so the field sees the tail
+/// as a line of its own instead of as a line that is missing.
+#[derive(Debug, Default)]
+struct UnkeyedAsks {
+    count: u32,
+    tail: u32,
+}
+
+/// What a transmission of the radio software left unanswered, at its end.
+#[derive(Debug, PartialEq, Eq)]
+struct UnansweredAtEnd {
+    /// Requests in a transmission no client of ours keyed.
+    unkeyed: Option<u32>,
+    /// Requests after our own over, in its tail.
+    tail: Option<u32>,
+}
+
+impl UnkeyedAsks {
+    /// One unanswered request. True for the first one counted in a
+    /// transmission no client of ours keyed: the line is said then.
+    fn ask(&mut self, asked_this_transmission: bool) -> bool {
+        if asked_this_transmission {
+            self.tail += 1;
+            return false;
+        }
+        self.count += 1;
+        self.count == 1
+    }
+
+    /// The radio software ended its transmission: the counts to say, once.
+    fn transmission_ended(&mut self) -> UnansweredAtEnd {
+        let n = std::mem::take(&mut self.count);
+        let t = std::mem::take(&mut self.tail);
+        UnansweredAtEnd { unkeyed: (n > 0).then_some(n), tail: (t > 0).then_some(t) }
+    }
+}
+
+/// The "TCI TRX" line: the radio software's state when it differs from ours,
+/// once until the two agree again. It remembers what the line last said, not
+/// what the radio software last reported: hpsdr-rs repeats its state every
+/// second, and a state that only becomes foreign on our side (our PTT lets go
+/// while it keeps transmitting) must still be said.
+#[derive(Debug, Default)]
+struct TrxLine {
+    said: Option<bool>,
+}
+
+impl TrxLine {
+    /// `on_air`: the radio software's state after this report; `ours`: our PTT.
+    fn note(&mut self, on_air: bool, ours: bool) -> Option<&'static str> {
+        if on_air == ours {
+            self.said = None;
+            return None;
+        }
+        if self.said == Some(on_air) {
+            return None;
+        }
+        self.said = Some(on_air);
+        Some(if on_air { "TX" } else { "RX" })
+    }
+}
+
 // --- WebSocket reader task ---
 
 async fn tci_reader_task(
@@ -3455,7 +3894,9 @@ async fn tci_reader_task(
     mut tx_audio_rx: mpsc::Receiver<Vec<f32>>,
     chrono_bin_tx: mpsc::Sender<Vec<u8>>,
     tx_ring_level: Arc<AtomicUsize>,
+    tx_lead: Arc<AtomicUsize>,
     tx_off_count: Arc<AtomicU64>,
+    tx_keyed_here: Arc<AtomicBool>,
 ) {
     // TX audio ring buffer for low-latency TX_CHRONO response
     let mut tx_ring = TxRing::with_level(tx_ring_level);
@@ -3471,12 +3912,16 @@ async fn tci_reader_task(
     let mut audio_rate: [crate::tci_audio_rate::AudioRate; 2] = Default::default();
     // The TRX-off count at the last TX_CHRONO line: one line per transmission.
     let mut chrono_said_at: Option<u64> = None;
+    // TX audio requests left unanswered in this transmission of the radio
+    // software (no client of ours keyed it): said once, counted at its end.
+    let mut unkeyed_asks = UnkeyedAsks::default();
     loop {
         // Drain any pending TX audio into ring buffer (non-blocking), and
         // answer the requests it is enough for, or that waited too long.
         while let Ok(samples) = tx_audio_rx.try_recv() {
             tx_ring.feed_and_report(&samples);
         }
+        tx_ring.set_lead(tx_lead.load(Ordering::Relaxed));
         tx_ring.note_trx_off(tx_off_count.load(Ordering::Relaxed));
         send_tx_answers(&chrono_bin_tx, tx_ring.answer_ready(Instant::now()));
         let deadline = tx_ring.next_deadline();
@@ -3529,6 +3974,13 @@ async fn tci_reader_task(
                                 // build 13): the server's TRX-off count does not see that.
                                 tx_ring.drop_waiting();
                                 chrono_said_at = None;
+                                let ended = unkeyed_asks.transmission_ended();
+                                if let Some(n) = ended.unkeyed {
+                                    dev_info!("TCI TX_CHRONO: {} request(s) left unanswered in a transmission no ThetisLink client keyed", n);
+                                }
+                                if let Some(n) = ended.tail {
+                                    dev_info!("TCI TX_CHRONO: {} request(s) after an over of our own left unanswered, in its tail", n);
+                                }
                             }
                             let _ = notify_tx.try_send(notif);
                         }
@@ -3631,6 +4083,15 @@ async fn tci_reader_task(
                         while let Ok(samples) = tx_audio_rx.try_recv() {
                             tx_ring.feed_and_report(&samples);
                         }
+                        // Keyed on the radio software itself, or by another
+                        // program: not ours to answer, not even with silence.
+                        // Nor the tail of our own over, which is counted apart.
+                        if !tx_keyed_here.load(Ordering::Relaxed) {
+                            if unkeyed_asks.ask(chrono_said_at.is_some()) {
+                                dev_info!("TCI TX_CHRONO: the radio software asks for TX audio while no ThetisLink client holds the PTT; not answered, so it keeps its own microphone");
+                            }
+                            continue;
+                        }
 
                         // Answer with audio, now or as soon as it comes; silence
                         // only after TX_HOLD_MAX (build 195).
@@ -3682,6 +4143,59 @@ pub(crate) fn merge_tune(rx: &mut [bool; 2], receiver: usize, active: bool) -> b
 mod tx_ring_tests {
     use super::*;
     use std::time::Duration;
+
+    /// The lead for hpsdr-rs (build 10 of 2.14.2): an over answers nothing until
+    /// 130 ms stand in the ring, then everything that waits at once; the next
+    /// over, after a TRX off, gathers its lead again, and one whose audio stops
+    /// short gives the wait up at `lead_hold`. Without a lead (Thetis) a request
+    /// the ring can answer goes at once.
+    #[test]
+    fn an_over_with_a_lead_answers_once_the_lead_stands_there() {
+        assert_eq!(tx_lead_samples(true), 130 * 48);
+        assert_eq!(tx_lead_samples(false), 0, "Thetis: no lead");
+        let ask = |at| Waiting { n: 480, at, sample_rate: 48_000, format: 3, channels: 2 };
+        let ms = |t: Instant, n: u64| t + Duration::from_millis(n);
+        let t0 = Instant::now();
+        let mut r = TxRing::new();
+        r.set_lead(tx_lead_samples(true));
+        // Over 1: hpsdr-rs asks 100 ms at once while the audio comes in.
+        r.feed(&[0.1; 960], t0);
+        for _ in 0..10 {
+            assert!(r.request(ask(t0)).is_empty(), "the lead is not there yet");
+        }
+        assert_eq!(r.next_deadline(), Some(ms(t0, 230)), "the lead's time, then the hold");
+        for i in 1..6 {
+            r.feed(&[0.1; 960], ms(t0, 20 * i));
+            assert!(r.answer_ready(ms(t0, 20 * i)).is_empty(), "{} ms in the ring", (i + 1) * 20);
+        }
+        r.feed(&[0.1; 960], ms(t0, 120));
+        let a = r.answer_ready(ms(t0, 120));
+        assert_eq!(a.len(), 10, "all that wait, at once");
+        assert!(a.iter().all(|(_, audio)| audio.iter().all(|&s| s == 0.1)), "audio, no silence");
+        assert_eq!(r.ring.len(), 7 * 960 - 4800, "40 ms stay");
+        assert_eq!(r.request(ask(ms(t0, 130))).len(), 1, "after the lead, answered at once");
+        // Over 2, after a pause alone: the lead again.
+        let t1 = ms(t0, 1_000);
+        let rep = r.feed(&[0.2; 960], t1).expect("a new over");
+        assert_eq!((rep.stats.lead_wanted, rep.stats.primed_after_ms, rep.stats.lead_given_up), (130 * 48, Some(120), false));
+        assert!(r.request(ask(t1)).is_empty(), "the second over waits for its lead too");
+        r.feed(&[0.2; 960], ms(t1, 20));
+        assert!(r.answer_ready(ms(t1, 229)).is_empty(), "still waiting");
+        let a = r.answer_ready(ms(t1, 230));
+        assert_eq!(a.len(), 1, "given up at lead_hold: what there is");
+        assert_eq!((r.over.primed_after_ms, r.over.lead_given_up), (Some(230), true));
+        // A TRX off and a new MOX too soon for a new over: the lead again as well.
+        r.note_trx_off(1);
+        r.feed(&[0.2; 960], ms(t1, 150));
+        assert!(r.request(ask(ms(t1, 150))).is_empty(), "after a TRX off, the lead again");
+        // No lead: Thetis's way, unchanged.
+        let mut thetis = TxRing::new();
+        thetis.feed(&[0.1; 960], t0);
+        assert_eq!(thetis.request(ask(t0)).len(), 1, "answered at once");
+        assert_eq!(thetis.next_deadline(), None);
+        let rep = thetis.feed(&[0.1; 960], ms(t0, 1_000)).unwrap();
+        assert_eq!((rep.stats.lead_wanted, rep.stats.primed_after_ms), (0, None));
+    }
 
     /// One over after another, without a restart: the report of the previous over
     /// and the drop of its leftover (build 105).
@@ -3947,6 +4461,9 @@ mod tx_ring_tests {
             held_max_ms: 115,
             silence_at_limit: 116,
             dropped_waiting: 117,
+            lead_wanted: 48 * 118,
+            primed_after_ms: Some(119),
+            lead_given_up: false,
         };
         let line = over_line(&OverReport { stats, left: 48 * 105 });
         assert_eq!(
@@ -3955,10 +4472,15 @@ mod tx_ring_tests {
              103 ms fed after its last request, 104 ms taken after the last audio, 105 ms left - dropped, \
              106 ms padded with silence before more audio came, in 107 request(s), 108 ms pushed out by newer audio, \
              109 feed gap(s) 110 ms late in all, requests up to 111 ms, lead 101 ms at the first request and 112 ms one second later, first requests at +0 +1 +113 ms, \
-             held 114 request(s) up to 115 ms, 116 answered with silence at the 100 ms limit, 117 dropped at TRX off or a new over"
+             held 114 request(s) up to 115 ms, 116 answered with silence at the 100 ms limit, 117 dropped at TRX off or a new over, \
+             reserve of 118 ms there after 119 ms"
         );
+        let given_up = over_line(&OverReport { stats: OverStats { lead_given_up: true, ..stats }, left: 0 });
+        assert!(given_up.ends_with(", reserve of 118 ms given up after 119 ms"));
+        let unanswered = over_line(&OverReport { stats: OverStats { primed_after_ms: None, ..stats }, left: 0 });
+        assert!(unanswered.ends_with(", reserve of 118 ms, nothing answered"));
         let none = over_line(&OverReport { stats: OverStats::default(), left: 0 });
-        assert!(none.starts_with("TX ring, previous over: - ms ready") && none.ends_with("first requests at - ms, held 0 request(s) up to 0 ms, 0 answered with silence at the 100 ms limit, 0 dropped at TRX off or a new over"));
+        assert!(none.starts_with("TX ring, previous over: - ms ready") && none.ends_with("first requests at - ms, held 0 request(s) up to 0 ms, 0 answered with silence at the 100 ms limit, 0 dropped at TRX off or a new over, no reserve"));
     }
 
     /// A second frame only when the ring stood below two frames and the jitter
@@ -3996,6 +4518,264 @@ mod tx_ring_tests {
         assert_eq!(body.matches("let mut tx_ring = TxRing::with_level(tx_ring_level);").count(), 1);
         assert!(!body.contains("let mut tx_ring = TxRing::new();"));
         assert_eq!(include_str!("ptt.rs").matches("self.tci.tx_ring_level()").count(), 1);
+        // The lead reaches the reader's ring: set from who the radio software is,
+        // read every turn of the reader, and gone with the reader. Pinned with
+        // the line next to each, so a move stays visible: the store after the
+        // identity is applied (before it, the lead runs one `Identity` behind),
+        // and the lead set before the TRX-off count is read.
+        assert_eq!(body.matches("self.tx_lead = Some(tx_lead.clone());").count(), 1);
+        assert_eq!(body.matches("lead.store(tx_lead_samples(self.sdr_identity.is_hpsdr_rs()), Ordering::Relaxed);").count(), 1);
+        assert_eq!(
+            body.matches(
+                "self.sdr_identity.apply(line);
+                info!(\"TCI: radio software: {}\", self.sdr_identity.line());
+                if let Some(lead) = &self.tx_lead {
+                    lead.store(tx_lead_samples(self.sdr_identity.is_hpsdr_rs()), Ordering::Relaxed);"
+            ).count(),
+            1
+        );
+        assert_eq!(body.matches("tx_ring.set_lead(tx_lead.load(Ordering::Relaxed));").count(), 1);
+        assert_eq!(
+            body.matches(
+                "        tx_ring.set_lead(tx_lead.load(Ordering::Relaxed));
+        tx_ring.note_trx_off(tx_off_count.load(Ordering::Relaxed));"
+            ).count(),
+            1
+        );
+        assert_eq!(body.matches("self.tx_lead = None;").count(), 1);
+        // A new over, and only a new over, arms the reserve again (in every
+        // feed it rearmed mid-over and held requests back at a low ring).
+        assert_eq!(body.matches("self.primed = false;").count(), 2, "a new over and a TRX off");
+        assert_eq!(
+            body.matches(
+                "        if new_over {
+            // Old by definition: it belongs to the previous over.
+            self.ring.clear();
+            self.over = OverStats::default();
+            self.primed = false;
+            self.over.lead_wanted = self.lead;"
+            ).count(),
+            1
+        );
+    }
+
+    /// The ceiling of the reserve: the first request of an over waits at most
+    /// `lead_hold`, and hpsdr-rs asks again after 500 ms without an answer.
+    #[test]
+    fn the_reserve_waits_well_under_the_point_where_hpsdr_rs_asks_again() {
+        let mut r = TxRing::new();
+        r.set_lead(tx_lead_samples(true));
+        assert!(r.lead_hold() < Duration::from_millis(300), "{:?}", r.lead_hold());
+        assert_eq!(r.lead_hold(), Duration::from_millis(230));
+    }
+
+    /// hpsdr-rs asks from its MOX on, before the client's first audio is here:
+    /// the over that audio starts counts from the oldest waiting request, and
+    /// says the reserve stood there (the field log of build 10 said "no answer"
+    /// in most overs). An over that answers nothing says so.
+    #[test]
+    fn requests_before_the_first_audio_belong_to_the_over_it_starts() {
+        let ask = |at| Waiting { n: 480, at, sample_rate: 48_000, format: 3, channels: 2 };
+        let ms = |t: Instant, n: u64| t + Duration::from_millis(n);
+        let t0 = Instant::now();
+        let mut r = TxRing::new();
+        r.set_lead(tx_lead_samples(true));
+        // A previous over, then its TRX off.
+        r.feed(&[0.1; 960], t0);
+        r.note_trx_off(1);
+        // The next MOX: three requests, the audio 40 ms after the first.
+        let t1 = ms(t0, 2_000);
+        for i in 0..3 {
+            assert!(r.request(ask(ms(t1, 10 * i))).is_empty());
+        }
+        r.feed(&[0.2; 960], ms(t1, 40)).expect("the audio starts a new over");
+        assert_eq!(r.over.lead_wanted, 130 * 48, "the reserve, from the over's start");
+        assert_eq!((r.over.first_ready, r.over.first_request_at), (Some(0), Some(t1)));
+        for i in 1..7 {
+            r.feed(&[0.2; 960], ms(t1, 40 + 20 * i));
+        }
+        let a = r.answer_ready(ms(t1, 160));
+        assert_eq!(a.len(), 3, "all that wait, once the reserve stands");
+        assert!(a.iter().all(|(_, audio)| audio.iter().all(|&s| s == 0.2)));
+        assert_eq!(r.request(ask(ms(t1, 170))).len(), 1);
+        assert_eq!(r.over.first_requests_seen, 1, "the request after it, timed from the oldest");
+        assert_eq!(r.over.first_requests[0], 170);
+        let rep = r.feed(&[0.3; 960], ms(t1, 2_000)).unwrap();
+        assert_eq!((rep.stats.primed_after_ms, rep.stats.lead_given_up), (Some(160), false));
+        assert!(over_line(&rep).ends_with(", reserve of 130 ms there after 160 ms"), "{}", over_line(&rep));
+        // An over whose requests a TRX off took before the reserve stood.
+        r.request(ask(ms(t1, 2_010)));
+        r.note_trx_off(2);
+        let rep = r.feed(&[0.4; 960], ms(t1, 4_000)).unwrap();
+        assert!(over_line(&rep).ends_with(", reserve of 130 ms, nothing answered"), "{}", over_line(&rep));
+        // Thetis: no reserve, from the over's start too.
+        let mut thetis = TxRing::new();
+        thetis.feed(&[0.1; 960], t0);
+        let rep = thetis.feed(&[0.1; 960], ms(t0, 1_000)).unwrap();
+        assert!(over_line(&rep).ends_with(", no reserve"));
+    }
+
+    /// A TX audio request is answered only while a ThetisLink client holds the
+    /// PTT: hpsdr-rs keyed on its own asks too, and in its Auto source any
+    /// answer, silence too, takes the place of its own microphone (field test
+    /// 2026-11-26: about half its chunks silent with a local headset).
+    #[test]
+    fn a_request_is_answered_only_while_a_client_of_ours_keys() {
+        let src = include_str!("tci.rs");
+        let body = &sdr_remote_core::source_text::production_code(src);
+        // One writer, the PTT's own: before anything else in `set_tx_active`.
+        assert_eq!(body.matches("tx_keyed_here.store(").count(), 1);
+        assert_eq!(
+            body.matches(
+                "    pub fn set_tx_active(&mut self, active: bool) {
+        self.tx_keyed_here.store(active, Ordering::Relaxed);"
+            ).count(),
+            1
+        );
+        // The reader gets the connection's flag, and asks it before a request
+        // reaches the ring.
+        assert_eq!(body.matches("self.tx_keyed_here.clone(),").count(), 1);
+        // It starts unset: a connection made during a local over does not answer.
+        assert_eq!(body.matches("tx_keyed_here: Arc::new(AtomicBool::new(false)),").count(), 1);
+        // The gate, its count and its way out as one block: without the
+        // `continue` the request reaches the ring and is answered after all.
+        let gate = body
+            .find(
+                "                        if !tx_keyed_here.load(Ordering::Relaxed) {
+                            if unkeyed_asks.ask(chrono_said_at.is_some()) {
+                                dev_info!(\"TCI TX_CHRONO: the radio software asks for TX audio while no ThetisLink client holds the PTT; not answered, so it keeps its own microphone\");
+                            }
+                            continue;
+                        }",
+            )
+            .expect("the gate");
+        let request = body.find("send_tx_answers(&chrono_bin_tx, tx_ring.request(waiting));").unwrap();
+        let chrono = body.find("STREAM_TYPE_TX_CHRONO => {").unwrap();
+        assert!(chrono < gate && gate < request, "inside the request's arm, before the ring");
+        // And above the line of the first request: below it, `chrono_said_at`
+        // would be set for a transmission keyed elsewhere too, and the gate
+        // would take every local over for the tail of ours.
+        let first = body.find("if chrono_said_at != Some(said_at) {").unwrap();
+        assert!(gate < first, "the gate before the line that marks a request of ours");
+        assert_eq!(body.matches("tx_keyed_here.load(").count(), 1);
+        // Both counts live for the reader, declared before its loop: inside
+        // it, they would start over at every message.
+        let reader = body.find("async fn tci_reader_task(").unwrap();
+        let reader_loop = reader + body[reader..].find("
+    loop {
+").unwrap();
+        for decl in ["let mut chrono_said_at: Option<u64> = None;", "let mut unkeyed_asks = UnkeyedAsks::default();"] {
+            let at = body.find(decl).expect(decl);
+            assert!(reader < at && at < reader_loop, "{decl} before the reader's loop");
+            assert_eq!(body.matches(decl).count(), 1, "{decl} once: a second inside the loop would start over at every message");
+        }
+        // The counts are said at the radio software's own end of a
+        // transmission, in the arm that empties the waiting requests.
+        let ended = body
+            .find(
+                "                                tx_ring.drop_waiting();
+                                chrono_said_at = None;
+                                let ended = unkeyed_asks.transmission_ended();
+                                if let Some(n) = ended.unkeyed {
+                                    dev_info!(\"TCI TX_CHRONO: {} request(s) left unanswered in a transmission no ThetisLink client keyed\", n);
+                                }
+                                if let Some(n) = ended.tail {
+                                    dev_info!(\"TCI TX_CHRONO: {} request(s) after an over of our own left unanswered, in its tail\", n);
+                                }",
+            )
+            .expect("the counts at the end");
+        let off_arm = body.find("if let TciNotification::Trx { active: false, .. } = notif {").unwrap();
+        assert!(off_arm < ended && ended < reader_loop + body[reader_loop..].find("Ok(Message::Binary(data)) =>").unwrap());
+        // The PTT sets it on the same side of the TRX command as `tx_active`,
+        // and the hard gate clears it with `tx_active`.
+        let ptt = include_str!("ptt.rs");
+        assert_eq!(
+            ptt.matches(
+                "        self.tci.set_tx_active(is_tx);
+        // TCI: use ,tci source so Thetis takes audio from TCI stream"
+            ).count(),
+            1
+        );
+        assert_eq!(
+            ptt.matches(
+                "                self.ptt_active.store(false, Ordering::Relaxed);
+                self.tci.set_tx_active(false);
+                self.tci.send(\"TRX:0,false;\").await;"
+            ).count(),
+            1
+        );
+    }
+
+    /// The tail of our own over is no transmission keyed elsewhere: the radio
+    /// software asks once more after our PTT let go (field 2026-11-26 17:51:31).
+    /// That is not said as one, and is counted apart, so the field sees it as a
+    /// line. A local over is said once and counted at its end; the next
+    /// transmission starts from zero.
+    #[test]
+    fn only_a_transmission_nothing_was_answered_in_is_said_and_counted() {
+        let ended = |unkeyed, tail| UnansweredAtEnd { unkeyed, tail };
+        // The tail of a ThetisLink over.
+        let mut asks = UnkeyedAsks::default();
+        assert!(!asks.ask(true));
+        assert!(!asks.ask(true));
+        assert_eq!(asks.transmission_ended(), ended(None, Some(2)));
+        // A local over: said at the first request, counted at the end.
+        assert!(asks.ask(false));
+        assert!(!asks.ask(false));
+        assert!(!asks.ask(false));
+        assert_eq!(asks.transmission_ended(), ended(Some(3), None));
+        assert_eq!(asks.transmission_ended(), ended(None, None), "said once");
+        // A second local over right after: said again, counted from zero.
+        assert!(asks.ask(false));
+        assert_eq!(asks.transmission_ended(), ended(Some(1), None));
+        // And a ThetisLink over after it: only its tail.
+        assert!(!asks.ask(true));
+        assert_eq!(asks.transmission_ended(), ended(None, Some(1)));
+        assert_eq!(asks.transmission_ended(), ended(None, None));
+    }
+
+    /// "TCI TRX" says a state of the radio software that differs from ours,
+    /// once until the two agree again: hpsdr-rs repeats its state every second,
+    /// and a state that becomes foreign on our side is said too.
+    #[test]
+    fn the_trx_line_says_a_foreign_state_once() {
+        // A local over: TX once, its repeats not, its end not (ours is RX too).
+        let mut l = TrxLine::default();
+        assert_eq!(l.note(true, false), Some("TX"));
+        assert_eq!(l.note(true, false), None, "a repeat");
+        assert_eq!(l.note(false, false), None, "the end");
+        // A second local over after it: said again.
+        assert_eq!(l.note(true, false), Some("TX"));
+        assert_eq!(l.note(false, false), None);
+        // Our own over and its echo: nothing; then our PTT lets go while the
+        // radio software keeps transmitting: TX once, its repeats not.
+        assert_eq!(l.note(false, true), Some("RX"), "keyed, the report not there yet");
+        assert_eq!(l.note(true, true), None, "the echo");
+        assert_eq!(l.note(true, true), None);
+        assert_eq!(l.note(true, false), Some("TX"), "we let go and it goes on");
+        assert_eq!(l.note(true, false), None);
+        assert_eq!(l.note(false, false), None);
+        // We key and it reports off without ever reporting on: RX once.
+        let mut l = TrxLine::default();
+        assert_eq!(l.note(false, true), Some("RX"));
+        assert_eq!(l.note(false, true), None, "a repeat");
+        // It stops while our PTT holds: RX once.
+        let mut l = TrxLine::default();
+        assert_eq!(l.note(true, true), None);
+        assert_eq!(l.note(false, true), Some("RX"));
+        assert_eq!(l.note(false, true), None);
+        // The reader passes the state after this report, the line keeps its
+        // words and level, and a link-down forgets what it said.
+        let src = include_str!("tci.rs");
+        let body = &sdr_remote_core::source_text::production_code(src);
+        let update = body.find("self.thetis_tx_active = self.thetis_trx_rx.iter().any(|&t| t);").unwrap();
+        let line = body
+            .find("if let Some(state) = self.trx_line.note(self.thetis_tx_active, self.tx_active) {\n                    info!(\"TCI TRX: {}\", state);")
+            .expect("the line");
+        assert!(update < line);
+        assert_eq!(body.matches("self.trx_line.note(").count(), 1);
+        assert_eq!(body.matches("            trx_line: TrxLine::default(),").count(), 1, "a connection starts having said nothing");
+        assert_eq!(body.matches("        self.thetis_tx_active = false;\n        self.trx_line = TrxLine::default();").count(), 1);
     }
 
     /// Silence handed out while the ring is empty counts as a gap only when

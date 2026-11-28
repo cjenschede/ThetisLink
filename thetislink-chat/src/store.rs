@@ -218,8 +218,65 @@ impl Store {
             log::info!("messages.edited_at added to an existing store");
         }
 
+        // Up to which message each station has read (2.14.2-dev build 21): the
+        // count behind every client's "(N)", the same on all of them because it
+        // lives here. Keyed on the station from the ticket, like consent. Said
+        // when it is new, as the columns above are.
+        let has_read_marks = conn
+            .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'read_marks'")?
+            .exists([])?;
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS read_marks (
+                station_id   INTEGER PRIMARY KEY,
+                last_read_id INTEGER NOT NULL,
+                at           INTEGER NOT NULL
+            )",
+            [],
+        )?;
+        if !has_read_marks {
+            log::info!("read_marks added to the store");
+        }
+
         crate::postbox::init(&conn)?;
         Ok(Self { conn })
+    }
+
+    // ---- what a station has read ----------------------------------------
+
+    /// The newest message there is, 0 for none.
+    fn newest_id(&self) -> rusqlite::Result<i64> {
+        self.conn.query_row("SELECT COALESCE(MAX(id), 0) FROM messages", [], |r| r.get(0))
+    }
+
+    /// How many messages of others this station has not read. A station
+    /// without a mark gets one at the newest message: it starts with nothing
+    /// unread, rather than with the whole history the day this came in.
+    pub fn unread_of(&self, station_id: i64, now: i64) -> rusqlite::Result<i64> {
+        let newest = self.newest_id()?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO read_marks (station_id, last_read_id, at) VALUES (?1, ?2, ?3)",
+            params![station_id, newest, now],
+        )?;
+        self.conn.query_row(
+            "SELECT COUNT(*) FROM messages
+             WHERE id > (SELECT last_read_id FROM read_marks WHERE station_id = ?1)
+               AND (station_id IS NULL OR station_id != ?1)",
+            params![station_id],
+            |r| r.get(0),
+        )
+    }
+
+    /// Read up to `id`: the mark only goes forward, and never past the newest
+    /// message there is. Returns what is still unread.
+    pub fn mark_read(&self, station_id: i64, id: i64, now: i64) -> rusqlite::Result<i64> {
+        let upto = id.min(self.newest_id()?).max(0);
+        self.conn.execute(
+            "INSERT INTO read_marks (station_id, last_read_id, at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(station_id) DO UPDATE SET
+               last_read_id = MAX(last_read_id, excluded.last_read_id), at = excluded.at",
+            params![station_id, upto, now],
+        )?;
+        self.unread_of(station_id, now)
     }
 
     // ---- consent -------------------------------------------------------
@@ -271,6 +328,8 @@ impl Store {
         )?;
         self.conn
             .execute("DELETE FROM consent WHERE station_id = ?1", params![station_id])?;
+        self.conn
+            .execute("DELETE FROM read_marks WHERE station_id = ?1", params![station_id])?;
         info!("station {}: left the chat, {} message(s) anonymised", station_id, n);
         Ok(n)
     }
@@ -284,6 +343,8 @@ impl Store {
             .execute("DELETE FROM messages WHERE station_id = ?1", params![station_id])?;
         self.conn
             .execute("DELETE FROM consent WHERE station_id = ?1", params![station_id])?;
+        self.conn
+            .execute("DELETE FROM read_marks WHERE station_id = ?1", params![station_id])?;
         info!("station {}: left the chat, {} message(s) deleted", station_id, n);
         Ok(n)
     }
@@ -640,6 +701,38 @@ mod tests {
     }
 
     const T: i64 = 1_700_000_000;
+
+    /// What a station has not read, the same on every client because it is
+    /// kept here: a new station starts at nothing unread; messages of others
+    /// count, its own do not; reading only goes forward and never past the
+    /// newest message; leaving forgets the mark.
+    #[test]
+    fn a_station_reads_once_for_all_its_clients() {
+        let s = store();
+        s.give_consent(7, "PA0ABC", 1, T).unwrap();
+        s.give_consent(8, "PA1XYZ", 1, T).unwrap();
+        s.post(8, "PA1XYZ", "old", None, T).unwrap();
+        assert_eq!(s.unread_of(7, T).unwrap(), 0, "the history before the first look is not news");
+        let a = s.post(8, "PA1XYZ", "one", None, T + 1).unwrap();
+        s.post(7, "PA0ABC", "my own", None, T + 2).unwrap();
+        let b = s.post(8, "PA1XYZ", "two", None, T + 3).unwrap();
+        assert_eq!(s.unread_of(7, T + 4).unwrap(), 2, "two of others, not my own");
+        assert_eq!(s.unread_of(7, T + 5).unwrap(), 2, "asked again: the same, on another client too");
+        assert_eq!(s.mark_read(7, a, T + 6).unwrap(), 1, "read up to the first");
+        assert_eq!(s.mark_read(7, a - 1, T + 7).unwrap(), 1, "a mark only goes forward");
+        assert_eq!(s.mark_read(7, b + 100, T + 8).unwrap(), 0, "never past the newest");
+        s.post(8, "PA1XYZ", "three", None, T + 9).unwrap();
+        assert_eq!(s.unread_of(7, T + 10).unwrap(), 1, "the one after the mark, which did not run ahead");
+        s.withdraw(7).unwrap();
+        let left: i64 = s.conn.query_row("SELECT COUNT(*) FROM read_marks WHERE station_id = 7", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0, "leaving forgets what was read");
+        // The other way of leaving, the one that leaves nothing behind.
+        s.give_consent(8, "PA1XYZ", 1, T).unwrap();
+        s.unread_of(8, T).unwrap();
+        s.withdraw_and_delete(8).unwrap();
+        let left: i64 = s.conn.query_row("SELECT COUNT(*) FROM read_marks WHERE station_id = 8", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0, "leaving with the messages forgets it too");
+    }
 
     #[test]
     fn consent_is_recorded_and_read_back() {

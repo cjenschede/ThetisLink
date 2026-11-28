@@ -16,6 +16,10 @@ use egui::{ViewportBuilder, ViewportId};
 
 use super::ServerApp;
 
+/// The chat window's ViewportId source: the window and the check whether it
+/// is looked at read the same one.
+const CHAT_VIEWPORT: &str = "thetislink_chat";
+
 impl ServerApp {
     /// The button, for the top bar. Carries the unread count, because a channel
     /// nobody opens is as empty as no channel at all.
@@ -54,8 +58,11 @@ impl ServerApp {
             .and_then(|s| s.relay_status.get())
             .and_then(|h| h.snapshot().chat_ticket);
         let relay_url = self.relay_url.clone();
+        // Read only while its window is in front: a server stands unattended.
+        let looked_at = self.show_chat_window
+            && sdr_remote_chat::ChatPanel::window_looked_at(ctx, ViewportId::from_hash_of(CHAT_VIEWPORT));
         self.chat
-            .tick(&relay_url, ticket.as_deref(), self.show_chat_window);
+            .tick(&relay_url, ticket.as_deref(), self.show_chat_window, looked_at);
 
         if !self.show_chat_window {
             return;
@@ -88,7 +95,7 @@ impl ServerApp {
         }
         let mut closed = false;
         ctx.show_viewport_immediate(
-            ViewportId::from_hash_of("thetislink_chat"),
+            ViewportId::from_hash_of(CHAT_VIEWPORT),
             vb,
             |ctx, _class| {
                 // Back to SYSTEM points on the way in (see the builder above).
@@ -106,7 +113,10 @@ impl ServerApp {
                     return;
                 }
                 // No server to ask: this IS the server.
-                self.chat.render_body(ctx, &files, &sdr_remote_chat::ServerSide::default());
+                self.chat.render_body(ctx, &files, &sdr_remote_chat::ServerSide {
+                    this_is_the_server: true,
+                    ..Default::default()
+                });
             },
         );
         // An answer folded away is written down straight away. The server has

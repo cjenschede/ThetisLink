@@ -115,6 +115,14 @@ data class SdrUiState(
     val filterHighHz: Int = 0,
     val thetisConfigured: Boolean = true,
     val thetisStarting: Boolean = false,
+    /** What the radio software behind the server takes (the bridge's
+     *  `radio_takes_*`, from one source with the desktop); false greys it out. */
+    val radioTakesPower: Boolean = true,
+    val radioTakesThetisAutostart: Boolean = true,
+    val radioTakesDiversity: Boolean = true,
+    /** The radio software's name ("hpsdr" or "Thetis"), from the bridge: one
+     *  source with the desktop. */
+    val radioSoftwareName: String = "Thetis",
     /// The Thetis TUNE button, from the bridge's machine (2.13.3 build 4):
     /// what it shows, the PA going to standby first, and whether it can be pressed.
     val thetisTuneShown: Boolean = false,
@@ -145,6 +153,8 @@ data class SdrUiState(
     val tunerConnected: Boolean = false,
     val tunerState: Int = 0,
     val tunerCanTune: Boolean = false,
+    // Every tuner's live yellow wire and five settings (the server's tuner packet).
+    val tunersLive: List<uniffi.sdr_remote.BridgeTunerLive> = emptyList(),
     // SPE Expert
     val speConnected: Boolean = false,
     val speState: Int = 0,

@@ -15,16 +15,18 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 /// suffix "#N" picks the **N-th** (1-based) device that matches the name -
 /// needed when two radios have an identically named USB audio device
 /// (e.g. 2× "USB Audio CODEC"). No suffix = #1 (first match) = unchanged behaviour.
-/// Example config: `yaesu2_audio=USB Audio CODEC#2`.
-fn parse_device_pattern(pattern: &str) -> (String, usize) {
+/// Example config: `yaesu2_audio=USB Audio CODEC#2`. The third value says
+/// whether the conf named the position itself: only then may two candidates
+/// be told apart by it (`nth_device`).
+fn parse_device_pattern(pattern: &str) -> (String, usize, bool) {
     if let Some((name, idx)) = pattern.rsplit_once('#') {
         if let Ok(n) = idx.trim().parse::<usize>() {
             if n >= 1 {
-                return (name.to_string(), n);
+                return (name.to_string(), n, true);
             }
         }
     }
-    (pattern.to_string(), 1)
+    (pattern.to_string(), 1, false)
 }
 
 /// The device name inside a Windows endpoint name, or the whole thing when
@@ -60,6 +62,51 @@ fn device_core_name(full: &str) -> &str {
     }
 }
 
+/// A Windows sound device name as it is compared once the name as saved is not
+/// there: lower case, and without the number Windows puts before the device
+/// (`sdr_remote_core::device_name`, the rule the desktop client uses too).
+/// Windows hands that number out again when the USB device comes back on
+/// another socket or hub (field 2026-11-26: "2-" became "5-").
+fn name_key(full: &str) -> String {
+    sdr_remote_core::device_name::without_windows_number(full).to_lowercase()
+}
+
+/// The `pos`-th (1-based) of `names` that contains `needle`: first as written,
+/// then by `name_key`. By key, more than one candidate without an explicit
+/// position (`#N` in the conf) is not a choice this side may make: two radios
+/// with the same device would then be a guess, so it is `Ambiguous`.
+fn nth_device(names: &[String], needle: &str, pos: usize, explicit_pos: bool) -> DeviceMatch {
+    let lower = needle.to_lowercase();
+    if lower.is_empty() {
+        return DeviceMatch::None;
+    }
+    if let Some(i) = names.iter().enumerate().filter(|(_, n)| n.to_lowercase().contains(&lower)).map(|(i, _)| i).nth(pos.saturating_sub(1)) {
+        return DeviceMatch::AsSaved(i);
+    }
+    let key = name_key(needle);
+    let by_key: Vec<usize> = names.iter().enumerate().filter(|(_, n)| name_key(n).contains(&key)).map(|(i, _)| i).collect();
+    if !explicit_pos && by_key.len() > 1 {
+        return DeviceMatch::Ambiguous(by_key.len());
+    }
+    match by_key.get(pos.saturating_sub(1)) {
+        Some(&i) => DeviceMatch::Renumbered(i),
+        None => DeviceMatch::None,
+    }
+}
+
+/// What `nth_device` found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DeviceMatch {
+    /// Under the name as saved.
+    AsSaved(usize),
+    /// Under the same name with another Windows number.
+    Renumbered(usize),
+    /// That many devices fit once the number is left out, and the conf does not say which.
+    Ambiguous(usize),
+    None,
+}
+
+
 /// Which of the three rules found the output device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OutputMatch {
@@ -75,6 +122,8 @@ enum OutputMatch {
 struct OutputChoice {
     index: usize,
     step: OutputMatch,
+    /// Found under another Windows number than the one saved (`name_key`).
+    renumbered: bool,
 }
 
 /// Pick the output endpoint for a configured pattern, out of the names the host
@@ -93,29 +142,32 @@ struct OutputChoice {
 /// could only ever work on a device that names both ends identically; on
 /// everything Windows names by role it silently found nothing, and the operator
 /// got no modulation while the right endpoint sat in the list (2026-08-20).
-fn choose_output(names: &[String], pat_name: &str, pos: usize) -> Option<OutputChoice> {
-    let nth = |needle: &str| -> Option<usize> {
-        let needle = needle.to_lowercase();
-        if needle.is_empty() {
-            return None;
-        }
-        names
-            .iter()
-            .enumerate()
-            .filter(|(_, n)| n.to_lowercase().contains(&needle))
-            .map(|(i, _)| i)
-            .nth(pos.saturating_sub(1))
-    };
-    if let Some(index) = nth(pat_name) {
-        return Some(OutputChoice { index, step: OutputMatch::Exact });
+///
+/// Rules 1 and 2 also find the device under another Windows number
+/// (`nth_device`); `renumbered` says so. More than one candidate by name
+/// without a `#N` is `Err` with their count: a guess there could send one
+/// radio's audio to another's codec.
+fn choose_output(names: &[String], pat_name: &str, pos: usize, explicit_pos: bool) -> Result<Option<OutputChoice>, usize> {
+    match nth_device(names, pat_name, pos, explicit_pos) {
+        DeviceMatch::AsSaved(index) => return Ok(Some(OutputChoice { index, step: OutputMatch::Exact, renumbered: false })),
+        DeviceMatch::Renumbered(index) => return Ok(Some(OutputChoice { index, step: OutputMatch::Exact, renumbered: true })),
+        DeviceMatch::Ambiguous(n) => return Err(n),
+        DeviceMatch::None => {}
     }
     let core = device_core_name(pat_name);
     if !core.eq_ignore_ascii_case(pat_name) {
-        if let Some(index) = nth(core) {
-            return Some(OutputChoice { index, step: OutputMatch::SameDevice });
+        match nth_device(names, core, pos, explicit_pos) {
+            DeviceMatch::AsSaved(index) => return Ok(Some(OutputChoice { index, step: OutputMatch::SameDevice, renumbered: false })),
+            DeviceMatch::Renumbered(index) => return Ok(Some(OutputChoice { index, step: OutputMatch::SameDevice, renumbered: true })),
+            DeviceMatch::Ambiguous(n) => return Err(n),
+            DeviceMatch::None => {}
         }
     }
-    nth("usb audio codec").map(|index| OutputChoice { index, step: OutputMatch::Codec })
+    // The long-standing fallback, unchanged: the `pos`-th plain codec.
+    Ok(match nth_device(names, "usb audio codec", pos, true) {
+        DeviceMatch::AsSaved(index) | DeviceMatch::Renumbered(index) => Some(OutputChoice { index, step: OutputMatch::Codec, renumbered: false }),
+        _ => None,
+    })
 }
 
 /// An empty device list in the platform's own words, and its usual cause: one
@@ -153,6 +205,15 @@ pub(super) fn device_not_found(kind: &str, wanted: &str, pos: usize, available: 
     }
 }
 
+/// More than one device fits once Windows' number is left out, and the conf
+/// does not say which (`#N`): said with the candidates, so the operator can
+/// pick one in the settings instead of a radio getting another's audio.
+pub(super) fn device_ambiguous(kind: &str, wanted: &str, n: usize, available: &[String]) -> String {
+    format!(
+        "{kind} device '{wanted}' is not there under that name, and {n} devices fit without Windows' number: not guessed; choose it again in the settings. Present: {available:?}"
+    )
+}
+
 /// Build a cpal input capture stream that feeds into an existing tokio sender.
 pub(super) fn build_capture_stream(
     device_pattern: &str,
@@ -166,8 +227,7 @@ pub(super) fn build_capture_stream(
     channel: u8,
 ) -> Result<(cpal::Stream, u32), String> {
     let host = cpal::default_host();
-    let (pat_name, pos) = parse_device_pattern(device_pattern);
-    let pat = pat_name.to_lowercase();
+    let (pat_name, pos, explicit) = parse_device_pattern(device_pattern);
     // Collect first, so a failure can say what WAS there. Picking straight out
     // of the iterator consumed the only list we had, and then the message could
     // only repeat the name we asked for.
@@ -175,12 +235,15 @@ pub(super) fn build_capture_stream(
         .map_err(|e| format!("enumerate input devices: {}", e))?
         .collect();
     let names: Vec<String> = devices.iter().map(|d| d.name().unwrap_or_default()).collect();
-    let idx = names.iter()
-        .enumerate()
-        .filter(|(_, n)| n.to_lowercase().contains(&pat))
-        .map(|(i, _)| i)
-        .nth(pos - 1)
-        .ok_or_else(|| device_not_found("input", &pat_name, pos, &names))?;
+    let idx = match nth_device(&names, &pat_name, pos, explicit) {
+        DeviceMatch::AsSaved(i) => i,
+        DeviceMatch::Renumbered(i) => {
+            info!("{} audio input '{}' found under another Windows number: '{}'", prefix, pat_name, names[i]);
+            i
+        }
+        DeviceMatch::Ambiguous(n) => return Err(device_ambiguous("input", &pat_name, n, &names)),
+        DeviceMatch::None => return Err(device_not_found("input", &pat_name, pos, &names)),
+    };
     let device = devices.into_iter().nth(idx).expect("index from this list");
 
     let device_name = device.name().unwrap_or_default();
@@ -252,7 +315,7 @@ pub(super) fn build_output_stream(
     prefix: &str,
 ) -> Result<(cpal::Stream, u32), String> {
     let host = cpal::default_host();
-    let (pat_name, pos) = parse_device_pattern(device_pattern);
+    let (pat_name, pos, explicit) = parse_device_pattern(device_pattern);
     // Per-radio output device. When two radios both report as
     // "USB Audio CODEC" (edge-case 6) the TX path MUST match the output device
     // that belongs to THIS radio - otherwise radio-1's TX audio goes to
@@ -267,7 +330,11 @@ pub(super) fn build_output_stream(
         .map(|d| d.name().unwrap_or_default())
         .collect();
 
-    let choice = choose_output(&names, &pat_name, pos);
+    let choice = choose_output(&names, &pat_name, pos, explicit)
+        .map_err(|n| device_ambiguous("output", &pat_name, n, &names))?;
+    if let Some(c) = choice.as_ref().filter(|c| c.renumbered) {
+        info!("{} audio output '{}' found under another Windows number: '{}'", prefix, pat_name, names[c.index]);
+    }
     if let Some(step) = choice.as_ref().map(|c| c.step) {
         if step != OutputMatch::Exact {
             log::debug!(
@@ -511,7 +578,7 @@ mod output_choice_tests {
     #[test]
     fn the_capture_name_finds_the_playback_end_of_the_same_box() {
         let out = names(&["Speakers (2- USB Audio Device)", "Speakers (Realtek)"]);
-        let c = choose_output(&out, "Microfoon (2- USB Audio Device)", 1).expect("found");
+        let c = choose_output(&out, "Microfoon (2- USB Audio Device)", 1, false).unwrap().expect("found");
         assert_eq!(c.index, 0);
         assert_eq!(c.step, OutputMatch::SameDevice);
     }
@@ -521,7 +588,7 @@ mod output_choice_tests {
     #[test]
     fn an_explicit_choice_is_taken_as_given() {
         let out = names(&["Speakers (Realtek)", "Speakers (2- USB Audio Device)"]);
-        let c = choose_output(&out, "Speakers (2- USB Audio Device)", 1).expect("found");
+        let c = choose_output(&out, "Speakers (2- USB Audio Device)", 1, false).unwrap().expect("found");
         assert_eq!(c.index, 1);
         assert_eq!(c.step, OutputMatch::Exact);
     }
@@ -531,7 +598,7 @@ mod output_choice_tests {
     #[test]
     fn the_codec_case_still_matches_first_time() {
         let out = names(&["USB Audio CODEC", "Speakers (Realtek)"]);
-        let c = choose_output(&out, "USB Audio CODEC", 1).expect("found");
+        let c = choose_output(&out, "USB Audio CODEC", 1, false).unwrap().expect("found");
         assert_eq!(c.index, 0);
         assert_eq!(c.step, OutputMatch::Exact);
     }
@@ -541,18 +608,62 @@ mod output_choice_tests {
     #[test]
     fn the_position_still_tells_two_identical_codecs_apart() {
         let out = names(&["USB Audio CODEC", "USB Audio CODEC"]);
-        assert_eq!(choose_output(&out, "USB Audio CODEC", 1).unwrap().index, 0);
-        assert_eq!(choose_output(&out, "USB Audio CODEC", 2).unwrap().index, 1);
-        assert!(choose_output(&out, "USB Audio CODEC", 3).is_none());
+        assert_eq!(choose_output(&out, "USB Audio CODEC", 1, true).unwrap().unwrap().index, 0);
+        assert_eq!(choose_output(&out, "USB Audio CODEC", 2, true).unwrap().unwrap().index, 1);
+        assert!(choose_output(&out, "USB Audio CODEC", 3, true).unwrap().is_none());
     }
 
     /// Last resort, unchanged: an unknown name falls back to a plain codec.
     #[test]
     fn an_unknown_name_falls_back_to_the_codec() {
         let out = names(&["USB Audio CODEC"]);
-        let c = choose_output(&out, "Something Else", 1).expect("found");
+        let c = choose_output(&out, "Something Else", 1, false).unwrap().expect("found");
         assert_eq!(c.step, OutputMatch::Codec);
-        assert!(choose_output(&names(&["Speakers (Realtek)"]), "Something Else", 1).is_none());
+        assert!(choose_output(&names(&["Speakers (Realtek)"]), "Something Else", 1, false).unwrap().is_none());
+    }
+
+    /// Windows hands out another number before the device when it comes back
+    /// on another USB socket (field 2026-11-26: "2-" became "5-"). The device is
+    /// found under its name without that number, and it is said so; the name as
+    /// saved is still tried first. Both ends: input (`nth_device`) and output.
+    #[test]
+    fn a_device_is_found_under_another_windows_number() {
+        use super::{name_key, nth_device, parse_device_pattern, DeviceMatch};
+        assert_eq!(name_key("Microfoon (5- USB Audio CODEC )"), "microfoon (usb audio codec )");
+        assert_eq!(name_key("Microfoon (2- USB Audio CODEC )"), name_key("Microfoon (5- USB Audio CODEC )"));
+        assert_eq!(name_key("12- USB Audio Device"), "usb audio device", "the bracketed part on its own");
+        assert_eq!(name_key("IN 1-2 (5- BEHRINGER UMC 202HD 192k)"), "in 1-2 (behringer umc 202hd 192k)", "1-2 is no number of Windows");
+        assert_eq!(name_key("Speakers (Realtek)"), "speakers (realtek)");
+        let inputs = names(&["Microfoon (5- USB Audio Device)", "Microfoon (5- USB Audio CODEC )", "Microfoon (Realtek High Definition Audio)"]);
+        assert_eq!(nth_device(&inputs, "Microfoon (5- USB Audio CODEC )", 1, false), DeviceMatch::AsSaved(1));
+        assert_eq!(nth_device(&inputs, "Microfoon (2- USB Audio CODEC )", 1, false), DeviceMatch::Renumbered(1));
+        assert_eq!(nth_device(&inputs, "Microfoon (2- USB Audio Device)", 1, false), DeviceMatch::Renumbered(0));
+        assert_eq!(nth_device(&inputs, "Microfoon (2- Something Else)", 1, false), DeviceMatch::None);
+        let out = names(&["Luidsprekers (Realtek High Definition Audio)", "Luidsprekers (5- USB Audio Device)", "Luidsprekers (5- USB Audio CODEC )"]);
+        let c = choose_output(&out, "Luidsprekers (2- USB Audio CODEC )", 1, false).unwrap().expect("found");
+        assert_eq!((c.index, c.step, c.renumbered), (2, OutputMatch::Exact, true));
+        // "Same device as the input", under another number.
+        let c = choose_output(&out, "Microfoon (2- USB Audio Device)", 1, false).unwrap().expect("found");
+        assert_eq!((c.index, c.step, c.renumbered), (1, OutputMatch::SameDevice, true));
+        let c = choose_output(&out, "Luidsprekers (5- USB Audio Device)", 1, false).unwrap().expect("found");
+        assert!(!c.renumbered, "found as saved");
+        assert_eq!(parse_device_pattern("USB Audio CODEC#2"), ("USB Audio CODEC".to_string(), 2, true));
+        assert_eq!(parse_device_pattern("Microfoon (2- USB Audio CODEC )"), ("Microfoon (2- USB Audio CODEC )".to_string(), 1, false));
+    }
+
+    /// Two radios with the same device, both renumbered: the conf does not say
+    /// which, so nothing is guessed. With a position (`#N`) the operator did say.
+    #[test]
+    fn two_renumbered_twins_are_not_guessed() {
+        use super::{nth_device, DeviceMatch};
+        let inputs = names(&["Microfoon (5- USB Audio CODEC )", "Microfoon (6- USB Audio CODEC )"]);
+        assert_eq!(nth_device(&inputs, "Microfoon (2- USB Audio CODEC )", 1, false), DeviceMatch::Ambiguous(2));
+        assert_eq!(nth_device(&inputs, "Microfoon (2- USB Audio CODEC )", 2, true), DeviceMatch::Renumbered(1));
+        assert_eq!(nth_device(&inputs, "Microfoon (6- USB Audio CODEC )", 1, false), DeviceMatch::AsSaved(1), "as saved still wins");
+        let out = names(&["Luidsprekers (5- USB Audio CODEC )", "Luidsprekers (6- USB Audio CODEC )"]);
+        assert_eq!(choose_output(&out, "Luidsprekers (2- USB Audio CODEC )", 1, false).err(), Some(2));
+        let msg = super::device_ambiguous("output", "Luidsprekers (2- USB Audio CODEC )", 2, &out);
+        assert!(msg.contains("not guessed") && msg.contains("(6- USB Audio CODEC )"), "{msg}");
     }
 }
 
@@ -722,7 +833,7 @@ mod device_message_tests {
                 let rx = y.audio_rx.lock().ok().and_then(|mut a| a.take())?; \
                 Some((rx, y.capture_rate.clone(), y.status_arc())) }});");
             assert_eq!(net.matches(&block).count(), 1, "{radio}: its own capture");
-            let call = format!("start, audio_stats, server_start, {slot}, {radio}_status)");
+            let call = format!("start, audio_stats, server_start, {slot}, {radio}_status, rx_gains)");
             assert_eq!(net.matches(&call).count(), 1, "{radio}: its own slot");
         }
     }

@@ -7,7 +7,7 @@
 //! and updates the local state optimistically.
 
 use log::{debug, info};
-use crate::tci::TciConnection;
+use crate::tci::{agc_gain_in_range, sql_level_from_db, sql_level_to_db, TciConnection};
 use crate::tci_parser::mode_u8_to_str;
 use std::time::Instant;
 
@@ -71,8 +71,9 @@ impl TciConnection {
     }
 
     pub async fn set_vfo_b_freq(&mut self, hz: u64) {
-        // TCI: receiver 0 channel 1, or receiver 1 channel 0 depending on Thetis config
-        let cmd = format!("VFO:0,1,{};", hz);
+        // Thetis: VFO B of receiver 0. hpsdr-rs: its extra receiver's VFO A.
+        let (receiver, channel) = self.sdr_identity.rx2_vfo();
+        let cmd = format!("VFO:{},{},{};", receiver, channel, hz);
         debug!("TCI: set VFO B = {} Hz", hz);
         self.send(&cmd).await;
     }
@@ -151,9 +152,10 @@ impl TciConnection {
         self.agc_mode = mode;
     }
 
-    pub async fn set_agc_gain(&mut self, gain: u8) {
-        let cmd = format!("agc_gain:0,{};", gain);
-        self.send(&cmd).await;
+    /// `gain` in dB, kept in `AGC_GAIN_DB` (see `agc_gain_in_range`).
+    pub async fn set_agc_gain(&mut self, gain: i16) {
+        let gain = agc_gain_in_range(gain);
+        self.send(&format!("agc_gain:0,{};", gain)).await;
         self.agc_gain = gain;
     }
 
@@ -187,10 +189,11 @@ impl TciConnection {
         self.sql_enable = on;
     }
 
-    pub async fn set_sql_level(&mut self, level: i16) {
-        let cmd = format!("sql_level:0,{};", level);
-        self.send(&cmd).await;
-        self.sql_level = level as u8;
+    /// `level`: the clients' slider, 0..160 (see `sql_level_to_db`).
+    pub async fn set_sql_level(&mut self, level: u16) {
+        let db = sql_level_to_db(level);
+        self.send(&format!("sql_level:0,{};", db)).await;
+        self.sql_level = sql_level_from_db(db);
     }
 
     pub async fn set_nb_enable(&mut self, on: bool) {
@@ -271,9 +274,10 @@ impl TciConnection {
         self.rx2_agc_mode = mode;
     }
 
-    pub async fn set_rx2_agc_gain(&mut self, gain: u8) {
-        let cmd = format!("agc_gain:1,{};", gain);
-        self.send(&cmd).await;
+    /// `gain` in dB, kept in `AGC_GAIN_DB` (see `agc_gain_in_range`).
+    pub async fn set_rx2_agc_gain(&mut self, gain: i16) {
+        let gain = agc_gain_in_range(gain);
+        self.send(&format!("agc_gain:1,{};", gain)).await;
         self.rx2_agc_gain = gain;
     }
 
@@ -283,10 +287,11 @@ impl TciConnection {
         self.rx2_sql_enable = on;
     }
 
-    pub async fn set_rx2_sql_level(&mut self, level: i16) {
-        let cmd = format!("sql_level:1,{};", level);
-        self.send(&cmd).await;
-        self.rx2_sql_level = level as u8;
+    /// `level`: the clients' slider, 0..160 (see `sql_level_to_db`).
+    pub async fn set_rx2_sql_level(&mut self, level: u16) {
+        let db = sql_level_to_db(level);
+        self.send(&format!("sql_level:1,{};", db)).await;
+        self.rx2_sql_level = sql_level_from_db(db);
     }
 
     pub async fn set_rx2_nb_enable(&mut self, on: bool) {
@@ -434,7 +439,11 @@ impl TciConnection {
         // Stock .14/.15 supports vfo_sync_ex without advertising the cap.
         let cmd = format!("vfo_sync_ex:{};", enabled);
         self.send(&cmd).await;
-        self.vfo_sync_on = enabled;
+        // Optimistic for Thetis, which takes it. hpsdr-rs does not (1d9619c),
+        // and a sync it does not have would mirror VFO A into RX2.
+        if !self.sdr_identity.is_hpsdr_rs() {
+            self.vfo_sync_on = enabled;
+        }
     }
 
     pub async fn set_fm_deviation(&mut self, rx: u32, hz: u32) {

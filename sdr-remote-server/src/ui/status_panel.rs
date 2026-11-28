@@ -22,6 +22,7 @@ use egui::{Color32, RichText};
 
 use crate::audio_stats::StatusPanelShared;
 use crate::session::{ClientSnapshot, ConnectAttempt};
+use sdr_remote_core::tuner_settings::TunerSetting;
 
 /// Snapshot cache: on contention for the SessionManager lock (try_lock
 /// fails) we previously rendered a 1-line "(snapshot busy...)" placeholder.
@@ -155,7 +156,7 @@ pub fn render_status_panel(
     // ── 2. TCI connection ────────────────────────────────────────────────
     let (tci_connected, tci_age) = shared.tci.snapshot(server_start);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Thetis:").strong());
+        ui.label(RichText::new(format!("{}:", sdr_remote_core::radio_software::name(shared.tci.hpsdr_rs.load(Ordering::Relaxed)))).strong());
         if configured.is_some_and(|c| !c.thetis) {
             // No TCI address: not a fault, so not red (build 269).
             ui.colored_label(Color32::from_rgb(130, 130, 130), "Not configured");
@@ -416,6 +417,9 @@ pub fn render_status_panel(
     // A radio that also keys on a line of its USB port (build 296). And the
     // lead in its sound card, in the developer mode only (builds 278, 296).
     for (i, radio) in shared.radios.get().into_iter().flatten().enumerate() {
+        if radio.is_some() {
+            render_rx_gain_row(ui, i, &shared.rx_gains);
+        }
         render_port_trouble(ui, i, radio.as_deref());
         render_line_keyed(ui, i, radio.as_deref());
         if sdr_remote_core::dev_mode::is_on() {
@@ -428,16 +432,7 @@ pub fn render_status_panel(
     // Open/closed state is persisted in the config so it survives a restart.
     sdr_remote_theme::rule(ui);
     let current_expanded = crate::config::load().mcp2221_section_expanded;
-    if super::chevron_label(
-        ui,
-        current_expanded,
-        RichText::new("MCP2221A tuner bridges").strong(),
-    )
-    .clicked()
-    {
-        crate::config::save_mcp2221_section_expanded(!current_expanded);
-    }
-    if current_expanded {
+    if sdr_remote_theme::fold(ui, current_expanded, RichText::new("MCP2221A tuner bridges").strong(), |ui| {
         ui.indent("mcp2221_section", |ui| {
             // Per-tuner rows. The number of slots equals the number of
             // entries in `config.tuners` (1..=`MAX_TUNERS`). Empty Vec =
@@ -487,6 +482,8 @@ pub fn render_status_panel(
             sdr_remote_theme::rule(ui);
             render_board_scan_section(ui);
         });
+    }) {
+        crate::config::save_mcp2221_section_expanded(!current_expanded);
     }
 }
 
@@ -665,28 +662,24 @@ fn render_tuner_detector_row(
         // apply to the live bridge AND persist to config so they survive a
         // restart.
         ui.horizontal(|ui| {
-            let slot = inst.slot_index();
             ui.label("Threshold:");
             let mut v = snap.threshold_v;
             if ui
-                .add(egui::Slider::new(&mut v, 0.5..=4.5).suffix(" V"))
+                .add(egui::Slider::new(&mut v, range(TunerSetting::Threshold)).step_by(TunerSetting::Threshold.step() as f64).suffix(" V"))
                 .changed()
             {
-                bridge.set_threshold_v(v);
-                persist_threshold_v(slot, v);
+                inst.apply_setting(TunerSetting::Threshold, v);
             }
         });
         // Hysteresis slider - width of the dead-band around the threshold (V).
         ui.horizontal(|ui| {
-            let slot = inst.slot_index();
             ui.label("Hysteresis:");
             let mut v = snap.hysteresis_v;
             if ui
-                .add(egui::Slider::new(&mut v, 0.1..=2.0).suffix(" V"))
+                .add(egui::Slider::new(&mut v, range(TunerSetting::Hysteresis)).step_by(TunerSetting::Hysteresis.step() as f64).suffix(" V"))
                 .changed()
             {
-                bridge.set_hysteresis_v(v);
-                persist_hysteresis_v(slot, v);
+                inst.apply_setting(TunerSetting::Hysteresis, v);
             }
         });
         // Tune timing - how long the start button stays pressed at least, how
@@ -695,7 +688,6 @@ fn render_tuner_detector_row(
         // above. The slider sets the value roughly; the field next to it takes
         // an exact value (click and type).
         ui.horizontal(|ui| {
-            let slot = inst.slot_index();
             ui.label("Min press:");
             let max = crate::mcp2221_debug::MIN_PRESS_MAX_MS;
             let mut v = snap.min_press_ms;
@@ -707,12 +699,10 @@ fn render_tuner_detector_row(
                 .add(egui::DragValue::new(&mut v).range(0..=max).speed(1.0).suffix(" ms"))
                 .on_hover_text(hover);
             if slider.changed() || field.changed() {
-                bridge.set_min_press_ms(v);
-                persist_min_press_ms(slot, v);
+                inst.apply_setting(TunerSetting::MinPress, v as f32);
             }
         });
         ui.horizontal(|ui| {
-            let slot = inst.slot_index();
             ui.label("Min tune time:");
             let max = crate::mcp2221_debug::MIN_TUNE_MAX_MS;
             let mut v = snap.min_tune_ms;
@@ -724,12 +714,10 @@ fn render_tuner_detector_row(
                 .add(egui::DragValue::new(&mut v).range(0..=max).speed(10.0).suffix(" ms"))
                 .on_hover_text(hover);
             if slider.changed() || field.changed() {
-                bridge.set_min_tune_ms(v);
-                persist_min_tune_ms(slot, v);
+                inst.apply_setting(TunerSetting::MinTune, v as f32);
             }
         });
         ui.horizontal(|ui| {
-            let slot = inst.slot_index();
             ui.label("Tuned below:");
             let max = crate::mcp2221_debug::TUNED_BELOW_MAX_V;
             let mut v = snap.tuned_below_v;
@@ -747,8 +735,7 @@ fn render_tuner_detector_row(
                 )
                 .on_hover_text(hover);
             if slider.changed() || field.changed() {
-                bridge.set_tuned_below_v(v);
-                persist_tuned_below_v(slot, v);
+                inst.apply_setting(TunerSetting::TunedBelow, v);
             }
         });
         // Computed edges, in V - what the bridge will compare each sample to.
@@ -973,57 +960,11 @@ fn board_program_result_state(
         .clone()
 }
 
-/// Persist a tuner slot's switch threshold (V). Saves silently (no
-/// auto-restart): `set_threshold_v` already updates the live bridge so the
-/// new value is effective immediately. Uses `modify_config` so the load /
-/// mutate / save sequence is atomic under `CONFIG_LOCK` - preventing the
-/// build-58 RMW race from being reintroduced via the UI slider.
-fn persist_threshold_v(slot: usize, v: f32) {
-    crate::config::modify_config(|config| {
-        if slot < config.tuners.len() {
-            config.tuners[slot].threshold_v = v;
-        }
-    });
-}
-
-/// Persist a tuner slot's hysteresis (V). Same locking story as
-/// `persist_threshold_v`.
-fn persist_hysteresis_v(slot: usize, v: f32) {
-    crate::config::modify_config(|config| {
-        if slot < config.tuners.len() {
-            config.tuners[slot].hysteresis_v = v;
-        }
-    });
-}
-
-/// Persist a tuner slot's minimum press (ms). Same locking story as
-/// `persist_threshold_v`.
-fn persist_min_press_ms(slot: usize, ms: u32) {
-    crate::config::modify_config(|config| {
-        if slot < config.tuners.len() {
-            config.tuners[slot].min_press_ms = ms;
-        }
-    });
-}
-
-/// Persist a tuner slot's minimum tune time (ms). Same locking story as
-/// `persist_threshold_v`.
-fn persist_min_tune_ms(slot: usize, ms: u32) {
-    crate::config::modify_config(|config| {
-        if slot < config.tuners.len() {
-            config.tuners[slot].min_tune_ms = ms;
-        }
-    });
-}
-
-/// Persist a tuner slot's "tuned below" level (V). Same locking story as
-/// `persist_threshold_v`.
-fn persist_tuned_below_v(slot: usize, v: f32) {
-    crate::config::modify_config(|config| {
-        if slot < config.tuners.len() {
-            config.tuners[slot].tuned_below_v = v;
-        }
-    });
+/// The range of a tuner setting as a slider takes it (`tuner_settings`, the
+/// one source the bridge clamps to as well).
+fn range(setting: TunerSetting) -> std::ops::RangeInclusive<f32> {
+    let (lo, hi) = setting.range();
+    lo..=hi
 }
 
 /// Heuristic: pick the cosmetic [`TunerModel`] from a freshly-programmed USB
@@ -1741,6 +1682,87 @@ fn render_port_trouble(ui: &mut egui::Ui, index: usize, radio: Option<&crate::ya
             Color32::from_rgb(255, 170, 40),
             format!("Yaesu {}: {}", index + 1, rust_i18n::t!(key)),
         );
+    }
+}
+
+/// "Yaesu N receive gain": the slider in dB, the level button and what it found,
+/// and back to the model's default (build 18). The gain takes effect at once (the
+/// radio's audio loop reads it); it is saved when the slider is let go, when the
+/// level button has found one, and at "Default".
+fn render_rx_gain_row(ui: &mut egui::Ui, index: usize, gains: &crate::yaesu_rx_gain::RxGains) {
+    use sdr_remote_core::yaesu_rx_gain::{self as g, Levelled};
+    let save = |index: usize, db: Option<f32>| {
+        let saved = crate::config::modify_config(|c| if index == 0 { c.yaesu_rx_gain_db = db } else { c.yaesu2_rx_gain_db = db });
+        let how = if saved { "saved" } else { "in use, NOT saved" };
+        match db {
+            Some(d) => log::info!("Yaesu {} receive gain: {:+.1} dB {}", index + 1, d, how),
+            None => log::info!("Yaesu {} receive gain: back to the model's default, {}", index + 1, how),
+        }
+    };
+    let found_id = egui::Id::new(("yaesu_rx_gain_found", index));
+    // A press with nobody listening to the radio gives up and says so.
+    gains.check_levelling(index, std::time::Instant::now());
+    if let Some(found) = gains.take_levelled(index, std::time::Instant::now()) {
+        let text = match found {
+            Levelled::Gain { db, peak_dbfs } => {
+                // The button only measured: the gain is set here, with its line.
+                gains.set(index, Some(db));
+                log::info!("Yaesu {} receive gain: the level button heard {:.1} dBFS and set {:+.1} dB", index + 1, peak_dbfs, db);
+                save(index, Some(db));
+                rust_i18n::t!("srv_rx_gain_levelled", peak = format!("{:.1}", peak_dbfs), gain = format!("{:+.1}", db)).to_string()
+            }
+            Levelled::TooQuiet { peak_dbfs } => {
+                log::info!("Yaesu {} receive gain: the level button heard no station ({:.1} dBFS); the gain stays", index + 1, peak_dbfs);
+                rust_i18n::t!("srv_rx_gain_too_quiet", peak = format!("{:.1}", peak_dbfs)).to_string()
+            }
+            Levelled::NoAudio => {
+                log::info!("Yaesu {} receive gain: the level button got no audio from the radio (nobody listening); the gain stays", index + 1);
+                rust_i18n::t!("srv_rx_gain_no_audio").to_string()
+            }
+        };
+        ui.data_mut(|d| d.insert_temp(found_id, text));
+    }
+    let (mut db, is_default) = gains.db(index);
+    ui.horizontal(|ui| {
+        ui.label(rust_i18n::t!("srv_rx_gain", n = index + 1).to_string())
+            .on_hover_text(rust_i18n::t!("srv_rx_gain_hover").to_string());
+        let resp = ui.add(egui::Slider::new(&mut db, g::MIN_DB..=g::MAX_DB).step_by(g::STEP_DB as f64).suffix(" dB"))
+            .on_hover_text(rust_i18n::t!("srv_rx_gain_hover").to_string());
+        if resp.changed() {
+            // The slider wins over a measurement that is still listening, and
+            // the line of the last finding no longer says what stands.
+            gains.stop_levelling(index);
+            gains.set(index, Some(db));
+            ui.data_mut(|d| d.remove::<String>(found_id));
+        }
+        // Saved when let go, and only if a value was really set: a press and
+        // release without a move leaves the model's default as it is.
+        let set = !gains.db(index).1;
+        if set && (resp.drag_stopped() || (resp.changed() && !resp.dragged())) {
+            save(index, Some(g::clamp_db(db)));
+        }
+        if is_default {
+            ui.label(RichText::new(rust_i18n::t!("srv_rx_gain_default").to_string()).weak());
+        } else if ui.button(rust_i18n::t!("srv_rx_gain_reset").to_string())
+            .on_hover_text(rust_i18n::t!("srv_rx_gain_reset_hover").to_string()).clicked()
+        {
+            gains.stop_levelling(index);
+            gains.set(index, None);
+            ui.data_mut(|d| d.remove::<String>(found_id));
+            save(index, None);
+        }
+        if gains.is_levelling(index) {
+            ui.label(RichText::new(rust_i18n::t!("srv_rx_gain_listening").to_string()).weak());
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+        } else if ui.button(rust_i18n::t!("srv_rx_gain_level").to_string())
+            .on_hover_text(rust_i18n::t!("srv_rx_gain_level_hover").to_string()).clicked()
+        {
+            ui.data_mut(|d| d.remove::<String>(found_id));
+            gains.start_levelling(index);
+        }
+    });
+    if let Some(text) = ui.data(|d| d.get_temp::<String>(found_id)) {
+        ui.label(RichText::new(text).size(11.0).weak());
     }
 }
 

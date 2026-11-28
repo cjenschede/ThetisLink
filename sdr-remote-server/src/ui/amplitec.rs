@@ -328,11 +328,9 @@ pub(super) fn render_amplitec_panel(
     // Power-limit table (below Port B, just like in the client - but here
     // EDITABLE, because the config belongs to the Amplitec hardware on the server).
     ui.add_space(6.0);
-    egui::CollapsingHeader::new(
-        RichText::new(rust_i18n::t!("srv_power_cap_table").to_string()).strong(),
-    )
-    .default_open(false)
-    .show(ui, |ui| {
+    let id = ui.make_persistent_id("srv_amplitec_power_cap");
+    let open = ui.ctx().data_mut(|d| *d.get_temp_mut_or(id, false));
+    if sdr_remote_theme::fold(ui, open, RichText::new(rust_i18n::t!("srv_power_cap_table").to_string()).strong(), |ui| {
         egui::Grid::new("srv_amplitec_power_grid")
             .striped(true)
             .min_col_width(40.0)
@@ -363,7 +361,9 @@ pub(super) fn render_amplitec_panel(
                 .size(10.0)
                 .color(Color32::from_rgb(160, 160, 160)),
         );
-    });
+    }) {
+        ui.ctx().data_mut(|d| d.insert_temp(id, !open));
+    }
 
     // Rename dialog (modal) - appears above the panel as long as
     // `rename_state()` is Some. Open via right-click on an
@@ -372,7 +372,8 @@ pub(super) fn render_amplitec_panel(
 
     // Log (collapsible, toggled via header checkbox)
     if *show_log {
-        ui.add_space(4.0);
+        // No space above the line: under the power-cap table's fold it would
+        // be a second line just under that one's.
         sdr_remote_theme::rule(ui);
         egui::ScrollArea::vertical()
             .stick_to_bottom(true)

@@ -288,7 +288,8 @@ impl SdrRemoteApp {
             tx_filter_low_hz: 0,
             tx_filter_high_hz: 0,
             tx_filter_supported: false,
-            tx_filter_initialized: false,
+            tx_filter_seeded: None,
+            tx_filter_edited_at: None,
             last_tx_follow_sent: None,
             tx_follow_last_send_at: None,
             // Seeded from what the server said last time, not assumed. See the
@@ -298,6 +299,10 @@ impl SdrRemoteApp {
             // Not seeded from disk: the toggle it guards already sits behind
             // `thetis_configured`, so a bare install never shows it either way.
             dx_cluster_available: true,
+            radio_is_hpsdr_rs: false,
+            radio_name_is_hpsdr_rs: false,
+            server_signed_agc_gain: false,
+            live_buffers: Default::default(),
             thetis_starting: false,
             spectrum_enabled: config.spectrum_enabled,
             spectrum_bins: Vec::new(),
@@ -496,6 +501,8 @@ impl SdrRemoteApp {
             tuner_state: 0,
             tuner_can_tune: false,
             tuner_tune_freq: 0,
+            tuners_live: Vec::new(),
+            tuner_edit: None,
             spe_connected: false,
             spe_state: 0,
             spe_band: 0,

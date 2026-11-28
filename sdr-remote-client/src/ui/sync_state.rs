@@ -7,6 +7,15 @@
 
 use super::*;
 
+/// How long after a TCI control is changed here the server's values for the
+/// controls are not taken, so the echo of an older value cannot undo the change.
+const TCI_ACCEPT_AFTER: std::time::Duration = std::time::Duration::from_millis(1000);
+
+/// The same for the mode, on the same stamp: the mode follows the server
+/// sooner. It can be no longer than `TCI_ACCEPT_AFTER`, for only the controls
+/// block clears the stamp; a longer one would end there unseen.
+const MODE_ACCEPT_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Content fingerprint of a pushed blob. Cheaper to keep than the blob itself, and
 /// all we need to know: "is this the same list I already parsed?"
 fn blob_hash(text: &str) -> u64 {
@@ -643,7 +652,7 @@ impl SdrRemoteApp {
         }
         // Accept mode from server only if no recent local change
         let mode_accept = self.tci_control_changed_at
-            .map_or(true, |t| t.elapsed().as_millis() > 500);
+            .map_or(true, |t| t.elapsed() > MODE_ACCEPT_AFTER);
         if mode_accept && state.mode != self.mode {
             self.filter_changed_at = None; // accept new filter values on mode change
             self.mode = state.mode;
@@ -795,6 +804,10 @@ impl SdrRemoteApp {
             self.filter_high_hz = state.filter_high_hz;
         }
         self.thetis_starting = state.thetis_starting;
+        self.radio_is_hpsdr_rs = state.radio_is_hpsdr_rs;
+        self.radio_name_is_hpsdr_rs = state.radio_name_is_hpsdr_rs;
+        self.server_signed_agc_gain = state.server_signed_agc_gain;
+        self.live_buffers.feed(&state, Instant::now());
         // The TUNE button follows Thetis (2.13.3 build 1), not its own last
         // press: after a link that dropped, or with a second client, it showed
         // TUNE off over a carrier that was on. A second after a press of our
@@ -802,9 +815,10 @@ impl SdrRemoteApp {
         // The rule, the PA bypass and the PA after a TUNE that ended
         // elsewhere: `sdr_remote_logic::tune_button`, via `tick_thetis_tune`.
         self.tick_thetis_tune(&state);
-        // TCI controls - suppress server sync for 500ms after local change
+        // TCI controls: the server's values are not taken within
+        // `TCI_ACCEPT_AFTER` of a change made here.
         let tci_accept = self.tci_control_changed_at
-            .map_or(true, |t| t.elapsed().as_millis() > 1000);
+            .map_or(true, |t| t.elapsed() > TCI_ACCEPT_AFTER);
         if tci_accept {
             self.tci_control_changed_at = None;
             self.agc_mode = state.agc_mode;
@@ -1032,17 +1046,25 @@ impl SdrRemoteApp {
             self.last_vrx2_autotune_hz = state.vrx2_autotune_freq_hz;
             self.vrx2_freq_hz = state.vrx2_autotune_freq_hz;
         }
-        // TX modulation filter: mirror server-reported support + value. Seed the
-        // editable fields once from the first push so they show the real band.
+        // TX modulation filter: mirror server-reported support + value. The
+        // editable fields follow the server's pair whenever it changes (until
+        // 2.14.2-dev build 3 only its first push of the process, so a filter
+        // changed in the radio software or a second session showed the old
+        // one), except within a second of an edit here.
         self.tx_filter_supported = state.tx_filter_supported;
-        if state.tx_filter_supported && !self.tx_filter_initialized {
-            self.tx_filter_initialized = true;
-            self.tx_filter_low_hz = state.tx_filter_low_hz;
-            self.tx_filter_high_hz = state.tx_filter_high_hz;
+        let seed = TxFilterSeed {
+            seeded: self.tx_filter_seeded,
+            server: state.tx_filter_supported.then_some((state.tx_filter_low_hz, state.tx_filter_high_hz)),
+            editing: self.tx_filter_edited_at.is_some_and(|t| t.elapsed().as_millis() < 1000),
+        };
+        self.tx_filter_seeded = seed.seeded_after();
+        if let Some((low, high)) = seed.take() {
+            self.tx_filter_low_hz = low;
+            self.tx_filter_high_hz = high;
         }
         // Follow-RX: while enabled, keep TX = RX filter. The TX filter is a
         // POSITIVE audio passband (Thetis applies the sideband per mode);
-        // `rx_to_tx_band` converts the RX edges, incl. the straddle-zero case
+        // `filter_fit::tx_band_from_edges` converts the RX edges, incl. the straddle-zero case
         // for AM/SAM/FM so a symmetric band doesn't collapse to zero width.
         // Rate-limited to ~7/s so a spectrum drag doesn't spam Thetis with
         // tx_filter_band_ex; the dedupe still guarantees the final value lands.
@@ -1054,7 +1076,7 @@ impl SdrRemoteApp {
                 if ready {
                     self.last_tx_follow_sent = Some(cur);
                     self.tx_follow_last_send_at = Some(Instant::now());
-                    let (tlo, thi) = rx_to_tx_band(cur.0, cur.1);
+                    let (tlo, thi) = sdr_remote_core::filter_fit::tx_band_from_edges(cur.0, cur.1);
                     let _ = self.cmd_tx.send(Command::SetTxFilter(tlo, thi));
                 }
             }
@@ -1273,6 +1295,12 @@ impl SdrRemoteApp {
         self.tuner_connected = state.tuner_connected;
         self.tuner_state = state.tuner_state;
         self.tuner_can_tune = state.tuner_can_tune;
+        self.tuners_live = state.tuners_live.clone();
+        // No tuners (the link went, another server): a slider that was held
+        // when it went does not keep its own value into the next session.
+        if self.tuners_live.is_empty() {
+            self.tuner_edit = None;
+        }
         // Track tune frequency: on real tune (TUNING -> DONE_OK) or first
         // done-state after connect (tune_freq still 0). Ignores the fake
         // IDLE -> done-state transitions from the server's stale override.
@@ -1862,6 +1890,77 @@ fn parse_numbered_menu(body: &str) -> Vec<yaesu_menu::MenuItem> {
         .collect()
 }
 
+/// The TX filter fields and the server's pair, one frame. The fields take the
+/// pair whenever it differs from the last one taken (a profile switch in the
+/// radio software, a second session), but not within a second of an edit
+/// here, so an echo cannot pull a field back. An edit forgets the last pair
+/// taken, so a value the radio software refuses springs back after that
+/// second.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TxFilterSeed {
+    /// The pair the fields last took (None: none since the session or the edit).
+    seeded: Option<(i32, i32)>,
+    /// The server's pair, None while it reports no TX filter (also after a
+    /// lost session: `forget_session` clears the support).
+    server: Option<(i32, i32)>,
+    /// Within a second of an edit here.
+    editing: bool,
+}
+
+impl TxFilterSeed {
+    /// The pair the fields take this frame, if any.
+    fn take(self) -> Option<(i32, i32)> {
+        match self.server {
+            Some(pair) if self.seeded != Some(pair) && !self.editing => Some(pair),
+            _ => None,
+        }
+    }
+
+    /// What `tx_filter_seeded` holds after this frame.
+    fn seeded_after(self) -> Option<(i32, i32)> {
+        match self.server {
+            None => None,
+            Some(_) => self.take().or(self.seeded),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tx_filter_seed_tests {
+    use super::TxFilterSeed;
+
+    /// The fields follow the server's pair: the first push, every change
+    /// after it, and again after a lost session; never within a second of an
+    /// edit here.
+    #[test]
+    fn the_fields_take_the_servers_pair_when_it_changes() {
+        let s = |seeded, server, editing| TxFilterSeed { seeded, server, editing };
+        assert_eq!(s(None, Some((50, 3000)), false).take(), Some((50, 3000)), "the first push");
+        assert_eq!(s(Some((50, 3000)), Some((50, 3000)), false).take(), None, "unchanged");
+        assert_eq!(s(Some((50, 3000)), Some((100, 2800)), false).take(), Some((100, 2800)),
+            "a profile switch in the radio software (2026-11-24: the fields kept 0 and 0)");
+        assert_eq!(s(Some((50, 3000)), Some((100, 2800)), true).take(), None, "within a second of an edit");
+        assert_eq!(s(None, Some((50, 3000)), true).take(), None, "an edit, the echo not yet back");
+        assert_eq!(s(None, Some((50, 3000)), false).take(), Some((50, 3000)),
+            "after the edit's second: the server's pair, also when it refused the edit");
+        assert_eq!(s(Some((50, 3000)), None, false).take(), None, "no TX filter: nothing taken");
+        assert_eq!(s(Some((50, 3000)), None, false).seeded_after(), None,
+            "a lost session forgets the pair, so the next session's first push is taken");
+        assert_eq!(s(Some((50, 3000)), Some((100, 2800)), true).seeded_after(), Some((50, 3000)));
+        assert_eq!(s(Some((50, 3000)), Some((100, 2800)), false).seeded_after(), Some((100, 2800)));
+
+        let src = include_str!("sync_state.rs");
+        let src = &src[..src.find("struct TxFilterSeed {").unwrap()];
+        assert_eq!(src.matches("self.tx_filter_seeded = seed.seeded_after();").count(), 1);
+        assert_eq!(src.matches("if let Some((low, high)) = seed.take() {").count(), 1);
+        assert_eq!(src.matches("self.tx_filter_seeded =").count(), 1, "one writer here");
+        assert_eq!(src.matches("seeded: self.tx_filter_seeded,\n            server: state.tx_filter_supported.then_some((state.tx_filter_low_hz, state.tx_filter_high_hz)),\n            editing: self.tx_filter_edited_at.is_some_and(|t| t.elapsed().as_millis() < 1000),").count(), 1, "built from the session, the server's pair and the edit window");
+        let screen = include_str!("thetis_screen.rs");
+        assert_eq!(screen.matches("self.tx_filter_edited_at = Some(Instant::now());\n                    self.tx_filter_seeded = None;").count(), 1,
+            "an edit forgets the pair taken");
+    }
+}
+
 /// One Amplitec position change as the client sees it (build 233).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct AmplitecMove {
@@ -1893,6 +1992,62 @@ mod amplitec_move_tests {
         let src = &src[..src.find("mod amplitec_move_tests").unwrap()];
         assert_eq!(src.matches("if (AmplitecMove { was: old_a, now: state.amplitec_switch_a }).switched() {").count(), 1);
         assert_eq!(src.matches("if (AmplitecMove { was: old_b, now: state.amplitec_switch_b }).switched() {").count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod agc_gain_back_tests {
+    /// The AGC gain the server reports reaches the sliders with its sign, as
+    /// the engine read it: the last step of its way back (the server's push is
+    /// pinned in its `tci.rs`, the engine's read in `buffer_view.rs`).
+    #[test]
+    fn the_screen_takes_the_agc_gain_as_the_engine_read_it() {
+        let src = &sdr_remote_core::source_text::production_code(include_str!("sync_state.rs"));
+        assert_eq!(src.matches("            self.agc_gain = state.agc_gain;\n").count(), 1);
+        assert_eq!(src.matches("            self.rx2_agc_gain = state.rx2_agc_gain;\n").count(), 1);
+        // The floor the server allows comes with it, outside the window, and
+        // every control spans the one range.
+        assert_eq!(src.matches("        self.server_signed_agc_gain = state.server_signed_agc_gain;\n").count(), 1);
+        assert_eq!(src.matches("let tci_accept = self.tci_control_changed_at\n            .map_or(true, |t| t.elapsed() > TCI_ACCEPT_AFTER);").count(), 1);
+        assert_eq!(super::TCI_ACCEPT_AFTER, std::time::Duration::from_millis(1000));
+        assert_eq!(src.matches("let mode_accept = self.tci_control_changed_at\n            .map_or(true, |t| t.elapsed() > MODE_ACCEPT_AFTER);").count(), 1);
+        assert_eq!(super::MODE_ACCEPT_AFTER, std::time::Duration::from_millis(500));
+        assert!(super::MODE_ACCEPT_AFTER <= super::TCI_ACCEPT_AFTER, "only the controls block clears the stamp");
+        let screen = &sdr_remote_core::source_text::production_code(include_str!("thetis_screen.rs"));
+        let midi = &sdr_remote_core::source_text::production_code(include_str!("midi_screen.rs"));
+        assert_eq!(screen.matches("let range = sdr_remote_core::agc_gain_range(self.server_signed_agc_gain);").count(), 1, "one slider for both receivers");
+        // The slider's field and control on one line, and the send stamped: a
+        // receiver's slider cannot set the other one, nor lose its window.
+        assert_eq!(
+            screen.matches("let (field, id) = if rx2 { (&mut self.rx2_agc_gain, CId::Rx2AgcGain) } else { (&mut self.agc_gain, CId::AgcGain) };").count(),
+            1
+        );
+        assert_eq!(screen.matches("CId::AgcGain").count() + screen.matches("CId::Rx2AgcGain").count(), 2, "nowhere else");
+        assert_eq!(screen.matches("            self.tci_control_changed_at = Some(Instant::now());\n").count(), 1, "the slider's stamp");
+        // The wheel and the body in one piece: the wheel's step of 2 dB, a
+        // turn of the wheel sends like a drag, and the value goes out with its
+        // sign (`i16` to `u16`; from the `f32` a negative gain would go as 0).
+        assert_eq!(
+            screen.matches(
+                "        let scrolled = super::helpers::slider_wheel(ui, &resp, &mut gain, range, 2.0);
+        if resp.changed() || scrolled {
+            *field = gain as i16;
+            let _ = self.cmd_tx.send(Command::SetControl(id, *field as u16));
+            self.tci_control_changed_at = Some(Instant::now());
+        }"
+            ).count(),
+            1,
+            "the slider's wheel and body"
+        );
+        let rx1 = screen.find("self.agc_gain_slider(ui, false);").expect("RX1 draws the slider");
+        let rx2 = screen.find("self.agc_gain_slider(ui, true);").expect("RX2 draws the slider");
+        assert!(rx1 < rx2, "RX1's group comes first");
+        assert_eq!(screen.matches("self.agc_gain_slider(ui, ").count(), 2);
+        assert_eq!(midi.matches("let range = sdr_remote_core::agc_gain_range(self.server_signed_agc_gain);").count(), 1, "the MIDI knob");
+        for (name, text) in [("thetis_screen.rs", screen), ("midi_screen.rs", midi)] {
+            assert_eq!(text.matches("agc_gain_floor").count(), 0, "{name}: no range of its own");
+            assert_eq!(text.matches("AGC_GAIN_DB").count(), 0, "{name}: no range of its own");
+        }
     }
 }
 

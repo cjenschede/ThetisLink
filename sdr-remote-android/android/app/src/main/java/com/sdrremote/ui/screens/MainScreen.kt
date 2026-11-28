@@ -2,6 +2,9 @@
 
 package com.sdrremote.ui.screens
 
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
 import com.sdrremote.prefs.LocalAudioPrefs
 import android.content.Context
 import androidx.compose.foundation.rememberScrollState
@@ -50,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sdrremote.ui.components.AudioStats
+import com.sdrremote.ui.components.BufferViewPanel
 import com.sdrremote.ui.components.SERVER_FLOOR_DB
 import com.sdrremote.ui.components.SERVER_RANGE_DB
 import com.sdrremote.ui.components.ConnectionPanel
@@ -232,6 +236,8 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
 
     // Spectrum state
     var spectrumEnabled by rememberSaveable { mutableStateOf(prefs.getBoolean("spectrum_enabled", false)) }
+    // The live buffer view under its own button, remembered like the spectrum's.
+    var bufferViewShown by rememberSaveable { mutableStateOf(prefs.getBoolean("buffer_view_shown", false)) }
     val spectrumZoomState = rememberSaveable { mutableFloatStateOf(prefs.getFloat("spectrum_zoom", 20f)) }
     val spectrumPanState = rememberSaveable { mutableFloatStateOf(prefs.getFloat("spectrum_pan", 0f)) }
     val spectrumRefState = rememberSaveable { mutableFloatStateOf(prefs.getFloat("spectrum_ref", -30f)) }
@@ -597,6 +603,7 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
             dxSpotsEnabled = state.dxSpotsEnabled,
             dxClusterAvailable = state.dxClusterAvailable,
             rogerThetisPresent = state.thetisConfigured,
+            radioSoftwareName = state.radioSoftwareName,
             rogerRadio1Present = state.yaesuConnected,
             rogerRadio2Present = state.yaesu2Connected,
             radio1Label = state.yaesuLabel,
@@ -743,6 +750,19 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
     // Told which screen is showing, so it polls briskly while it is read and
     // sparingly while it is not - which is what keeps the unread badge honest.
     LaunchedEffect(showChat) { viewModel.setChatScreenOpen(showChat) }
+    // Looked at: the chat showing while the app is in front. Off as soon as it
+    // goes to the background, so an open chat in a pocket reads nothing.
+    val chatLifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(showChat, chatLifecycle) {
+        chatLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.setChatLookedAt(showChat)
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } finally {
+                viewModel.setChatLookedAt(false)
+            }
+        }
+    }
 
     // Auto-switch to Devices when Yaesu is activated
     LaunchedEffect(yaesuActive) {
@@ -917,7 +937,12 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                             onSend = { body, replyTo -> viewModel.chatSend(body, replyTo) },
                             onEdit = { id, body -> viewModel.chatEdit(id, body) },
                             onLeave = { viewModel.chatLeave(it) },
-                            onReport = { note, attachment -> viewModel.chatReport(note, attachment) },
+                            onReport = { note, attachment, attachServer ->
+                                viewModel.chatReport(note, attachment, attachServer)
+                            },
+                            requestServerReport = { viewModel.chatRequestServerReport() },
+                            serverReport = { viewModel.chatServerReport() },
+                            reportMissing = { viewModel.chatReportMissing(it) },
                             onDismissAnswer = { viewModel.chatDismissAnswer(it) },
                             buildAttachment = { viewModel.chatBuildAttachment() },
                         )
@@ -945,6 +970,7 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                             onSpeDriveUp = { viewModel.speDriveUp() },
                             onTunerTune = { viewModel.tunerTune() },
                             onTunerAbort = { viewModel.tunerAbort() },
+                            onTunerSetting = { slot, setting, value -> viewModel.setTunerSetting(slot, setting, value) },
                             onRf2kOperate = { viewModel.rf2kOperate(it) },
                             onRf2kTune = { viewModel.rf2kTune() },
                             onRf2kAnt1 = { viewModel.rf2kAnt1() },
@@ -1193,6 +1219,26 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         ) {
                             Text(stringResource(R.string.main_spectrum))
                         }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                bufferViewShown = !bufferViewShown
+                                prefs.edit().putBoolean("buffer_view_shown", bufferViewShown).apply()
+                            },
+                            colors = if (bufferViewShown) {
+                                ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            } else {
+                                ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                            },
+                        ) {
+                            Text(stringResource(R.string.main_buffers))
+                        }
+                    }
+                }
+
+                if (bufferViewShown) {
+                    item {
+                        BufferViewPanel(fetch = { viewModel.bufferView() })
                     }
                 }
 
@@ -1313,6 +1359,10 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                     RadioControls(
                         powerOn = state.powerOn,
                         thetisStarting = state.thetisStarting,
+                        radioTakesPower = state.radioTakesPower,
+                        radioTakesThetisAutostart = state.radioTakesThetisAutostart,
+                        radioSoftwareName = state.radioSoftwareName,
+                        radioTakesDiversity = state.radioTakesDiversity,
                         thetisTuneShown = state.thetisTuneShown,
                         thetisTuneWaiting = state.thetisTuneWaiting,
                         thetisTuneCanPress = state.thetisTuneCanPress,
@@ -1387,6 +1437,7 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         downKbps = state.downKbps,
                         upKbps = state.upKbps,
                         showThetisAudio = state.thetisConfigured || state.rxPackets > 0L,
+                        radioSoftwareName = state.radioSoftwareName,
                         yaesu1Visible = state.yaesuConnected,
                         yaesu2Visible = state.yaesu2Connected,
                         vrx1Visible = state.vrx1AudioPackets > 0L,

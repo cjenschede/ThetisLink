@@ -265,6 +265,13 @@ pub struct ServerConfig {
     /// settings. Sent to every client in the presence packet; off by default,
     /// because a radio left at its factory levels would otherwise play quietly.
     pub yaesu_rx_levels_tuned: bool,
+    /// Each radio's receive gain in dB, set on the server screen (build 18):
+    /// with the slider or the level button. `None`: the model's default from
+    /// the table `yaesu_rx_levels_tuned` chooses (`yaesu_rx_gain::default_db`).
+    /// Per server, for the operating system decides how loud a radio's sound
+    /// card delivers.
+    pub yaesu_rx_gain_db: Option<f32>,
+    pub yaesu2_rx_gain_db: Option<f32>,
     /// Amplitec 6/2 serial port (e.g. "COM3")
     pub amplitec_port: Option<String>,
     pub amplitec_enabled: bool,
@@ -323,6 +330,10 @@ pub struct ServerConfig {
     pub show_chat_window: bool,
     /// UltraBeam RCU-06 serial port (e.g. "COM7")
     pub ultrabeam_port: Option<String>,
+    /// What device each chosen COM port is (`usb_identity::PortId`, in its conf
+    /// form), so a port Windows renumbers is found again. Derived when the
+    /// settings are saved, never typed (`usb_identity::ids_for`).
+    pub port_ids: Vec<(String, String)>,
     pub ultrabeam_enabled: bool,
     /// Show UltraBeam control window on start.
     pub show_ultrabeam_window: bool,
@@ -493,6 +504,8 @@ impl Default for ServerConfig {
             yaesu2_model_last: None,
             yaesu2_audio_channel: 2,
             yaesu_rx_levels_tuned: false,
+            yaesu_rx_gain_db: None,
+            yaesu2_rx_gain_db: None,
             amplitec_port: None,
             amplitec_enabled: true,
             amplitec_labels: default_labels("Ant"),
@@ -511,6 +524,7 @@ impl Default for ServerConfig {
             // Closed until asked for: the chat is the least important thing here.
             show_chat_window: false,
             ultrabeam_port: None,
+            port_ids: Vec::new(),
             ultrabeam_enabled: true,
             show_ultrabeam_window: true,
             rotor_addr: None,
@@ -576,6 +590,26 @@ impl Default for ServerConfig {
 }
 
 impl ServerConfig {
+    /// Every COM port of the conf, with the name a log line gives it. The one
+    /// list: what the settings' save keeps the identity of and what the start
+    /// follows (`usb_identity`) both read here, so a port added to the conf
+    /// and to this list is kept and followed both.
+    pub fn com_ports_mut(&mut self) -> [(&'static str, &mut Option<String>); 5] {
+        [
+            ("Radio 1", &mut self.yaesu_port),
+            ("Radio 2", &mut self.yaesu2_port),
+            ("Amplitec", &mut self.amplitec_port),
+            ("SPE Expert", &mut self.spe_port),
+            ("UltraBeam", &mut self.ultrabeam_port),
+        ]
+    }
+
+    /// The chosen COM port names, in the order of `com_ports_mut`.
+    pub fn com_port_names(&self) -> Vec<String> {
+        let mut copy = self.clone();
+        copy.com_ports_mut().into_iter().filter_map(|(_, p)| p.clone()).collect()
+    }
+
     /// Does the server measure: the measurement ticked and the developer mode
     /// on (build 294). Ticked while the mode is off it does nothing, so a conf
     /// from before the mode, or a mode switched off, starts no measurement.
@@ -669,12 +703,12 @@ fn parse_tuner_key(t: &mut TunerConfig, sub: &str, value: &str) {
         }
         "threshold_v" => {
             if let Ok(v) = value.parse::<f32>() {
-                t.threshold_v = v.clamp(0.5, 4.5);
+                t.threshold_v = sdr_remote_core::tuner_settings::TunerSetting::Threshold.clamp(v);
             }
         }
         "hysteresis_v" => {
             if let Ok(v) = value.parse::<f32>() {
-                t.hysteresis_v = v.clamp(0.1, 2.0);
+                t.hysteresis_v = sdr_remote_core::tuner_settings::TunerSetting::Hysteresis.clamp(v);
             }
         }
         "min_press_ms" => {
@@ -889,7 +923,7 @@ static LOAD_FAILED: AtomicBool = AtomicBool::new(false);
 /// Split out from `load_unlocked` so the migration of older files can be
 /// tested on a string instead of on whatever happens to be on this machine's
 /// disk - the same reason `render_conf` was split off from saving.
-fn parse_conf(contents: &str) -> ServerConfig {
+pub(crate) fn parse_conf(contents: &str) -> ServerConfig {
     let mut config = ServerConfig::default();
 
     // Three settings that used to be one value for both radios. They are per
@@ -921,6 +955,10 @@ fn parse_conf(contents: &str) -> ServerConfig {
                     // Default false; only an explicit "true" switches it on.
                     config.yaesu_rx_levels_tuned = value.trim() == "true";
                 }
+                // Empty or unreadable: the model's default; in range and on
+                // the slider's step otherwise.
+                "yaesu_rx_gain_db" => config.yaesu_rx_gain_db = parse_rx_gain(value),
+                "yaesu2_rx_gain_db" => config.yaesu2_rx_gain_db = parse_rx_gain(value),
                 "thetis_path" => {
                     let v = value.trim().to_string();
                     if v.is_empty() {
@@ -1199,6 +1237,14 @@ fn parse_conf(contents: &str) -> ServerConfig {
                 }
                 "ultrabeam_enabled" => {
                     config.ultrabeam_enabled = value.trim() != "false";
+                }
+                "port_ids" => {
+                    config.port_ids = value
+                        .split(',')
+                        .filter_map(|pair| pair.split_once('='))
+                        .map(|(port, id)| (port.trim().to_string(), id.trim().to_string()))
+                        .filter(|(port, id)| !port.is_empty() && !id.is_empty())
+                        .collect();
                 }
                 "ultrabeam_window" => {
                     config.show_ultrabeam_window = value.trim() == "true";
@@ -1522,7 +1568,9 @@ fn parse_conf(contents: &str) -> ServerConfig {
 /// Atomic load-modify-save helper. All read-modify-write helpers funnel
 /// through here so the CONFIG_LOCK guarantees no other writer slips in
 /// between the load and the save.
-pub fn modify_config(f: impl FnOnce(&mut ServerConfig)) {
+/// Returns whether the file was written, so a caller that says "saved" says
+/// it only when it is.
+pub fn modify_config(f: impl FnOnce(&mut ServerConfig)) -> bool {
     let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (mut config, may_write) = load_unlocked();
     f(&mut config);
@@ -1530,9 +1578,9 @@ pub fn modify_config(f: impl FnOnce(&mut ServerConfig)) {
         // The load fell back because the file could not be READ. Writing now
         // would put that fallback where the operator's settings are.
         log::error!("Not saving: the config file could not be read, so this would overwrite it");
-        return;
+        return false;
     }
-    let _ = save_unlocked(&config);
+    save_unlocked(&config)
 }
 
 /// Read-modify-write helper for the `active_pa` config key. Used when the
@@ -1601,7 +1649,14 @@ fn save_unlocked(config: &ServerConfig) -> bool {
         );
         return false;
     }
-    fs::write(&path, render_conf(config)).is_ok()
+    match fs::write(&path, render_conf(config)) {
+        Ok(()) => true,
+        // Said, so a field log has the reason and not only "not saved".
+        Err(e) => {
+            log::error!("Not saving: writing {} failed: {}", path.display(), e);
+            false
+        }
+    }
 }
 
 /// The whole config file as text, without touching the disk.
@@ -1611,7 +1666,7 @@ fn save_unlocked(config: &ServerConfig) -> bool {
 /// name while slot 1 used its own, and since the shared name seeds BOTH slots on
 /// load, the two could never differ - grant it on one radio and the other had it
 /// too, for ever. A test over this string is what catches that (2026-08-20).
-fn render_conf(config: &ServerConfig) -> String {
+pub(crate) fn render_conf(config: &ServerConfig) -> String {
     let mut contents = format!(
         "tci={}\nthetis_path={}\nyaesu_port={}\nyaesu_enabled={}\nyaesu_baud={}\nyaesu_ssb_switch_on_ptt={}\nyaesu_memory_write_ack={}\nyaesu_audio={}\nyaesu_audio_out={}\namplitec_port={}\namplitec_enabled={}\namplitec_window={}\ntuner_window={}\nspe_port={}\nspe_enabled={}\nspe_window={}\nrf2k_addr={}\nrf2k_enabled={}\nrf2k_window={}\nchat_window={}\nultrabeam_port={}\nultrabeam_enabled={}\nultrabeam_window={}\nrotor_addr={}\nrotor_enabled={}\nrotor_window={}\n",
         config.tci_addr.as_deref().unwrap_or(""),
@@ -1645,6 +1700,10 @@ fn render_conf(config: &ServerConfig) -> String {
     // existing config-format stays unchanged on upgrade (old files
     // without these keys simply load the defaults: slot 1 disabled).
     contents.push_str(&format!("rx2_present={}\n", config.rx2_present));
+    contents.push_str(&format!(
+        "port_ids={}\n",
+        config.port_ids.iter().map(|(port, id)| format!("{port}={id}")).collect::<Vec<_>>().join(",")
+    ));
     contents.push_str(&format!("yaesu2_port={}\n", config.yaesu2_port.as_deref().unwrap_or("")));
     contents.push_str(&format!("yaesu2_enabled={}\n", config.yaesu2_enabled));
     contents.push_str(&format!("yaesu2_baud={}\n", config.yaesu2_baud));
@@ -1661,6 +1720,8 @@ fn render_conf(config: &ServerConfig) -> String {
 ", config.chat_answers_seen));
     contents.push_str(&format!("yaesu2_audio_channel={}\n", config.yaesu2_audio_channel));
     contents.push_str(&format!("yaesu_rx_levels_tuned={}\n", config.yaesu_rx_levels_tuned));
+    contents.push_str(&format!("yaesu_rx_gain_db={}\n", config.yaesu_rx_gain_db.map(|d| d.to_string()).unwrap_or_default()));
+    contents.push_str(&format!("yaesu2_rx_gain_db={}\n", config.yaesu2_rx_gain_db.map(|d| d.to_string()).unwrap_or_default()));
     contents.push_str(&format!("yaesu2_ssb_switch_on_ptt={}\n", config.yaesu2_ssb_switch_on_ptt));
     contents.push_str(&format!("yaesu2_memory_write_ack={}\n", config.yaesu2_memory_write_ack));
     // Rotor backend choice + PstRotator-fields. Blocked separately so the
@@ -1848,6 +1909,12 @@ fn render_conf(config: &ServerConfig) -> String {
 /// here is not an error - it is the reminder that it needs one.
 const UNSORTED: &str = "Not sorted yet";
 
+/// A receive gain from the conf: empty, NaN or not a number is the model's
+/// default; otherwise in range and on the slider's step.
+fn parse_rx_gain(value: &str) -> Option<f32> {
+    value.trim().parse::<f32>().ok().filter(|v| !v.is_nan()).map(sdr_remote_core::yaesu_rx_gain::clamp_db)
+}
+
 /// How the server's settings file reads. See `conf_layout`: the longest
 /// matching prefix wins, so `amplitec_pos_x` files under the window headings
 /// while `amplitec_port` stays with its amplifier.
@@ -1860,7 +1927,7 @@ const SECTIONS: &[sdr_remote_core::conf_layout::Section] = &[
     ("Connection and security", &[
         "tci", "password", "totp_", "friendly_name", "relay_", "thetis_path", "autostart",
     ]),
-    ("Receivers", &["rx2_present", "yaesu_rx_levels_tuned"]),
+    ("Receivers", &["rx2_present", "yaesu_rx_levels_tuned", "yaesu_rx_gain_db", "yaesu2_rx_gain_db"]),
     // Each radio's settings under its own slot, including the three that only
     // MEAN anything on one model: the value is a choice about that radio, and
     // two radios of the same type can be attached.
@@ -1870,6 +1937,9 @@ const SECTIONS: &[sdr_remote_core::conf_layout::Section] = &[
     ("Antenna tuners", &["tuner1_", "tuner2_"]),
     ("Rotor", &["rotor_", "rotor1_", "pstrotator_", "mcp2221_"]),
     ("DX cluster", &["dxcluster_"]),
+    // What device each COM port above is (`usb_identity`), so a port Windows
+    // renumbers is found again.
+    ("COM port identities", &["port_ids"]),
     ("Window positions and sizes", &[
         "main_pos", "main_size", "tuner_pos", "tuner_size", "amplitec_pos", "amplitec_size",
         "spe_pos", "spe_size", "rf2k_pos", "rf2k_size", "chat_pos", "chat_size",
@@ -2253,6 +2323,8 @@ yaesu2_audio_channel=1
         c.yaesu_audio_channel = 0;
         c.yaesu2_audio_channel = 1;
         c.yaesu_rx_levels_tuned = true;
+        c.yaesu_rx_gain_db = Some(17.5);
+        c.yaesu2_rx_gain_db = None;
         c.yaesu_memory_write_ack = true;
         c.yaesu2_memory_write_ack = false;
         c.yaesu_ssb_switch_on_ptt = true;
@@ -2261,6 +2333,9 @@ yaesu2_audio_channel=1
         assert_eq!(back.yaesu_audio_channel, 0);
         assert_eq!(back.yaesu2_audio_channel, 1);
         assert!(back.yaesu_rx_levels_tuned, "the receive-levels box was not saved or not read back");
+        assert_eq!((back.yaesu_rx_gain_db, back.yaesu2_rx_gain_db), (Some(17.5), None), "the receive gains there and back");
+        let odd = parse_conf("yaesu_rx_gain_db=NaN\nyaesu2_rx_gain_db=99\n");
+        assert_eq!((odd.yaesu_rx_gain_db, odd.yaesu2_rx_gain_db), (None, Some(sdr_remote_core::yaesu_rx_gain::MAX_DB)), "NaN is the default, too high is the top");
         // And off stays off: a box that reads back as on would switch itself on at every start.
         assert!(!parse_conf(&render_conf(&ServerConfig::default())).yaesu_rx_levels_tuned);
         assert!(back.yaesu_memory_write_ack);
@@ -2446,6 +2521,7 @@ mod conf_section_tests {
         assert_eq!(heading_of("amplitec_size_w"), "Window positions and sizes");
         assert_eq!(heading_of("amplitec_port"), "Amplifiers");
         assert_eq!(heading_of("amplitec_window"), "Window visibility");
+        assert_eq!(heading_of("port_ids"), "COM port identities");
     }
 
     /// A tuner's position in the amplifier chain is not a window position,

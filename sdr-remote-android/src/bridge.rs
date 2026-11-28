@@ -455,6 +455,18 @@ pub struct BridgeChatMessage {
     pub can_edit: bool,
 }
 
+/// The connected server's log for a problem report, as far as it arrived.
+pub struct BridgeServerReport {
+    /// Is there a server to ask: the link is up.
+    pub connected: bool,
+    /// The server's log, cleaned on the server; empty until all of it arrived.
+    pub text: String,
+    /// A transfer that ended without the log: how many of how many parts came.
+    pub failed: bool,
+    pub have: i32,
+    pub parts: i32,
+}
+
 /// One answer from the administrator on a problem report.
 pub struct BridgeChatAnswer {
     pub id: i64,
@@ -476,6 +488,64 @@ pub struct BridgeRogerBeep {
     pub on_thetis: bool,
     pub on_radio1: bool,
     pub on_radio2: bool,
+}
+
+/// One point of the live buffer view, in ms; `age_ms` is how long ago.
+pub struct BridgeBufferPoint {
+    pub age_ms: u32,
+    pub b1: Option<f32>,
+    pub b2: Option<f32>,
+    pub b2_target: Option<f32>,
+    pub b3: Option<f32>,
+    /// The server's receive buffer (build 17); `None` from an older server.
+    pub rx_server: Option<f32>,
+    pub rx_jitter: f32,
+    pub rx_ring: f32,
+    pub caught_up: bool,
+}
+
+/// The live buffer view over the last 30 seconds, from the history the
+/// desktop draws too (`sdr_remote_logic::buffer_view::LiveBuffers`).
+pub struct BridgeBufferView {
+    pub points: Vec<BridgeBufferPoint>,
+    pub top_ms: f32,
+    /// The time the view spans (`buffer_view::SPAN`), so the screen draws its
+    /// time axis from the same number as the desktop.
+    pub span_ms: u32,
+    pub server_does_not_send: bool,
+}
+
+/// One tuner as the phone shows it; `values` in the order of `tuner_settings()`.
+pub struct BridgeTunerLive {
+    pub slot: u8,
+    pub label: String,
+    pub connected: bool,
+    pub yellow_v: Option<f32>,
+    pub values: Vec<f32>,
+    pub active_edge_v: f32,
+    pub idle_edge_v: f32,
+    pub edges_clamped: bool,
+}
+
+/// What a tuner setting is, from the one source the server clamps to
+/// (`tuner_settings::TunerSetting`): its number, range, step and unit.
+pub struct BridgeTunerSetting {
+    pub id: u8,
+    pub lo: f32,
+    pub hi: f32,
+    pub step: f32,
+    pub in_ms: bool,
+}
+
+/// The five tuner settings, in the order the screens show them.
+pub fn tuner_settings() -> Vec<BridgeTunerSetting> {
+    sdr_remote_core::tuner_settings::TunerSetting::ALL
+        .iter()
+        .map(|s| {
+            let (lo, hi) = s.range();
+            BridgeTunerSetting { id: s.id(), lo, hi, step: s.step(), in_ms: s.in_ms() }
+        })
+        .collect()
 }
 
 /// The chat as one screen's worth of state.
@@ -632,6 +702,16 @@ pub struct BridgeRadioState {
     pub filter_high_hz: i32,
     pub thetis_configured: bool,
     pub thetis_starting: bool,
+    /// What the radio software behind the server takes, from
+    /// `sdr_remote_logic::radio_software` (one source with the desktop):
+    /// false greys the control out.
+    pub radio_takes_power: bool,
+    pub radio_takes_thetis_autostart: bool,
+    pub radio_takes_diversity: bool,
+    /// The name of the radio software, as the desktop says it ("hpsdr" or
+    /// "Thetis", `sdr_remote_core::radio_software::name`), for the texts that
+    /// name it (build 18).
+    pub radio_software_name: String,
     /// Thetis is tuning (TUNE), whoever switched it on: the button follows it.
     pub thetis_tune: bool,
     /// This server says whether Thetis tunes (one from before 2.13.3 does not).
@@ -662,6 +742,8 @@ pub struct BridgeRadioState {
     pub tuner_connected: bool,
     pub tuner_state: u8,
     pub tuner_can_tune: bool,
+    /// Every tuner's live state (`tuner_settings::TunerLive`).
+    pub tuners_live: Vec<BridgeTunerLive>,
     // SPE Expert
     pub spe_connected: bool,
     pub spe_state: u8,
@@ -937,6 +1019,21 @@ impl From<RadioState> for BridgeRadioState {
             filter_high_hz: s.filter_high_hz,
             thetis_configured: s.thetis_configured,
             thetis_starting: s.thetis_starting,
+            radio_takes_power: sdr_remote_logic::radio_software::takes(
+                s.radio_is_hpsdr_rs,
+                sdr_remote_logic::radio_software::RadioControl::Power,
+            ),
+            // The same flag as the line's text (`radio_software_name`), so the
+            // line never says one software and greys out for the other.
+            radio_takes_thetis_autostart: sdr_remote_logic::radio_software::takes(
+                s.radio_name_is_hpsdr_rs,
+                sdr_remote_logic::radio_software::RadioControl::ThetisAutostart,
+            ),
+            radio_takes_diversity: sdr_remote_logic::radio_software::takes(
+                s.radio_is_hpsdr_rs,
+                sdr_remote_logic::radio_software::RadioControl::Diversity,
+            ),
+            radio_software_name: sdr_remote_core::radio_software::name(s.radio_name_is_hpsdr_rs).to_string(),
             thetis_tune: s.thetis_tune,
             thetis_tune_known: s.thetis_tune_known,
             thetis_not_running: s.connect_status.thetis_reported_not_running(),
@@ -958,6 +1055,19 @@ impl From<RadioState> for BridgeRadioState {
             tuner_connected: s.tuner_connected,
             tuner_state: s.tuner_state,
             tuner_can_tune: s.tuner_can_tune,
+            tuners_live: s.tuners_live
+                .iter()
+                .map(|t| BridgeTunerLive {
+                    slot: t.slot,
+                    label: t.label.clone(),
+                    connected: t.connected,
+                    yellow_v: t.yellow_v,
+                    values: t.values.to_vec(),
+                    active_edge_v: t.active_edge_v,
+                    idle_edge_v: t.idle_edge_v,
+                    edges_clamped: t.edges_clamped,
+                })
+                .collect(),
             spe_connected: s.spe_connected,
             spe_state: s.spe_state,
             spe_band: s.spe_band,
@@ -1156,6 +1266,9 @@ pub struct SdrBridge {
     ui_language: Mutex<String>,
     /// Follows the measurement file in the state, to copy the log when one ends.
     measurement_log: Mutex<crate::logging::MeasurementLogFollower>,
+    /// The live buffer view's history, fed at every `get_state` so the graph
+    /// has its 30 seconds when it opens, as on the desktop.
+    live_buffers: Mutex<sdr_remote_logic::buffer_view::LiveBuffers>,
     /// The Thetis TUNE button with its PA bypass (2.13.3 build 4). Here and not
     /// in Compose: a screen that left the composition took the PA's memory with
     /// it, so after a dropped link the PA stayed in standby.
@@ -1293,6 +1406,7 @@ impl SdrBridge {
             shutdown_tx: Mutex::new(Some(shutdown_tx)),
             ui_language: Mutex::new("en".to_string()),
             measurement_log: Mutex::new(crate::logging::MeasurementLogFollower::default()),
+            live_buffers: Mutex::new(Default::default()),
             thetis_tune: Mutex::new(Default::default()),
             relay_monitor: Mutex::new(relay_monitor),
             relay_status,
@@ -1325,9 +1439,9 @@ impl SdrBridge {
 
     pub fn connect(&self, addr: String, password: String) {
         let pw = if password.is_empty() { None } else { Some(password) };
+        // No FFT size: the phone shows what the server runs, which follows
+        // the DDC rate, and does not change it for the other clients.
         let _ = self.cmd_tx.send(Command::Connect(addr, pw));
-        // Android: request 128K FFT for faster spectrum refresh
-        let _ = self.cmd_tx.send(Command::SetSpectrumFftSize(128));
     }
 
     pub fn send_totp_code(&self, code: String) {
@@ -1542,6 +1656,14 @@ impl SdrBridge {
 
     pub fn tuner_abort(&self) {
         let _ = self.cmd_tx.send(Command::TunerAbort);
+    }
+
+    /// One setting of one tuner, by its number on the wire; sent on the
+    /// release of its slider. An unknown number is not sent.
+    pub fn set_tuner_setting(&self, slot: u8, setting: u8, value: f32) {
+        if let Some(setting) = sdr_remote_core::tuner_settings::TunerSetting::from_id(setting) {
+            let _ = self.cmd_tx.send(Command::TunerSetting { slot, setting, value });
+        }
     }
 
     pub fn spe_operate(&self) {
@@ -1910,9 +2032,41 @@ impl SdrBridge {
                 Err(e) => log::warn!("Measurement: log could not be copied to {}: {}", dest.display(), e),
             });
         }
+        self.live_buffers.lock().unwrap().feed(&state, std::time::Instant::now());
         let lang_str = self.ui_language.lock().unwrap().clone();
         let lang = sdr_remote_logic::i18n::Lang::from_code(&lang_str);
         bridge_state_from_radio_state(state, lang)
+    }
+
+    /// The live buffer view, called by the graph while it is shown. The call
+    /// is the drawing's ask: the server sends its buffers only while it keeps
+    /// coming (`Command::WantBufferView`), and it lapses by itself when the
+    /// graph is gone.
+    pub fn buffer_view(&self) -> BridgeBufferView {
+        let now = std::time::Instant::now();
+        let mut view = self.live_buffers.lock().unwrap();
+        if view.ask_due(now) {
+            let _ = self.cmd_tx.send(Command::WantBufferView);
+        }
+        BridgeBufferView {
+            points: view
+                .points()
+                .map(|p| BridgeBufferPoint {
+                    age_ms: p.at.map_or(u32::MAX, |at| now.saturating_duration_since(at).as_millis().min(u32::MAX as u128) as u32),
+                    b1: p.b1,
+                    b2: p.b2,
+                    b2_target: p.b2_target,
+                    b3: p.b3,
+                    rx_server: p.rx_server,
+                    rx_jitter: p.rx_jitter,
+                    rx_ring: p.rx_ring,
+                    caught_up: p.caught_up,
+                })
+                .collect(),
+            top_ms: view.top_ms(),
+            span_ms: sdr_remote_logic::buffer_view::SPAN.as_millis() as u32,
+            server_does_not_send: view.server_does_not_send(),
+        }
     }
 
     // ---- the chat ---------------------------------------------------------
@@ -1925,7 +2079,9 @@ impl SdrBridge {
     /// The chat as it stands. `open` says whether the chat screen is showing:
     /// while it is, the conversation is polled briskly; while it is not, once
     /// every half minute, which is what keeps the unread badge honest.
-    pub fn chat_state(&self, open: bool) -> BridgeChatState {
+    /// `looked_at`: the chat screen open with the app in front (the lifecycle);
+    /// only that reads the messages for the station.
+    pub fn chat_state(&self, open: bool, looked_at: bool) -> BridgeChatState {
         let ticket = self
             .relay_status
             .as_ref()
@@ -1935,7 +2091,7 @@ impl SdrBridge {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         let mut chat = self.chat.lock().unwrap();
-        chat.tick(&self.chat_relay_url, ticket.as_deref(), open);
+        chat.tick(&self.chat_relay_url, ticket.as_deref(), open, looked_at);
         BridgeChatState {
             offline_reason: match chat.offline {
                 None => 0,
@@ -1946,7 +2102,7 @@ impl SdrBridge {
             consent_known: chat.consented.is_some(),
             consented: chat.consented.unwrap_or(false),
             display_name: chat.display_name.clone(),
-            unread: chat.unread as u32,
+            unread: chat.unread_count() as u32,
             error: chat.error.clone().unwrap_or_default(),
             reports_left: chat.reports_left,
             messages: chat
@@ -2029,14 +2185,6 @@ impl SdrBridge {
         }
     }
 
-    /// Report a problem, in the reporter's own words, with the attachment the
-    /// reporter saw - or none at all.
-    ///
-    /// `attachment` is passed back exactly as `chat_build_attachment` returned
-    /// it and is deliberately not rebuilt here: what leaves the phone has to be
-    /// what was on the screen. Empty means the box was not ticked. Joining the
-    /// chat is not required to report, so this works for somebody who
-    /// never consented.
     /// Fold an administrator answer away.
     ///
     /// The phone had no way to do this at all, and the answers sat unbounded
@@ -2057,8 +2205,58 @@ impl SdrBridge {
         self.chat.lock().unwrap().restore_seen(&ids);
     }
 
-    pub fn chat_report(&self, note: String, attachment: String) {
-        let full = sdr_remote_core::diagnose::describe(
+    /// Ask the connected server for its log, for a problem report. The answer
+    /// arrives in parts; `chat_server_report` says how far it is. The same ask
+    /// as the desktop's, through the same engine.
+    pub fn chat_request_server_report(&self) {
+        let _ = self.cmd_tx.send(Command::RequestServerReport);
+    }
+
+    /// The server's log for a report, as far as it arrived.
+    pub fn chat_server_report(&self) -> BridgeServerReport {
+        let state = self.state_rx.lock().unwrap().borrow().clone();
+        let (have, parts) = state.server_report_failed.unwrap_or((0, 0));
+        BridgeServerReport {
+            connected: state.connected,
+            text: state.server_report.clone().unwrap_or_default(),
+            failed: state.server_report_failed.is_some(),
+            have: have as i32,
+            parts: parts as i32,
+        }
+    }
+
+    /// Why a report would go without the server's log: empty when it carries
+    /// it, otherwise `no_server`, `left_out` or `incomplete`. The shared rule
+    /// (`diagnose::other_side`), so the phone asks when the desktop asks.
+    pub fn chat_report_missing(&self, attach_server: bool) -> String {
+        use sdr_remote_core::diagnose::OtherSide;
+        let state = self.state_rx.lock().unwrap().borrow().clone();
+        match sdr_remote_core::diagnose::other_side(
+            false,
+            attach_server,
+            state.connected,
+            state.server_report.as_deref(),
+            state.server_report_failed,
+        ) {
+            OtherSide::ServerLog(_) | OtherSide::FromTheServer => String::new(),
+            OtherSide::NoServer => "no_server".to_string(),
+            OtherSide::ServerLogLeftOut => "left_out".to_string(),
+            OtherSide::ServerLogIncomplete { .. } => "incomplete".to_string(),
+        }
+    }
+
+    /// Report a problem, in the reporter's own words, with the attachment the
+    /// reporter saw - or none at all - and what the report holds of the server.
+    ///
+    /// `attachment` is passed back exactly as `chat_build_attachment` returned
+    /// it and is deliberately not rebuilt here: what leaves the phone has to be
+    /// what was on the screen. Empty means the box was not ticked. The server's
+    /// log is the one the form showed (`chat_server_report`), and a missing one
+    /// is written down with its reason. Joining the chat is not required to
+    /// report, so this works for somebody who never consented.
+    pub fn chat_report(&self, note: String, attachment: String, attach_server: bool) {
+        let state = self.state_rx.lock().unwrap().borrow().clone();
+        let mut full = sdr_remote_core::diagnose::describe(
             &note,
             &self.relay_url,
             sdr_remote_core::version_string().as_str(),
@@ -2068,6 +2266,16 @@ impl SdrBridge {
             } else {
                 Some(attachment.as_str())
             },
+        );
+        sdr_remote_core::diagnose::add_other_side(
+            &mut full,
+            sdr_remote_core::diagnose::other_side(
+                false,
+                attach_server,
+                state.connected,
+                state.server_report.as_deref(),
+                state.server_report_failed,
+            ),
         );
         self.chat.lock().unwrap().send_diagnosis(&full);
     }
@@ -2117,6 +2325,57 @@ impl SdrBridge {
                 &mut PREVIOUS_MONITOR.lock().unwrap(),
                 &mine,
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod buffer_view_bridge_tests {
+    /// The phone's live buffers are wired as the desktop's: the history is
+    /// fed at every state poll, so the graph has its 30 seconds when it opens,
+    /// and asking the server for its buffers is the graph's call and nothing
+    /// else's, so the ask lapses when the graph is gone.
+    #[test]
+    fn the_history_is_fed_at_every_poll_and_asked_for_only_by_the_graph() {
+        let src = &sdr_remote_core::source_text::production_code(include_str!("bridge.rs"));
+        assert_eq!(src.matches("self.live_buffers.lock().unwrap().feed(&state, std::time::Instant::now());").count(), 1);
+        let get_state = src.find("pub fn get_state(&self) -> BridgeRadioState {").unwrap();
+        let fed = src.find(".feed(&state, std::time::Instant::now());").unwrap();
+        assert!(get_state < fed && fed < get_state + src[get_state..].find("
+    }
+").unwrap());
+        assert_eq!(src.matches("self.cmd_tx.send(Command::WantBufferView)").count(), 1);
+        assert!(src.contains("        if view.ask_due(now) {
+            let _ = self.cmd_tx.send(Command::WantBufferView);
+        }"));
+        assert!(src.contains("span_ms: sdr_remote_logic::buffer_view::SPAN.as_millis() as u32,"));
+    }
+}
+
+#[cfg(test)]
+mod tuner_bridge_tests {
+    /// The phone gets the five settings from the one source, in the order of
+    /// the values it is sent, and a setting goes out by its number only when
+    /// it is one.
+    #[test]
+    fn the_phone_draws_the_tuner_settings_from_the_one_source() {
+        use sdr_remote_core::tuner_settings::TunerSetting;
+        let defs = super::tuner_settings();
+        assert_eq!(defs.len(), TunerSetting::ALL.len());
+        for (d, s) in defs.iter().zip(TunerSetting::ALL) {
+            assert_eq!((d.id, (d.lo, d.hi), d.step, d.in_ms), (s.id(), s.range(), s.step(), s.in_ms()));
+        }
+        let src = &sdr_remote_core::source_text::production_code(include_str!("bridge.rs"));
+        assert!(src.contains("if let Some(setting) = sdr_remote_core::tuner_settings::TunerSetting::from_id(setting) {"));
+        assert!(src.contains("values: t.values.to_vec(),"));
+        // The phone draws the settings it is given, and names each by its
+        // number: every number but the last has its own branch (the last is
+        // the `else`), so a sixth setting without a text fails here.
+        let screen = include_str!("../android/app/src/main/java/com/sdrremote/ui/screens/ExternalDevicesScreen.kt");
+        assert!(screen.contains("val settings = remember { uniffi.sdr_remote.tunerSettings() }"));
+        let ids: Vec<u8> = TunerSetting::ALL.iter().map(|s| s.id()).collect();
+        for id in &ids[..ids.len() - 1] {
+            assert_eq!(screen.matches(&format!("    {id} -> stringResource(R.string.dev_tuner_")).count(), 1, "the phone's text for setting {id}");
         }
     }
 }
@@ -2460,6 +2719,19 @@ mod udl_order_tests {
         assert!(compared >= 143 && free_fns >= 10, "only {compared} methods and {free_fns} functions compared");
     }
 
+    /// The three reasons a report would go without the server's log are plain
+    /// strings between Rust and Kotlin: each one the bridge returns has its own
+    /// arm on the phone, so a rename on one side cannot quietly fall through.
+    #[test]
+    fn the_reasons_for_a_report_without_the_server_log_match_on_both_sides() {
+        let bridge = include_str!("bridge.rs");
+        let screen = include_str!("../android/app/src/main/java/com/sdrremote/ui/screens/ChatScreen.kt");
+        for reason in ["no_server", "left_out", "incomplete"] {
+            assert_eq!(bridge.matches(&format!("=> \"{reason}\".to_string()")).count(), 1, "the bridge returns {reason}");
+            assert_eq!(screen.matches(&format!("\"{reason}\" -> R.string.")).count(), 1, "the phone has an arm for {reason}");
+        }
+    }
+
     /// The one call that builds the bridge names its arguments: five strings in
     /// a row, where Kotlin would otherwise go by position too.
     #[test]
@@ -2471,5 +2743,23 @@ mod udl_order_tests {
         for name in ["relayEnabled =", "relayUrl =", "relayStation =", "relayToken =", "relayInstance =", "relayName ="] {
             assert!(call.contains(name), "`{name}` not named in {call}");
         }
+    }
+}
+
+#[cfg(test)]
+mod connect_tests {
+    /// Connecting asks the server for nothing but the connection: no FFT size,
+    /// so the phone's spectrum does not change what the other clients see
+    /// (until 2.14.2-dev build 6 it asked for 128K here). Nothing else in the
+    /// bridge or the UDL asks for a size either.
+    #[test]
+    fn connecting_asks_for_no_fft_size() {
+        let src = &sdr_remote_core::source_text::production_code(include_str!("bridge.rs"));
+        let start = src.find("pub fn connect(&self, addr: String, password: String) {").unwrap();
+        let body = &src[start..start + src[start..].find("\n    }\n").unwrap()];
+        assert_eq!(body.matches("self.cmd_tx.send(").count(), 1, "one command: {body}");
+        assert_eq!(body.matches("self.cmd_tx.send(Command::Connect(addr, pw));").count(), 1, "{body}");
+        assert!(!src.contains("SetSpectrumFftSize"));
+        assert!(!include_str!("sdr_remote.udl").to_lowercase().contains("fft_size"));
     }
 }

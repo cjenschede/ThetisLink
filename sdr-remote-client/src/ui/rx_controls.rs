@@ -445,7 +445,16 @@ impl SdrRemoteApp {
             } else {
                 egui::Button::new(RichText::new("VFO Sync").size(12.0))
             };
-            if ui.add_enabled(self.connected, sync_btn).on_hover_text(rust_i18n::t!("main_hover_vfo_sync").to_string()).clicked() {
+            let sync_taken = sdr_remote_logic::radio_software::takes(
+                self.radio_is_hpsdr_rs, sdr_remote_logic::radio_software::RadioControl::VfoSync);
+            let sync_resp = ui.add_enabled(self.connected && sync_taken, sync_btn)
+                .on_hover_text(rust_i18n::t!("main_hover_vfo_sync").to_string());
+            let sync_resp = if self.connected && !sync_taken {
+                sync_resp.on_disabled_hover_text(rust_i18n::t!("screen_not_in_hpsdr").to_string())
+            } else {
+                sync_resp
+            };
+            if sync_resp.clicked() {
                 self.vfo_sync = !self.vfo_sync;
                 let _ = self.cmd_tx.send(Command::SetVfoSync(self.vfo_sync));
             }

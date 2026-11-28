@@ -75,10 +75,10 @@ srv_port_missing:
   de: "Der COM-Port existiert nicht: USB-Kabel und COM-Nummer im Geraete-Manager pruefen"
   fr: "Le port COM n'existe pas : verifiez le cable USB et le numero COM dans le gestionnaire de peripheriques"
 srv_tci_addr:
-  en: "Thetis TCI address (e.g. 127.0.0.1:40001):"
-  nl: "Thetis TCI adres (bijv. 127.0.0.1:40001):"
-  de: "Thetis-TCI-Adresse (z. B. 127.0.0.1:40001):"
-  fr: "Adresse TCI Thetis (p. ex. 127.0.0.1:40001) :"
+  en: "TCI address of Thetis or hpsdr-rs (e.g. 127.0.0.1:40001):"
+  nl: "TCI-adres van Thetis of hpsdr-rs (bijv. 127.0.0.1:40001):"
+  de: "TCI-Adresse von Thetis oder hpsdr-rs (z. B. 127.0.0.1:40001):"
+  fr: "Adresse TCI de Thetis ou hpsdr-rs (p. ex. 127.0.0.1:40001) :"
 srv_thetis_path:
   en: "Thetis.exe path (optional, for auto-start):"
   nl: "Thetis.exe pad (optioneel, voor auto-start):"
@@ -184,16 +184,61 @@ srv_ftx1_channel_mix:
   nl: "Beide gemengd"
   de: "Beide gemischt"
   fr: "Les deux melanges"
-srv_yaesu_rx_levels_tuned:
-  en: "Yaesu receive levels set by the installation guide"
-  nl: "Yaesu-ontvangstniveaus ingesteld volgens de installatiegids"
-  de: "Yaesu-Empfangspegel nach der Installationsanleitung eingestellt"
-  fr: "Niveaux de reception Yaesu regles selon le guide d'installation"
-srv_yaesu_rx_levels_tuned_hover:
-  en: "Tick this once both radios are set up as the installation guide describes: FT-991A OUT LEVEL at 100 for each mode you use and its Windows recording level at 0 dB; FTX-1 Windows recording level at the top and one receiver's channel instead of both mixed. Clients then use a small receive correction, so listening, the level bars and recordings match Thetis. Off: the correction for radios left at their factory levels. Set the radios up and tick this only once every client runs 2.13.1: a 2.13.0 client keeps the large correction and plays tuned radios far too loud. Applies on the next server start."
-  nl: "Zet dit aan zodra beide radio's zijn ingesteld zoals de installatiegids beschrijft: FT-991A OUT LEVEL op 100 voor elke mode die je gebruikt en zijn Windows-opnameniveau op 0 dB; FTX-1 Windows-opnameniveau op het maximum en het kanaal van een ontvanger in plaats van beide gemengd. De clients gebruiken dan een kleine ontvangstcorrectie, zodat luisteren, de niveaubalken en opnames gelijk zijn aan Thetis. Uit: de correctie voor radio's op hun fabrieksniveaus. Stel de radio's in en zet dit pas aan als elke client 2.13.1 is: een 2.13.0-client houdt de grote correctie en speelt ingestelde radio's veel te hard. Geldt vanaf de volgende serverstart."
-  de: "Aktivieren, sobald beide Geraete wie in der Installationsanleitung beschrieben eingestellt sind: FT-991A OUT LEVEL auf 100 fuer jede genutzte Betriebsart und sein Windows-Aufnahmepegel auf 0 dB; FTX-1 Windows-Aufnahmepegel auf Maximum und der Kanal eines Empfaengers statt beider gemischt. Die Clients nutzen dann eine kleine Empfangskorrektur, sodass Hoeren, Pegelbalken und Aufnahmen zu Thetis passen. Aus: die Korrektur fuer Geraete mit Werkspegeln. Geraete einstellen und aktivieren erst, wenn jeder Client 2.13.1 ist: ein 2.13.0-Client behaelt die grosse Korrektur und spielt eingestellte Geraete viel zu laut. Gilt ab dem naechsten Serverstart."
-  fr: "A cocher une fois les deux radios reglees comme le decrit le guide d'installation : FT-991A OUT LEVEL a 100 pour chaque mode utilise et son niveau d'enregistrement Windows a 0 dB ; FTX-1 niveau d'enregistrement Windows au maximum et le canal d'un seul recepteur au lieu des deux melanges. Les clients utilisent alors une petite correction de reception, pour que l'ecoute, les barres de niveau et les enregistrements correspondent a Thetis. Decoche : la correction pour des radios aux niveaux d'usine. Regler les radios et cocher seulement quand chaque client est en 2.13.1 : un client 2.13.0 garde la grande correction et joue les radios reglees bien trop fort. Effectif au prochain demarrage du serveur."
+srv_rx_gain:
+  en: "Yaesu %{n} receive gain:"
+  nl: "Yaesu %{n} ontvangstversterking:"
+  de: "Yaesu %{n} Empfangsverstärkung:"
+  fr: "Yaesu %{n} gain de réception :"
+srv_rx_gain_hover:
+  en: "What this server adds to the radio's receive audio before it goes out: the recording, the level bars, the desktop and the phone all hear the same. Per server, because the operating system decides how loud the radio's sound card delivers. Takes effect at once."
+  nl: "Wat deze server bij het ontvangstgeluid van de radio optelt voordat het de deur uitgaat: de opname, de niveaubalken, de desktop en de telefoon horen allemaal hetzelfde. Per server, omdat het besturingssysteem bepaalt hoe luid de geluidskaart van de radio levert. Werkt meteen."
+  de: "Was dieser Server zum Empfangston des Geräts hinzufügt, bevor er hinausgeht: Aufnahme, Pegelbalken, Desktop und Telefon hören alle dasselbe. Pro Server, weil das Betriebssystem bestimmt, wie laut die Soundkarte des Geräts liefert. Wirkt sofort."
+  fr: "Ce que ce serveur ajoute au son de réception de la radio avant de l'envoyer : l'enregistrement, les barres de niveau, le bureau et le téléphone entendent tous la même chose. Par serveur, car le système d'exploitation décide du niveau que livre la carte son de la radio. Effet immédiat."
+srv_rx_gain_default:
+  en: "(default)"
+  nl: "(standaard)"
+  de: "(Standard)"
+  fr: "(par défaut)"
+srv_rx_gain_reset:
+  en: "Default"
+  nl: "Standaard"
+  de: "Standard"
+  fr: "Par défaut"
+srv_rx_gain_reset_hover:
+  en: "Back to the default for this radio's model."
+  nl: "Terug naar de standaardwaarde voor het model van deze radio."
+  de: "Zurück zum Standardwert für das Modell dieses Geräts."
+  fr: "Retour à la valeur par défaut du modèle de cette radio."
+srv_rx_gain_level:
+  en: "Set level"
+  nl: "Niveau afstemmen"
+  de: "Pegel einstellen"
+  fr: "Régler le niveau"
+srv_rx_gain_level_hover:
+  en: "Tune the radio to a station and press: the server listens for three seconds and sets the gain so the peaks land at -10 dB, as the radio software's audio arrives. Works while a client is listening to this radio."
+  nl: "Stem de radio af op een station en druk: de server luistert drie seconden en zet de versterking zo dat de pieken op -10 dB uitkomen, zoals het geluid van de radiosoftware binnenkomt. Werkt terwijl een client naar deze radio luistert."
+  de: "Das Gerät auf eine Station abstimmen und drücken: Der Server hört drei Sekunden zu und stellt die Verstärkung so ein, dass die Spitzen bei -10 dB liegen, wie der Ton der Radiosoftware ankommt. Funktioniert, solange ein Client diesem Gerät zuhört."
+  fr: "Accordez la radio sur une station et appuyez : le serveur écoute trois secondes et règle le gain pour que les crêtes arrivent à -10 dB, comme le son du logiciel radio. Fonctionne tant qu'un client écoute cette radio."
+srv_rx_gain_no_audio:
+  en: "No audio from this radio in six seconds: is a client listening to it? The gain stays."
+  nl: "Zes seconden geen geluid van deze radio: luistert er een client naar? De versterking blijft."
+  de: "Sechs Sekunden kein Ton von diesem Gerät: hört ein Client zu? Die Verstärkung bleibt."
+  fr: "Aucun son de cette radio en six secondes : un client l'écoute-t-il ? Le gain reste."
+srv_rx_gain_listening:
+  en: "listening..."
+  nl: "luistert..."
+  de: "hört zu..."
+  fr: "écoute..."
+srv_rx_gain_levelled:
+  en: "Heard %{peak} dBFS, gain set to %{gain} dB."
+  nl: "%{peak} dBFS gehoord, versterking op %{gain} dB gezet."
+  de: "%{peak} dBFS gehört, Verstärkung auf %{gain} dB gesetzt."
+  fr: "%{peak} dBFS entendu, gain réglé à %{gain} dB."
+srv_rx_gain_too_quiet:
+  en: "No station heard (%{peak} dBFS): tune to one and press again."
+  nl: "Geen station gehoord (%{peak} dBFS): stem af op een station en druk opnieuw."
+  de: "Keine Station gehört (%{peak} dBFS): auf eine abstimmen und erneut drücken."
+  fr: "Aucune station entendue (%{peak} dBFS) : accordez-en une et appuyez à nouveau."
 srv_ftx1_mem_write_read:
   en: "Read the condition..."
   nl: "Lees de voorwaarde..."
@@ -586,10 +631,10 @@ srv_active:
   de: "Aktiv"
   fr: "Actif"
 srv_operate_blocked_other_pa:
-  en: "Only the PA marked as active may go into Operate: two PAs in Operate both set the Thetis drive"
-  nl: "Alleen de PA die als actief is aangemerkt mag in Operate: twee PA's in Operate zetten allebei het stuurvermogen van Thetis"
-  de: "Nur die als aktiv markierte PA darf in Betrieb gehen: Zwei PAs im Betrieb setzen beide die Thetis-Ansteuerung"
-  fr: "Seul le PA marque comme actif peut passer en Marche : deux PA en Marche reglent tous deux la puissance d'attaque de Thetis"
+  en: "Only the PA marked as active may go into Operate: two PAs in Operate both set the drive of the radio software"
+  nl: "Alleen de PA die als actief is aangemerkt mag in Operate: twee PA's in Operate zetten allebei het stuurvermogen van de radiosoftware"
+  de: "Nur die als aktiv markierte PA darf in Betrieb gehen: Zwei PAs im Betrieb setzen beide die Ansteuerung der Radiosoftware"
+  fr: "Seul le PA marque comme actif peut passer en Marche : deux PA en Marche reglent tous deux la puissance d'attaque du logiciel radio"
 srv_operate:
   en: "Operate"
   nl: "Operate"

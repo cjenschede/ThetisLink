@@ -232,28 +232,13 @@ pub(super) fn render_ultrabeam_panel(
                 *confirm_retract = true;
             }
         }
-
-        // Menu toggle stays right-aligned in the header row -
-        // `chevron_label` places the filled triangle to the left of the
-        // label within its own left-to-right horizontal, so the
-        // cell itself is neatly pushed all the way to the right by the
-        // parent right-to-left layout.
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if super::chevron_label(ui, *show_menu, egui::RichText::new(rust_i18n::t!("srv_menu").to_string()).strong()).clicked() {
-                *show_menu = !*show_menu;
-                if *show_menu {
-                    // Request element lengths when opening menu
-                    ub.send_command(ultrabeam::UltraBeamCmd::ReadElements);
-                }
-            }
-        });
     });
 
-    // Collapsible menu section
-    if *show_menu {
-        ui.add_space(8.0);
-        sdr_remote_theme::rule(ui);
-        ui.label(RichText::new(rust_i18n::t!("srv_menu").to_string()).strong().size(16.0));
+    // The menu, behind its own arrow between two lines as on the client;
+    // opening it asks for the element lengths.
+    ui.add_space(4.0);
+    let open = *show_menu;
+    if sdr_remote_theme::fold(ui, open, RichText::new(rust_i18n::t!("srv_menu").to_string()).strong(), |ui| {
 
         // Elements display
         ui.add_space(4.0);
@@ -306,5 +291,10 @@ pub(super) fn render_ultrabeam_panel(
             };
             ui.label(format!("{} {}", rust_i18n::t!("srv_operation_mode"), op_mode));
         });
+    }) {
+        *show_menu = !open;
+        if *show_menu {
+            ub.send_command(ultrabeam::UltraBeamCmd::ReadElements);
+        }
     }
 }

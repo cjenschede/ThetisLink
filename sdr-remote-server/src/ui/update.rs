@@ -320,9 +320,6 @@ impl eframe::App for ServerApp {
                     });
                     self.render_radio_model_settings(ui, 1);
                     ui.label(egui::RichText::new(rust_i18n::t!("srv_radio2_note").to_string()).size(10.0).color(Color32::GRAY));
-                    // One box for both radios: which receive correction the clients use.
-                    ui.checkbox(&mut self.yaesu_rx_levels_tuned, rust_i18n::t!("srv_yaesu_rx_levels_tuned").to_string())
-                        .on_hover_text(rust_i18n::t!("srv_yaesu_rx_levels_tuned_hover").to_string());
 
                     ui.add_space(8.0);
 

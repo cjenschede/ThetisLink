@@ -434,6 +434,17 @@ fn send_own_report_inner(
 #[cfg(feature = "naspelen")]
 static TRIAL_INBOUND: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<(SocketAddr, Vec<u8>)>> = std::sync::OnceLock::new();
 
+/// What this server tells every client in its heartbeat acks that it can do.
+/// The client steers by them: the fine spectrum view, an AGC gain below 0 dB
+/// (an older server would read -10 as 120) and the live buffer view.
+fn ack_capabilities() -> Capabilities {
+    Capabilities::NONE
+        .with(Capabilities::REPORTS_STATE_FLAGS)
+        .with(Capabilities::FINE_SPECTRUM_VIEW)
+        .with(Capabilities::SIGNED_AGC_GAIN)
+        .with(Capabilities::BUFFER_VIEW)
+}
+
 /// Server network service
 pub struct NetworkService {
     socket: Arc<TrackedSocket>,
@@ -499,6 +510,8 @@ pub struct NetworkService {
     /// Lock-free audio-activity counters shared with the
     /// audio loops AND the UI Status panel.
     audio_stats: Arc<crate::audio_stats::AudioActivityStats>,
+    /// Both radios' receive gain (build 18).
+    rx_gains: Arc<crate::yaesu_rx_gain::RxGains>,
     /// Lock-free TCI-connection probe - updated from the
     /// heartbeat handler, read by the Status panel.
     tci_probe: Arc<crate::audio_stats::TciStatusProbe>,
@@ -534,6 +547,7 @@ impl NetworkService {
         tci_probe: Arc<crate::audio_stats::TciStatusProbe>,
         server_start: Instant,
         bind_status_slot: Arc<std::sync::OnceLock<crate::audio_stats::BindStatus>>,
+        rx_gains: Arc<crate::yaesu_rx_gain::RxGains>,
         // When the relay is on: its grants, for the QUIC endpoint's route layer.
         quic_relay: Option<sdr_remote_quic::RelayRoute>,
     ) -> Result<Self> {
@@ -747,6 +761,7 @@ impl NetworkService {
             cw_due: cw_due.expect("the playout channel is made just above"),
             cw_denied: crate::tx_denial::DenialLog::default(),
             audio_stats,
+            rx_gains,
             tci_probe,
             server_start,
         })
@@ -1115,6 +1130,11 @@ impl NetworkService {
             }
         };
 
+        // The live buffer view (build 5): every transmit chain notes in it, and
+        // the receive loop of the radio software (build 17); the slow tick
+        // below sends it to the clients that ask.
+        let buffer_views = std::sync::Arc::new(crate::buffer_view::BufferViews::default());
+
         // Spawn single stereo audio mixer (replaces three separate RX1/RX2/BinR loops)
         use crate::audio_loops::tci_multichannel_audio_loop;
 
@@ -1125,12 +1145,13 @@ impl NetworkService {
             let ptt = self.ptt.clone();
             let audio_stats = self.audio_stats.clone();
             let server_start = self.server_start;
+            let views = buffer_views.clone();
             tokio::spawn(async move {
                 if let Err(e) = tci_multichannel_audio_loop(
                     socket, session, ptt,
                     tci_rx1_audio, tci_rx2_audio, tci_bin_r_audio,
                     &mut shutdown, start,
-                    audio_stats, server_start,
+                    audio_stats, server_start, views,
                 ).await { log::error!("Multi-channel audio bundler error: {}", e); }
             })
         };
@@ -1147,8 +1168,9 @@ impl NetworkService {
                 let mut shutdown = self.shutdown.clone();
                 let audio_stats = self.audio_stats.clone();
                 let server_start = self.server_start;
+                let rx_gains = self.rx_gains.clone();
                 Some(tokio::spawn(async move {
-                    if let Err(e) = crate::audio_loops::yaesu_audio_loop(socket, session, audio_rx, sample_rate, &mut shutdown, start, audio_stats, server_start, 0, yaesu_status).await {
+                    if let Err(e) = crate::audio_loops::yaesu_audio_loop(socket, session, audio_rx, sample_rate, &mut shutdown, start, audio_stats, server_start, 0, yaesu_status, rx_gains).await {
                         log::error!("Yaesu audio loop error: {}", e);
                     }
                 }))
@@ -1170,8 +1192,9 @@ impl NetworkService {
                 let mut shutdown = self.shutdown.clone();
                 let audio_stats = self.audio_stats.clone();
                 let server_start = self.server_start;
+                let rx_gains = self.rx_gains.clone();
                 Some(tokio::spawn(async move {
-                    if let Err(e) = crate::audio_loops::yaesu_audio_loop(socket, session, audio_rx, sample_rate, &mut shutdown, start, audio_stats, server_start, 1, yaesu2_status).await {
+                    if let Err(e) = crate::audio_loops::yaesu_audio_loop(socket, session, audio_rx, sample_rate, &mut shutdown, start, audio_stats, server_start, 1, yaesu2_status, rx_gains).await {
                         log::error!("[radio1] audio loop error: {}", e);
                     }
                 }))
@@ -1201,7 +1224,14 @@ impl NetworkService {
                                 let p = ptt.lock().await;
                                 // One definition of "Thetis transmits" (build 273).
                                 probe.set_transmitting(p.tx_now().thetis);
-                                p.tci_connected()
+                                // Which radio software the panel names (build 18): only
+                                // while the link is up, so the name stays when it goes
+                                // (the identity itself is cleared then).
+                                let up = p.tci_connected();
+                                if up {
+                                    probe.hpsdr_rs.store(p.tci.sdr_identity.is_hpsdr_rs(), std::sync::atomic::Ordering::Relaxed);
+                                }
+                                up
                             };
                             probe.update(tci_up, server_start);
                         }
@@ -1680,8 +1710,10 @@ impl NetworkService {
             let yaesu2 = yaesu2.clone();
             // Fixed for the run, like `configured`: the settings screen applies
             // it on the next start.
-            let rx_levels_tuned = self.config.yaesu_rx_levels_tuned;
-            info!("Yaesu receive levels tuned: {}", if rx_levels_tuned { "on" } else { "off" });
+            // The box only chooses each radio's default gain now (build 18).
+            info!("Yaesu receive levels tuned: {}", if self.config.yaesu_rx_levels_tuned { "on" } else { "off" });
+            // The model each radio turned out to be chooses its default gain.
+            let rx_gains = self.rx_gains.clone();
             let socket = self.socket.clone();
             let session = self.session.clone();
             let mut shutdown = self.shutdown.clone();
@@ -1726,6 +1758,8 @@ impl NetworkService {
                                 let present1 = yaesu2.as_ref().map(|y| y.status().connected).unwrap_or(false);
                                 let model0 = yaesu.as_ref().map(|y| y.model_code()).unwrap_or(0);
                                 let model1 = yaesu2.as_ref().map(|y| y.model_code()).unwrap_or(0);
+                                rx_gains.set_model(0, model0);
+                                rx_gains.set_model(1, model1);
                                 // Why an absent radio is absent, when the server knows:
                                 // carried with the presence so the client can say "port
                                 // in use by another program" instead of showing nothing.
@@ -1754,7 +1788,13 @@ impl NetworkService {
                                     // it does not change during a run.
                                     slot0_configured: yaesu.is_some(),
                                     slot1_configured: yaesu2.is_some(),
-                                    rx_levels_tuned,
+                                    // The gain is applied here (build 18): a
+                                    // client adds none of its own. One from
+                                    // before reads only the tuned bit: true
+                                    // gives it the small correction (+6/+2 dB)
+                                    // on top, not the large one (+10/+24.5).
+                                    rx_levels_tuned: true,
+                                    rx_gain_on_server: true,
                                 };
                                 let mut buf = [0u8; YaesuPresencePacket::SIZE];
                                 pkt.serialize(&mut buf);
@@ -2925,7 +2965,12 @@ impl NetworkService {
                                     switch_a: ts_for_broadcast.state,
                                     switch_b: can_tune as u8,
                                     connected: ts_for_broadcast.connected,
-                                    labels: None,
+                                    // Every tuner's live yellow wire and five
+                                    // settings, as the server screen shows them
+                                    // (an older client leaves this unread).
+                                    labels: Some(sdr_remote_core::tuner_settings::encode_tuners(
+                                        &tuners.instances().iter().map(|t| t.live()).collect::<Vec<_>>(),
+                                    )),
                                 };
                                 send_if_changed!(DeviceType::Tuner, pkt, &eq_addrs);
                             }
@@ -3599,6 +3644,10 @@ impl NetworkService {
                             // MaxBin packets are zero-valued and effectively unused.
                             if !smeter_addrs.is_empty() {
                                 let flags = if is_tx || yaesu_ptt_flag.load(Ordering::Relaxed) { Flags::PTT } else { Flags::NONE };
+                                // The radio software on the air, whoever keyed it
+                                // (a local over, a TUNE): what the loss figure of
+                                // the client needs, apart from our own PTT.
+                                let flags = if on_the_air { Flags(flags.0 | Flags::RADIO_ON_AIR.0) } else { flags };
                                 // Pre-serialise the three RX1 packet bodies once per
                                 // tick - they're identical across clients.
                                 let mut buf_avg = [0u8; SmeterPacket::SIZE];
@@ -3895,7 +3944,15 @@ impl NetworkService {
         // one rule - rebuilt from the next packet's redundancy, else concealed
         // (build 166, `tx_recover::fill_gap`).
         let mut opus_decoder = sdr_remote_core::stream::StreamDecoder::new()?;
-        let mut thetis_tx_loss = crate::tx_recover::TxLoss::new("Thetis");
+        let mut buffer_view_askers = crate::buffer_view::Askers::default();
+        // Those that also read the receive buffer (build 17): their own bit.
+        let mut rx_buffer_view_askers = crate::buffer_view::Askers::default();
+        let mut buffer_view_tick = interval(Duration::from_millis(100));
+        let mut thetis_tx_loss = crate::tx_recover::TxLoss::new("Thetis").with_view(
+            buffer_views.clone(),
+            crate::buffer_view::target_of(crate::session::TxTarget::Thetis),
+            crate::buffer_view::THETIS_RING_SAMPLES_PER_MS,
+        );
         // A transmit buffer: the release is played out, so it does not wait
         // for its target with the release in hand (build 237). Tuning B, and no
         // slow trim of its own (`Tuning::transmit`, build 258).
@@ -3951,7 +4008,7 @@ impl NetworkService {
                 let (pkt_tx, pkt_rx) = tokio::sync::mpsc::channel::<crate::tx_recover::TxPacket>(64);
                 // One task for both radios, with the jitter buffer and the gap
                 // rule Thetis's transmit audio has (build 166).
-                tokio::spawn(crate::tx_recover::radio_tx_task("Radio 1", crate::session::TxTarget::Yaesu1, pkt_rx, tx_audio, yaesu_mic_gain.clone(), timing, tx_rate, released_tx.clone()));
+                tokio::spawn(crate::tx_recover::radio_tx_task("Radio 1", crate::session::TxTarget::Yaesu1, pkt_rx, tx_audio, yaesu_mic_gain.clone(), timing, tx_rate, released_tx.clone(), buffer_views.clone()));
                 Some(pkt_tx)
             } else {
                 None
@@ -3968,7 +4025,7 @@ impl NetworkService {
                 let (pkt_tx, pkt_rx) = tokio::sync::mpsc::channel::<crate::tx_recover::TxPacket>(64);
                 // One task for both radios, with the jitter buffer and the gap
                 // rule Thetis's transmit audio has (build 166).
-                tokio::spawn(crate::tx_recover::radio_tx_task("Radio 2", crate::session::TxTarget::Yaesu2, pkt_rx, tx_audio, yaesu2_mic_gain.clone(), timing, tx_rate, released_tx.clone()));
+                tokio::spawn(crate::tx_recover::radio_tx_task("Radio 2", crate::session::TxTarget::Yaesu2, pkt_rx, tx_audio, yaesu2_mic_gain.clone(), timing, tx_rate, released_tx.clone(), buffer_views.clone()));
                 Some(pkt_tx)
             } else {
                 None
@@ -4499,6 +4556,9 @@ impl NetworkService {
                             );
                         }
                         Packet::Heartbeat(hb) => {
+                            // Its bit is the subscription to the buffer view, as it stands now.
+                            buffer_view_askers.heartbeat(addr, hb.capabilities.has(Capabilities::BUFFER_VIEW), Instant::now());
+                            rx_buffer_view_askers.heartbeat(addr, hb.capabilities.has(Capabilities::RX_BUFFER_VIEW), Instant::now());
                             let thetis_configured = self.config.thetis_configured();
                             // Acquire PTT lock once: signal heartbeat received + read TCI/process/launch status
                             // in the same scope so we don't lock multiple times per heartbeat.
@@ -4508,6 +4568,7 @@ impl NetworkService {
                                 thetis_running,
                                 thetis_starting,
                                 rx_only_unguarded,
+                                radio_is_hpsdr_rs,
                             } = {
                                 let mut ptt = self.ptt.lock().await;
                                 ptt.heartbeat_received();
@@ -4573,6 +4634,18 @@ impl NetworkService {
                                 state_flags = state_flags
                                     .with(sdr_remote_core::protocol::ServerStateFlags::RX_ONLY_UNGUARDED);
                             }
+                            // The name the server last saw (build 20): the clients
+                            // say it while the link is down, as this server's screen does.
+                            if self.tci_probe.hpsdr_rs.load(std::sync::atomic::Ordering::Relaxed) {
+                                state_flags = state_flags
+                                    .with(sdr_remote_core::protocol::ServerStateFlags::RADIO_NAMED_HPSDR_RS);
+                            }
+                            // hpsdr-rs instead of Thetis: the clients name the tab
+                            // after it and grey out what it does not take.
+                            if radio_is_hpsdr_rs {
+                                state_flags = state_flags
+                                    .with(sdr_remote_core::protocol::ServerStateFlags::RADIO_IS_HPSDR_RS);
+                            }
                             // Single-receiver radio: advertise so clients hide RX2 + VRX2.
                             // Inverted flag (absent = normal 2-RX default). Startup snapshot;
                             // changing it in the server GUI applies on the next server start.
@@ -4605,9 +4678,7 @@ impl NetworkService {
                                 flags: Flags::NONE,
                                 echo_sequence: hb.sequence,
                                 echo_time: hb.local_time,
-                                capabilities: Capabilities::NONE
-                                    .with(Capabilities::REPORTS_STATE_FLAGS)
-                                    .with(Capabilities::FINE_SPECTRUM_VIEW),
+                                capabilities: ack_capabilities(),
                                 state_flags,
                                 subs: Some(subs),
                                 // What this server calls itself. The client does
@@ -4742,6 +4813,22 @@ impl NetworkService {
                                                 info!("Tuner: abort requested by client");
                                                 tuner_ref.send_command(crate::tuner::TunerCmd::AbortTune);
                                             }
+                                            // A setting names its own tuner (slot),
+                                            // not the one on the active antenna.
+                                            CMD_TUNE_SET => match sdr_remote_core::tuner_settings::decode_set(&eq_cmd.data) {
+                                                Some((slot, setting, value)) => {
+                                                    let tuners = self.tuners.instances();
+                                                    match crate::tuner::index_of_slot(tuners.iter().map(|t| t.slot_index()), slot).map(|i| &tuners[i]) {
+                                                        Some(t) => {
+                                                            info!("Tuner {} ({}): {:?} set to {} by client", slot + 1, t.label(), setting, value);
+                                                            // To the tuner's own thread: this loop does not wait on the board.
+                                                            t.send_command(crate::tuner::TunerCmd::Set(setting, value));
+                                                        }
+                                                        None => warn!("Tuner setting for slot {} from client: no such tuner", slot + 1),
+                                                    }
+                                                }
+                                                None => warn!("Tuner setting from client did not read ({} bytes)", eq_cmd.data.len()),
+                                            },
                                             _ => {
                                                 debug!("Unknown tuner command: 0x{:02X}", eq_cmd.command_id);
                                             }
@@ -4997,7 +5084,8 @@ impl NetworkService {
                         | Packet::SmeterRx2Sig(_) | Packet::SmeterRx2MaxBin(_)
                         | Packet::AudioVrx(_)
                         | Packet::SpectrumVrx1(_) | Packet::SpectrumVrx2(_)
-                        | Packet::FrequencyVrxActual(_) | Packet::TxFilterBand(_) => {}
+                        | Packet::FrequencyVrxActual(_) | Packet::TxFilterBand(_) | Packet::BufferView(_)
+                        | Packet::RxBufferView(_) => {}
                         // Server->client only, ignore if received
                         Packet::Spot(_) | Packet::TxProfiles(_) | Packet::YaesuState(_)
                         | Packet::AmplitecPowerTable(_)
@@ -5680,8 +5768,9 @@ impl NetworkService {
                                     ptt.set_agc_mode(ctrl.value.min(5) as u8).await;
                                 }
                                 ControlId::AgcGain => {
-                                    ctrl_log!(opening, "Client {} AGC gain: {}", addr, ctrl.value);
-                                    ptt.set_agc_gain(ctrl.value.min(120) as u8).await;
+                                    ctrl_log!(opening, "Client {} AGC gain: {} dB", addr, ctrl.value as i16);
+                                    // dB as i16 on the wire; the range is kept in one place.
+                                    ptt.set_agc_gain(ctrl.value as i16).await;
                                 }
                                 ControlId::RitEnable => {
                                     ctrl_log!(opening, "Client {} RIT: {}", addr, if ctrl.value != 0 { "ON" } else { "OFF" });
@@ -5702,9 +5791,8 @@ impl NetworkService {
                                     ptt.set_sql_enable(ctrl.value != 0).await;
                                 }
                                 ControlId::SqlLevel => {
-                                    // Client sends 0..160, map to Thetis -140..0 dB
-                                    let db = (ctrl.value as i16) - 140;
-                                    ptt.set_sql_level(db.clamp(-140, 0)).await;
+                                    // The slider (0..160); the dB is made in one place.
+                                    ptt.set_sql_level(ctrl.value).await;
                                 }
                                 ControlId::NoiseBlanker => {
                                     let level = ctrl.value.min(2) as u8;
@@ -5766,13 +5854,13 @@ impl NetworkService {
                                     ptt.set_rx2_agc_mode(ctrl.value.min(5) as u8).await;
                                 }
                                 ControlId::Rx2AgcGain => {
-                                    ptt.set_rx2_agc_gain(ctrl.value.min(120) as u8).await;
+                                    ptt.set_rx2_agc_gain(ctrl.value as i16).await;
                                 }
                                 ControlId::Rx2SqlEnable => {
                                     ptt.set_rx2_sql_enable(ctrl.value != 0).await;
                                 }
                                 ControlId::Rx2SqlLevel => {
-                                    ptt.set_rx2_sql_level(ctrl.value.min(160) as i16).await;
+                                    ptt.set_rx2_sql_level(ctrl.value).await;
                                 }
                                 ControlId::Rx2NoiseBlanker => {
                                     let level = ctrl.value.min(2) as u8;
@@ -6414,6 +6502,35 @@ impl NetworkService {
                                 // Explicit rather than absent, so this match stays
                                 // exhaustive and the compiler keeps guarding it.
                                 ControlId::ThetisSwr => {}
+                            }
+                        }
+                    }
+                }
+
+                // The live buffer view to the clients that ask (build 5): what the
+                // transmit chains noted since the last tick. Taken also without
+                // askers, so a first packet holds one interval and not a minute.
+                _ = buffer_view_tick.tick() => {
+                    let views = buffer_views.take();
+                    let askers = buffer_view_askers.current(Instant::now());
+                    if !askers.is_empty() {
+                        for p in &views {
+                            let mut buf = [0u8; sdr_remote_core::protocol::BufferViewPacket::SIZE];
+                            p.serialize(&mut buf);
+                            for a in &askers {
+                                let _ = self.socket.try_send_to(&buf, *a);
+                            }
+                        }
+                    }
+                    // The receive buffer, also while nobody transmits.
+                    let rx_views = buffer_views.take_rx();
+                    let rx_askers = rx_buffer_view_askers.current(Instant::now());
+                    if !rx_askers.is_empty() {
+                        for p in &rx_views {
+                            let mut buf = [0u8; sdr_remote_core::protocol::RxBufferViewPacket::SIZE];
+                            p.serialize(&mut buf);
+                            for a in &rx_askers {
+                                let _ = self.socket.try_send_to(&buf, *a);
                             }
                         }
                     }
@@ -8015,5 +8132,47 @@ mod bind_with_retry_tests {
             .await
             .expect("a lasting error is not retried");
         assert!(elsewhere.is_err(), "and it is an error");
+    }
+}
+
+#[cfg(test)]
+mod ack_tests {
+    use super::*;
+
+    /// Every ack says all four, and the ack is built from the one list: a
+    /// client below 0 dB AGC gain and its buffer view both hang on it.
+    #[test]
+    fn the_ack_says_what_this_server_can_do() {
+        let caps = ack_capabilities();
+        for flag in [Capabilities::REPORTS_STATE_FLAGS, Capabilities::FINE_SPECTRUM_VIEW,
+                     Capabilities::SIGNED_AGC_GAIN, Capabilities::BUFFER_VIEW] {
+            assert!(caps.has(flag), "flag {flag:#x}");
+        }
+        let src = &sdr_remote_core::source_text::production_code(include_str!("network.rs"));
+        assert_eq!(src.matches("capabilities: ack_capabilities(),").count(), 1);
+        assert_eq!(src.matches("let ack = HeartbeatAck {").count(), 1, "one ack");
+    }
+}
+
+#[cfg(test)]
+mod radio_on_air_flag_tests {
+    /// What the server knows is on the air (a local over on the radio
+    /// software, a TUNE, our PTT) goes to the client as a bit of its own on
+    /// the S-meter packets: the client's loss figure must not read the radio
+    /// software's silence while it transmits as the link. Taken in the same
+    /// tick, and on the one `flags` all three S-meter packets are built from.
+    #[test]
+    fn the_s_meter_packets_say_what_is_on_the_air() {
+        let src = &sdr_remote_core::source_text::production_code(include_str!("network.rs"));
+        let taken = src.find("let on_the_air = ptt_guard.tx_now().on_the_air();").expect("taken");
+        let ptt = src
+            .find("let flags = if is_tx || yaesu_ptt_flag.load(Ordering::Relaxed) { Flags::PTT } else { Flags::NONE };")
+            .expect("the PTT flag");
+        let bit = src
+            .find("let flags = if on_the_air { Flags(flags.0 | Flags::RADIO_ON_AIR.0) } else { flags };")
+            .expect("the on-the-air bit");
+        let built = src.find("SmeterPacket { level: smeter, flags }.serialize(&mut buf_avg);").expect("the packets");
+        assert!(taken < ptt && ptt < bit && bit < built);
+        assert_eq!(src.matches("Flags::RADIO_ON_AIR").count(), 1);
     }
 }

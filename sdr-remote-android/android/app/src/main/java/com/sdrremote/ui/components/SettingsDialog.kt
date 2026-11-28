@@ -98,6 +98,8 @@ fun SettingsDialog(
     // put ON something, so a channel that is not there gets no tick, and
     // with none of them the whole section goes.
     rogerThetisPresent: Boolean = true,
+    // The radio software's name for the texts that name it ("hpsdr" or "Thetis").
+    radioSoftwareName: String = "Thetis",
     rogerRadio1Present: Boolean = true,
     rogerRadio2Present: Boolean = true,
     // Named by the shared rule on the Rust side, never guessed here.
@@ -517,7 +519,7 @@ fun SettingsDialog(
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (rogerThetisPresent) {
-                            Text("Thetis", fontSize = 13.sp)
+                            Text(radioSoftwareName, fontSize = 13.sp)
                             Switch(checked = rogerThetis, onCheckedChange = {
                                 rogerThetis = it; saveRoger()
                             })
@@ -671,7 +673,7 @@ fun SettingsDialog(
                 Text(stringResource(R.string.settings_mic_gate_delay), fontSize = 14.sp)
                 Spacer(Modifier.height(4.dp))
                 val gateLabels = listOf(
-                    stringResource(R.string.settings_gate_thetis_mic),
+                    stringResource(R.string.settings_gate_radio_software_mic, radioSoftwareName),
                     stringResource(R.string.settings_gate_yaesu_mic),
                     stringResource(R.string.settings_mic_bt),
                 )

@@ -1,4 +1,4 @@
-# ThetisLink v2.14.1: User Manual
+# ThetisLink v2.14.2: User Manual
 
 ## Table of Contents
 
@@ -7,25 +7,33 @@
 3. [Starting the server](#starting-the-server)
 4. [Connecting the client](#connecting-the-client)
 5. [Internet remote via relay](#internet-remote-via-relay-v240)
-6. [Operation](#operation)
-7. [Devices](#devices)
-8. [Yaesu FT-991A / FTX-1](#yaesu-ft-991a--ftx-1)
-9. [Diversity reception](#diversity-reception)
-10. [DX Cluster](#dx-cluster)
-11. [Macros](#macros)
-12. [Naming conventions](#naming-conventions)
+6. [Chat and reporting a problem](#chat-and-reporting-a-problem-v290)
+7. [Operation](#operation)
+8. [Devices](#devices)
+9. [Yaesu FT-991A / FTX-1](#yaesu-ft-991a--ftx-1)
+10. [Diversity reception](#diversity-reception)
+11. [DX Cluster](#dx-cluster)
+12. [Macros](#macros)
+13. [Naming conventions](#naming-conventions)
+14. [Troubleshooting](#troubleshooting)
+15. [Version history](#version-history)
 
 ---
 
 ## Overview
 
-ThetisLink is a remote control application for Thetis: whatever radio Thetis drives is the radio you operate. It consists of:
+ThetisLink is a remote control application for your SDR and works with two SDR programs:
 
-- **ThetisLink Server**: runs on the Thetis PC (Windows), controls the radio via TCI
-- **ThetisLink Client**: desktop client (Windows; on macOS from source, experimental) with spectrum, waterfall and full control
+- **Thetis**: the reference. Everything ThetisLink does, it does with Thetis.
+- **hpsdr-rs**: a TCI server for HPSDR radios by another author, on Windows, on Linux and on a Raspberry Pi. Still in development, as hpsdr-rs itself is: the basics work, not everything ThetisLink does with Thetis works with hpsdr-rs yet (see below).
+
+Whatever radio that program drives is the radio you operate. Where this manual says Thetis, it means Thetis; what holds for hpsdr-rs is said there. ThetisLink consists of:
+
+- **ThetisLink Server**: runs beside the SDR program (Windows; Linux on a PC or a Raspberry Pi), controls the radio via TCI
+- **ThetisLink Client**: desktop client (Windows and Linux; on macOS from source, experimental) with spectrum, waterfall and full control
 - **ThetisLink Android**: mobile client app
 
-The server communicates with Thetis via TCI WebSocket for both control and audio. Audio is transmitted via the Opus codec over the encrypted QUIC connection with minimal latency.
+The server communicates with the SDR program via TCI WebSocket for both control and audio. Audio is transmitted via the Opus codec over the encrypted QUIC connection with minimal latency.
 
 ### Thetis version
 
@@ -40,6 +48,16 @@ Optionally there is the **PA3GHM Thetis fork** with ThetisLink-specific extensio
 - Filter-preset push (`rx_filter_preset_ex`), per-RX DDC-rate push (`ddc_sample_rate_ex`)
 - Additional TCI `_ex` commands for NB2, AGC-auto, VFO-swap, FM-deviation, step/preamp att
 
+**hpsdr-rs (in development, v2.14.2).** Instead of Thetis the server can also work with hpsdr-rs, a TCI server for HPSDR
+radios by another author, on Windows, on Linux and on a Raspberry Pi. That support is still in development, as
+hpsdr-rs itself is. The server
+recognises hpsdr-rs by the line it announces itself with, and every screen then names the radio software as it is: the
+radio tab is called *hpsdr* and "Start Thetis automatically" is named after the software. What hpsdr-rs does not take
+(power on/off, starting it automatically, APF, auto AGC, diversity and VFO sync) is greyed and sends nothing. When transmitting, the server first fills
+130 ms before it answers the first audio request of an over, so a late packet comes out of that reserve instead of
+making a gap; that costs 130 ms at the start of every over. The server answers an audio request only while a ThetisLink
+client holds the PTT, so whoever keys hpsdr-rs on its own keeps its own microphone.
+
 ### Distribution
 
 ThetisLink is distributed as a zip file with the following contents (the two Linux packages are separate downloads beside it, see the installation guide):
@@ -48,7 +66,7 @@ ThetisLink is distributed as a zip file with the following contents (the two Lin
 |---------|-------------|
 | `ThetisLink-Server.exe` | Server executable (Windows) |
 | `ThetisLink-Client.exe` | Desktop client executable |
-| `ThetisLink-2.14.1.apk` | Android client app |
+| `ThetisLink-2.14.2.apk` | Android client app |
 | `Installatie.md`, `Installatie.pdf` | Installation guide (Dutch) |
 | `User-Manual.md`, `User-Manual.pdf` | User manual (Dutch) |
 | `Technische-Referentie.md`, `Technische-Referentie.pdf` | Technical reference (Dutch) |
@@ -70,8 +88,8 @@ ThetisLink is distributed as a zip file with the following contents (the two Lin
 
 ### System requirements
 
-- **Server:** Windows 10/11, Thetis v2.10.3.15 or PA3GHM fork, and an SDR that Thetis supports
-- **Client:** Windows or Android 8+ (macOS from source, experimental)
+- **Server:** Windows 10/11 or Linux (x86_64, Raspberry Pi), with Thetis v2.10.3.15 or the PA3GHM fork on Windows, or hpsdr-rs (in development) on Windows or Linux, and an SDR that program supports
+- **Client:** Windows, Linux (in development) or Android 8+ (macOS from source, experimental)
 - **Network:** WiFi or LAN, UDP port 4580
 
 ---
@@ -135,6 +153,17 @@ amplitec_label6=UltraBeam
 ```
 
 > **Important:** See [Naming conventions](#naming-conventions) for special integrations.
+
+### COM ports that get another number (Windows, v2.14.2)
+
+Windows sometimes gives a USB serial device another COM number, for example after moving a cable to another USB port
+or hub. On **Save & Start** the server therefore keeps, beside the COM number, which device is behind it (vendor,
+product and, if the device has one, its serial number), and at start it looks the port up by that device. If the port
+moved, the server takes the new number and writes it back; the log names the device for every port. If it cannot be
+sure (two identical devices without a serial number), it does not guess and the old number stays. A sound device that
+comes back under another Windows number ("5- USB Audio CODEC" instead of "2- USB Audio CODEC") is recognised the same
+way, by the server and by the desktop client. On Linux this was already so: there the settings hold the device's own
+name.
 
 ---
 
@@ -305,7 +334,7 @@ There are two tickboxes: agreeing, and that you are 16 or older. Under 16 a pare
 
 ### What is kept, and for how long
 
-The name you choose and your messages, with the time. Messages go after 90 days, and **sooner if the storage fills up**: oldest first. The administrator can read every message on the server.
+The name you choose and your messages, with the time, and since v2.14.2 up to which message your station has read (for the count on the Chat button; it goes when you leave the chat). Messages go after 90 days, and **sooner if the storage fills up**: oldest first. The administrator can read every message on the server.
 
 You can withdraw at any time. *Leave the chat* removes your name; your messages stay without it, so other people's conversations remain readable. If you wrote your callsign into the **text** of a message it is still there: for that there is *leave the chat and delete my messages*.
 
@@ -316,6 +345,12 @@ To find out what is kept about you, ask the administrator; the address is on the
 One room, no channels and no private messages. Every message carries a time, and **reply** lets you answer one message in particular: it then appears above your answer as a quoted line. One level deep: a conversation stays a list you read from top to bottom.
 
 **A typo is yours to fix for fifteen minutes.** *Edit* on your own message puts the text back in the input field; sending saves the correction, and everyone's copy is brought up to date with *(edited)* next to it. After that quarter of an hour the button is gone: others have answered the text as it stood.
+
+**Unread messages (v2.14.2).** After **Chat** the number in brackets is how many messages your station has not read
+yet. The chat service keeps it per station, so the number is the same on every client: read on the phone and it goes
+on the desktop too. It is there shortly after the program starts, without opening the chat. A message counts as read
+when the newest message was on screen for five seconds with the chat window in front (on the phone: the app in front);
+a window that is open but behind another one reads nothing.
 
 **On Android** the chat is a tab beside *Radio* and *Devices*, with the number of unread messages on it. Everything works as it does on the desktop. A report from the phone carries the app's log (Android's own system log for the app and the app's own log file) and the app's settings, and the report form says so; only the administrator sees them. While the chat tab is open the spectrum pauses, exactly as it does on the devices screen.
 
@@ -339,7 +374,14 @@ The button is in the chat window and works whether or not you joined the convers
 
 **Your description is the report.** What you were doing, what you expected and what happened instead is in no log file anywhere, and it is exactly the part nobody else can supply. The send button waits until there is something.
 
-**The log and your settings are an attachment with a tickbox.** It is on, because without it most problems cannot be run down, but it is a tickbox, and while it is off nothing is read from your disk. If you are connected to a server there is a **second tickbox for that server's log and settings**; those are cleaned on the server itself before they reach your client.
+**The log and your settings are an attachment with a tickbox.** It is on, because without it most problems cannot be run down, but it is a tickbox, and while it is off nothing is read from your disk. If you are connected to a server there is a **second tickbox for that server's log and settings**; those are cleaned on the server itself before they reach your client. Since v2.14.2 that works from the phone too.
+
+**Both logs make a good report (v2.14.2).** A fault is mostly found in the client's log and the server's side by side.
+If you are not connected, the form says so at the top; if you connect while it is open, it fetches the server's log
+after all. If you send without the server's log (not connected, the tick off, or a log that did not arrive in full), a
+window asks first whether you are sure, with the reason. On the server itself the form says that a report from a
+client connected to this server is fuller, because then both logs go along. At the end of every report it says what it
+holds of the other side, or why it is missing.
 
 Before sending, you see exactly what goes. **Read it through**: it is your last chance to hold something back, and it is the real safeguard. Cleaning is never complete.
 
@@ -507,6 +549,15 @@ The range is **0–8 kHz**. The TX audio runs at 16 kS/s, so modulation can reac
 
 > **Tip:** while transmitting (PTT active) mode changes are not forwarded to Thetis; the mode buttons are greyed out. This avoids a desync where Thetis stays on the old mode while the indicator shows the new one.
 
+### Live buffers (v2.14.2)
+
+On the server screen of the desktop client there is **Live buffers** under a fold arrow, and on the phone a **Buffers**
+button beside *Spectrum*. There you see the buffers of the audio chain live, over the last 30 seconds: on the top row
+the three receive buffers (**RX 1 server**, **RX 2 network**, **RX 3 playback**) and below them the three transmit
+buffers (**TX 1 client**, **TX 2 network**, **TX 3 radio**). It shows where audio piles up or runs dry, for example
+during a long over. The server sends the buffers only while a screen draws them; an older server does not send them,
+and the screen says so.
+
 ### Spectrum and waterfall
 
 - **Zoom:** adjustable, provides more accurate frequency display
@@ -515,7 +566,7 @@ The range is **0–8 kHz**. The TX audio runs at 16 kS/s, so modulation can reac
 - **Auto Ref:** automatic reference level adjustment based on noise floor
 - **Contrast:** waterfall brightness per band (remembered)
 - **Fill:** how visible the area under the spectrum curve is, from 0 (only the curve) to 100 (a solid fill), 15 by default. Each column takes the colour of its peak. One value for all spectrum panels: change it in one and the others follow (remembered)
-- **FFT:** the frequency resolution of the spectrum and the waterfall: Auto, or 32K up to 512K, depending on the DDC sample rate (a larger size gives finer bins and a slower picture). It is one setting per receiver for every client: the last client that chooses a size, opens the spectrum or connects again with the spectrum open sets it for all; the phone always asks for 128K. A client on Auto sends nothing when it opens the spectrum, connects again or comes back from a Yaesu, and keeps what the server runs; choosing Auto again with the spectrum open sets the server back to it (chosen with the spectrum closed, Auto is not sent when the spectrum opens). A VRX window shows its receiver's size and cannot change it.
+- **FFT:** the frequency resolution of the spectrum and the waterfall: Auto, or 32K up to 512K, depending on the DDC sample rate (a larger size gives finer bins and a slower picture). It is one setting per receiver for every client: the last client that chooses a size, opens the spectrum or connects again with the spectrum open sets it for all; the phone asks for no size and shows what the server runs. A client on Auto sends nothing when it opens the spectrum, connects again or comes back from a Yaesu, and keeps what the server runs; choosing Auto again with the spectrum open sets the server back to it (chosen with the spectrum closed, Auto is not sent when the spectrum opens). A VRX window shows its receiver's size and cannot change it.
 - **DDC sample rate (v2.0.0):** dropdown for the DDC IQ bandwidth. Stock Thetis offers 384 kHz; with the PA3GHM fork the per-RX selection is 48, 96, 192, 384, 768 or 1536 kHz. Higher rates show more spectrum but load network and CPU more heavily.
 
 **Server-side CTUN auto-recenter (v2.0.0, with fork):** when the fork extension `auto_recenter_ex` is active, the server itself recenters the DDC when the VFO moves rapidly outside the current DDC zone. No manual action needed: the spectrum window follows the VFO automatically.
@@ -710,6 +761,12 @@ The server supports **up to six physical tuners in parallel**, each via its own 
 A timeout fires if the tuner does not ACK within 3 s after GP2 HIGH (status **Timeout**), if the tune cycle does not complete within 30 s, if the tuner did not tune (step 6), or if it was not ready (step 0; all status **Timeout**). A **Tune OK** goes back to idle when the yellow wire later rests at or above **Tuned below** again (with **Tuned below** above 0), as it does after the tuner was switched off and on again. **Abort** breaks the cycle and forces GP2 back to LOW. A single ADC poll is rate-limited to 100 ms per board; the tuner thread explicitly checks the sample timestamp to avoid double-counting rate-limited cached samples.
 
 **USB auto-reconnect:** once a bridge has been "Connected" at least once and the link drops afterwards (cable unplugged, sleep mode, hub reset, …), the tuner thread retries the open every 5 s on its own. A successful reconnect resets the timer so a subsequent drop is retried immediately: no server restart needed.
+
+**Setting them from a client (v2.14.2).** The **JC-Xs Antenna Tuner(s)** tab in the desktop client and the app shows,
+per tuner, the live voltage of the yellow wire and the five settings of the server screen: **Threshold**,
+**Hysteresis**, **Min press**, **Min tune time** and **Tuned below**, with the same ranges and explanations. A setting
+you change in a client is applied and saved on the server, just as if you had set it on the server screen. Against an
+older server the values are not shown.
 
 > **Tune-button visibility:** The Tune button in the main screen is only visible when at least one Amplitec label contains a tuner-recognising word (`JC-4s`, `JC4s`, `JC-3s`, `JC3s`, or `Tuner`). Routing to the correct physical tuner slot happens automatically based on the active Amplitec-A position: see [Naming conventions](#naming-conventions).
 
@@ -1174,6 +1231,16 @@ sound card, so the first syllable is not lost and short gaps on a mobile network
 not leave silence. That is 120 ms of extra delay on every Yaesu transmission (80 ms
 before 2.13.1).
 
+### Receive level per radio (v2.14.2)
+
+The server sets each Yaesu's receive level itself, so the desktop, the phone, the level bars and the recordings all hear
+the same. On the server screen every radio has a row **Yaesu N receive gain** with a slider in dB, the button **Set
+level** and **Default**. Tune the radio to a station, let a client listen to that radio and press **Set level**: the
+server listens for three seconds and sets the gain so the peaks come out at -10 dB. If there is too little signal or no
+sound, the row says so and nothing changes. The value belongs to the server, because Windows and Linux deliver the same
+radio at a different level. See also the installation guide. A client from before 2.14.2 still adds its own small
+correction on top (about 6 dB for an FT-991A, 2 dB for an FTX-1).
+
 ### Configuration
 
 ```
@@ -1257,7 +1324,7 @@ The client has a built-in audio recorder and player:
 
 - **Record** button in the Server tab with per-channel checkboxes: **RX1**, **RX2**, **Yaesu 1**, **Yaesu 2**, **VRX1** and **VRX2** (v2.4.0); each box appears only when that channel is available/enabled. Select which channels you want to record
 - Recordings are saved as WAV files (mono) next to the client executable, with a timestamp in the filename. The sample rate follows the [RX bandwidth](#rx-bandwidth-narrowwide-v220) setting: 8 kHz (narrow) or 16 kHz (wide)
-- A recording of a Yaesu gets the same receive correction as the speaker (not the volume), so it has the level of the channel itself, independent of the volume slider (2.13.1). How large that correction is depends on whether the radios are set up by the installation guide
+- A recording of a Yaesu has the level of the channel itself, independent of the volume slider. Since 2.14.2 the server sets that level (see [Receive level per radio](#receive-level-per-radio-v2142)); against an older server the recording gets the same receive correction as the speaker, and how large that is depends on whether the radios are set up by the installation guide (2.13.1)
 - **Play** button plays back the last recording:
   - **Without PTT:** the recorded audio is played through the speakers, mixed with the receive audio
   - **With PTT held:** the recording replaces the microphone (TX inject): useful for testing your own modulation or repeating a CQ message
@@ -1431,6 +1498,7 @@ If the spectrum (line) and the waterfall are not in sync when panning, restart t
 
 | Version | Highlights |
 |---|---|
+| **2.14.2** | **hpsdr-rs by its own name, the live buffers, the tuners from a client, and the chat count per station.** The server recognises hpsdr-rs, every screen calls it hpsdr, what it does not take is greyed, and transmitting through it no longer stutters at the start of an over (130 ms of reserve). The transmit and receive buffers live on the desktop and the phone. The JC-4s/JC-3s tuners with live voltage and five settings from a client. The server sets each Yaesu's receive level, with a button that sets the level. The chat count per station, the same on every client and right after the start. The phone sends the server's log with a report too, and every client asks first when it is missing. On Windows the server finds a COM port with a new number again. Works with 2.14.1, 2.14.0, 2.13.1 and 2.13.2 in both directions; stock Thetis v2.10.3.15 suffices, the fork PA3GHM TL2-18 still applies. |
 | **2.14.1** | **ThetisLink for Linux as a download, for a PC and for a Raspberry Pi.** The server and the desktop client come as a ready package for x86_64 and for 64-bit ARM (glibc 2.35 or newer), beside the ZIP; no build tools needed. An SPE amplifier on a Linux server switches on. Nothing changed on the wire; works with 2.14.0, 2.13.1 and 2.13.2. |
 | **2.14.0** | **A TUNE that goes off with its client, the volume on Thetis's own scale, and ThetisLink on Linux.** A TUNE you start from a client goes off when that client leaves; the TUNE button shows on desktop and phone what Thetis does. The volume is Thetis's own setting: 50 % in the client is 50 in Thetis, and 0 % is followed on every screen. On the phone a slider goes back after you let go to what the radio or PA holds. A Yaesu switched on after the server no longer stutters. The server and the desktop client build on Linux; there the server works together with hpsdr-rs, both still in development (see the installation guide). Works with 2.13.1 and 2.13.2 in both directions. |
 | **2.13.2** | **The transmit spectrum of a Yaesu, a tuner that says when it did not tune, and serial devices that come back.** The desktop client shows the transmit spectrum of a Yaesu in its EQ section: what the encoder really sends, live and as the average of the last over, with the EQ curve over it. A StockCorner tuner on an MCP2221A gets its first tune after power-on right, reports a tune that did not tune as failed (**Tuned below**, 4.5 V by default, 0 = off), and is not pressed while it is off. The UltraBeam and the SPE Expert come back by themselves after a re-plugged USB cable or when they are switched on after the server. Works with 2.13.1, in both directions. |

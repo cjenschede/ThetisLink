@@ -61,6 +61,55 @@ fn clock(at: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::drawable;
+    use super::{ChatPanel, ConfirmWhy, ServerSide};
+
+    fn server(connected: bool, text: Option<&str>, failed: Option<(u16, u16)>, this_is_the_server: bool) -> ServerSide {
+        ServerSide { connected, text: text.map(str::to_string), failed, this_is_the_server }
+    }
+
+    /// When Send asks first, and with which reason: only with both sides, or
+    /// from the server's own window, does a report go at once.
+    #[test]
+    fn send_asks_first_without_the_server_s_log_and_says_why() {
+        let q = |attach, s: &ServerSide| ChatPanel::confirm_reason(attach, s);
+        assert_eq!(q(true, &server(true, Some("log"), None, false)), None, "both sides: at once");
+        assert_eq!(q(true, &server(false, Some("log"), None, false)), None, "arrived, then the link went");
+        assert_eq!(q(true, &server(false, None, None, true)), None, "the server's own window");
+        assert_eq!(q(true, &server(false, None, None, false)), Some(ConfirmWhy::NoServer));
+        assert_eq!(q(false, &server(false, None, None, false)), Some(ConfirmWhy::NoServer));
+        assert_eq!(q(false, &server(true, None, None, false)), Some(ConfirmWhy::LeftOut));
+        assert_eq!(q(true, &server(true, None, Some((2, 5)), false)), Some(ConfirmWhy::Incomplete));
+        assert_eq!(q(true, &server(true, None, Some((0, 0)), false)), Some(ConfirmWhy::Incomplete), "never answered");
+    }
+
+    /// A link that comes up with the form open asks for the server's log; the
+    /// first frame after opening does not ask again.
+    #[test]
+    fn connecting_with_the_report_form_open_asks_for_the_server_s_log() {
+        assert!(ChatPanel::link_came_up(Some(false), true), "came up: ask");
+        assert!(!ChatPanel::link_came_up(None, true), "just opened: already asked");
+        assert!(!ChatPanel::link_came_up(Some(true), true), "was up: asked already");
+        assert!(!ChatPanel::link_came_up(Some(true), false), "went down: nothing to ask");
+        assert!(!ChatPanel::link_came_up(Some(false), false), "still down: nothing to ask, not every frame");
+        let src = include_str!("panel.rs");
+        assert_eq!(src.matches(concat!("if Self::link_came_up", "(self.diag_server_link, server.connected)\n            && self.diag_attach_server\n            && server.text.is_none()")).count(), 1, "and only without a log in hand");
+        // The edge compares with the frame before: the reading is stored after
+        // the test, or it would always compare with itself and never fire.
+        let test = src.find(concat!("if Self::link_came_up", "(self.diag_server_link")).unwrap();
+        let store = src.find(concat!("self.diag_server_link = ", "Some(server.connected);")).expect("stored");
+        assert!(test < store, "the reading is stored after the edge is tested");
+    }
+
+    /// The button asks that one decision, and the window draws from it; a
+    /// text pin, because neither is drawn in a test.
+    #[test]
+    fn the_send_button_and_its_question_read_one_decision() {
+        // The whole file: the test module sits above the code here, and the
+        // patterns are split so they do not find themselves.
+        let prod = include_str!("panel.rs");
+        assert_eq!(prod.matches(concat!("if Self::confirm_reason", "(self.diag_attach_server, server).is_none()")).count(), 1);
+        assert_eq!(prod.matches(concat!("match Self::confirm_reason", "(self.diag_attach_server, server)")).count(), 1);
+    }
 
     /// A table pasted from a document has to read as a table, not as a wall of
     /// empty boxes. Field report, 2026-08-12.
@@ -186,6 +235,17 @@ pub struct ServerSide {
     pub text: Option<String>,
     /// How a transfer ended when it did not end with a report: (arrived, expected).
     pub failed: Option<(u16, u16)>,
+    /// The form is in the server's own window: there is no client's log to
+    /// add, and the form says a report from a connected client is fuller.
+    pub this_is_the_server: bool,
+}
+
+/// Why a report would go without the other side's log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConfirmWhy {
+    NoServer,
+    LeftOut,
+    Incomplete,
 }
 
 /// The chat and problem reporting, with all the state they need.
@@ -246,6 +306,9 @@ pub struct ChatPanel {
     diag_built_at: Option<std::time::Instant>,
     diag_attach_error: Option<String>,
     diag_sent: bool,
+    /// Send was pressed without the other side's log: the question whether to
+    /// send anyway is open.
+    diag_confirm: bool,
     /// Whether the server's log should go with the report. Off by default: it
     /// is somebody else's machine in the general case, and asking for it costs
     /// a transfer.
@@ -255,6 +318,10 @@ pub struct ChatPanel {
     /// borrows itself all the way down and a closure would have to borrow it
     /// again.
     want_server_report: bool,
+    /// Whether there was a server link at the form's last frame; `None` right
+    /// after it opened. A link that comes up while the form is open asks for
+    /// the server's log, or the form would wait for one nobody asked for.
+    diag_server_link: Option<bool>,
 }
 
 impl Default for ChatPanel {
@@ -276,6 +343,7 @@ impl Default for ChatPanel {
             diag_built_at: None,
             diag_attach_error: None,
             diag_sent: false,
+            diag_confirm: false,
             // On by default, for the same reason the local one is: nearly
             // every problem worth reporting is a conversation between the two
             // machines, and the half that runs beside the radio is the half
@@ -286,6 +354,7 @@ impl Default for ChatPanel {
             // simply absent (2026-08-13). Still previewed, still removable.
             diag_attach_server: true,
             want_server_report: false,
+            diag_server_link: None,
         }
     }
 }
@@ -298,12 +367,21 @@ impl ChatPanel {
         std::mem::take(&mut self.want_server_report)
     }
 
+    /// Whether a window is looked at: it has the focus and is not minimised.
+    /// What reads the chat for the station (`ChatModel::tick`), on the
+    /// desktop and the server alike.
+    pub fn window_looked_at(ctx: &egui::Context, id: egui::ViewportId) -> bool {
+        ctx.input(|i| {
+            i.raw.viewports.get(&id).is_some_and(|v| v.focused == Some(true) && v.minimized != Some(true))
+        })
+    }
+
     /// How many messages have arrived that nobody has looked at.
     ///
     /// For a badge on whatever button opens this. Reading it costs nothing, so
     /// a host may ask every frame.
     pub fn unread(&self) -> usize {
-        self.m.unread
+        self.m.unread_count()
     }
 
     /// Start the worker thread once, and keep it told where to reach the chat.
@@ -315,11 +393,12 @@ impl ChatPanel {
     /// `open` is the host's own flag for whether its window is showing: polling
     /// only happens while somebody is looking, which is what keeps a closed chat
     /// free.
-    pub fn tick(&mut self, relay_url: &str, ticket: Option<&str>, open: bool) {
+    /// `looked_at`: the window in focus as well (see `window_looked_at`).
+    pub fn tick(&mut self, relay_url: &str, ticket: Option<&str>, open: bool, looked_at: bool) {
         self.relay_url = relay_url.to_string();
         // The worker, the schedule and what arrives are the model's business;
         // this window only draws what came of it.
-        self.m.tick(relay_url, ticket, open);
+        self.m.tick(relay_url, ticket, open, looked_at);
         // A report that arrived closes its form and says so. This used to be
         // part of draining the events and was lost when that moved into the
         // model: the form then stayed open after a successful send, which reads
@@ -481,6 +560,9 @@ impl ChatPanel {
                 _ => {
                     ui.add_space(12.0);
                     ui.label(rust_i18n::t!("chat_connecting").to_string());
+                    // A refusal while connecting (another relay that does not
+                    // take this ticket) says so, not only "connecting".
+                    self.render_error(ui);
                 }
             }
         });
@@ -602,9 +684,6 @@ impl ChatPanel {
     }
 
     fn render_conversation(&mut self, ctx: &egui::Context, files: &ChatFiles, server: &ServerSide) {
-        // Looking at it is what makes it read.
-        self.m.unread = 0;
-
         // Panels rather than arithmetic. An earlier version worked out the list
         // height from the space left over and put the input inside the same
         // area; the list then grew with its contents instead of scrolling, so
@@ -859,6 +938,16 @@ impl ChatPanel {
         if !self.diag_open {
             return;
         }
+        // Not when the form holds a log already: an ask clears it, and the
+        // server sends one report per 20 seconds, so a link that drops and
+        // comes back would cost a log that was in hand.
+        if Self::link_came_up(self.diag_server_link, server.connected)
+            && self.diag_attach_server
+            && server.text.is_none()
+        {
+            self.want_server_report = true;
+        }
+        self.diag_server_link = Some(server.connected);
         let mut open = true;
         egui::Window::new(rust_i18n::t!("chat_diag_title").to_string())
             .collapsible(false)
@@ -1008,6 +1097,24 @@ impl ChatPanel {
                         }
                     }
 
+                    // Both logs make a good report. Said where the choice is,
+                    // not only at the send button.
+                    if server.this_is_the_server {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(rust_i18n::t!("chat_diag_from_server").to_string())
+                                .small()
+                                .color(Color32::from_rgb(230, 180, 90)),
+                        );
+                    } else if !server.connected && server.text.is_none() {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(rust_i18n::t!("chat_diag_no_server").to_string())
+                                .small()
+                                .color(Color32::from_rgb(230, 180, 90)),
+                        );
+                    }
+
                     if let Some(why) = self.diag_attach_error.clone() {
                         ui.add_space(4.0);
                         ui.label(
@@ -1111,39 +1218,14 @@ impl ChatPanel {
                             rust_i18n::t!("chat_diag_note_needed").to_string()
                         });
                     if send.clicked() {
-                        {
-                            let mut full = sdr_remote_core::diagnose::describe(
-                                &self.diag_note,
-                                &self.relay_url,
-                                sdr_remote_core::version_string().as_str(),
-                                std::env::consts::OS,
-                                self.diag_preview.as_deref(),
-                            );
-                            // Appended rather than merged: two machines, two
-                            // logs, and which line came from where is the first
-                            // thing anybody reading this needs to know.
-                            // The tick is on by default, so a report sent with
-                            // no server anywhere must not claim one was asked
-                            // for and lost. Text that arrived is always
-                            // included, even if the link dropped afterwards.
-                            if self.diag_attach_server && (server.connected || server.text.is_some())
-                            {
-                                if let Some(t) = server.text.as_deref() {
-                                    full.push_str("\n\n--- the server, on its own machine ---\n");
-                                    full.push_str(t);
-                                } else {
-                                    // The absence is written down. A report that
-                                    // says nothing about a requested log reads as
-                                    // if none was asked for. Reached on a failed
-                                    // transfer, or when the server went away
-                                    // while the box was ticked.
-                                    let (have, parts) = server.failed.unwrap_or((0, 0));
-                                    full.push_str(&format!(
-                                        "\n\n--- the server's log was requested but did not arrive ({have} of {parts} parts) ---\n"
-                                    ));
-                                }
-                            }
-                            self.m.send_diagnosis(&full);
+                        // Without the server's log a fault is harder to find
+                        // and an answer harder to give: asked first. The
+                        // server's own window cannot have a client's log, and
+                        // says so in the form instead.
+                        if Self::confirm_reason(self.diag_attach_server, server).is_none() {
+                            self.send_report(server);
+                        } else {
+                            self.diag_confirm = true;
                         }
                     }
                     if ui.button(rust_i18n::t!("chat_cancel").to_string()).clicked() {
@@ -1179,6 +1261,91 @@ impl ChatPanel {
         if !open {
             self.close_diagnosis();
         }
+        if self.diag_open && self.diag_confirm {
+            self.render_send_without_server(ctx, server);
+        }
+    }
+
+    /// What this report holds of the other side: the shared rule, fed from
+    /// what the host handed this form.
+    fn other_side(attach_server: bool, server: &ServerSide) -> sdr_remote_core::diagnose::OtherSide<'_> {
+        sdr_remote_core::diagnose::other_side(
+            server.this_is_the_server,
+            attach_server,
+            server.connected,
+            server.text.as_deref(),
+            server.failed,
+        )
+    }
+
+    /// Why sending would ask first, or `None` when it goes at once: with both
+    /// sides, or from the server's own window (which says beforehand that a
+    /// client's report is fuller). One decision, so the button and the window
+    /// cannot disagree, and so a test can read it without drawing anything.
+    fn confirm_reason(attach_server: bool, server: &ServerSide) -> Option<ConfirmWhy> {
+        use sdr_remote_core::diagnose::OtherSide;
+        match Self::other_side(attach_server, server) {
+            OtherSide::ServerLog(_) | OtherSide::FromTheServer => None,
+            OtherSide::NoServer => Some(ConfirmWhy::NoServer),
+            OtherSide::ServerLogLeftOut => Some(ConfirmWhy::LeftOut),
+            OtherSide::ServerLogIncomplete { .. } => Some(ConfirmWhy::Incomplete),
+        }
+    }
+
+    /// Send what the form shows: the description, the attachment that was on
+    /// screen, and what it holds of the other side.
+    fn send_report(&mut self, server: &ServerSide) {
+        self.diag_confirm = false;
+        let mut full = sdr_remote_core::diagnose::describe(
+            &self.diag_note,
+            &self.relay_url,
+            sdr_remote_core::version_string().as_str(),
+            std::env::consts::OS,
+            self.diag_preview.as_deref(),
+        );
+        sdr_remote_core::diagnose::add_other_side(&mut full, Self::other_side(self.diag_attach_server, server));
+        self.m.send_diagnosis(&full);
+    }
+
+    /// The question before a report goes without the server's log: why it is
+    /// missing, what that costs, send anyway or go back.
+    fn render_send_without_server(&mut self, ctx: &egui::Context, server: &ServerSide) {
+        // A literal key in every arm: the key test reads `t!("...")`, not a
+        // variable.
+        let why = match Self::confirm_reason(self.diag_attach_server, server) {
+            Some(ConfirmWhy::NoServer) => rust_i18n::t!("chat_diag_confirm_no_server"),
+            Some(ConfirmWhy::LeftOut) => rust_i18n::t!("chat_diag_confirm_left_out"),
+            Some(ConfirmWhy::Incomplete) => rust_i18n::t!("chat_diag_confirm_incomplete"),
+            // Both sides after all (the log arrived while the window was
+            // open): nothing to ask.
+            None => {
+                self.diag_confirm = false;
+                return;
+            }
+        };
+        let mut send = false;
+        let mut back = false;
+        egui::Window::new(rust_i18n::t!("chat_diag_confirm_title").to_string())
+            .collapsible(false)
+            .resizable(false)
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.set_max_width(380.0);
+                ui.label(why.to_string());
+                ui.add_space(4.0);
+                ui.label(rust_i18n::t!("chat_diag_confirm_cost").to_string());
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    back = ui.button(rust_i18n::t!("chat_diag_confirm_back").to_string()).clicked();
+                    send = ui.button(rust_i18n::t!("chat_diag_confirm_send").to_string()).clicked();
+                });
+            });
+        if send {
+            self.send_report(server);
+        } else if back {
+            self.diag_confirm = false;
+        }
     }
 
     /// Shut the report form, and throw the attachment away with it.
@@ -1194,6 +1361,7 @@ impl ChatPanel {
     /// and they cannot go out of date.
     fn close_diagnosis(&mut self) {
         self.diag_open = false;
+        self.diag_confirm = false;
         self.diag_preview = None;
         self.diag_built_at = None;
         self.diag_attach_error = None;
@@ -1219,6 +1387,15 @@ impl ChatPanel {
         if self.diag_attach_server {
             self.want_server_report = true;
         }
+        self.diag_server_link = None;
+    }
+
+    /// Whether the server link came up while the form was open: only on that
+    /// edge, not on the first frame, where opening the form has already asked
+    /// (the server sends one report per 20 seconds, so a second ask in a row
+    /// would go unanswered).
+    fn link_came_up(before: Option<bool>, now: bool) -> bool {
+        before == Some(false) && now
     }
 
     /// Read the log and settings, cleaned, ready to be looked at.

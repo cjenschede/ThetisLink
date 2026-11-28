@@ -47,6 +47,11 @@ pub fn ports_now() -> Vec<PortDesc> {
 /// there is no answer - guessing a port here could key the wrong radio.
 /// The CAT port is found under either of its names (`serial_ports::same`): a
 /// conf can hold the name that stays while the list has it too, or the other way.
+///
+/// The serial number here is the one `serialport` reports, which on Windows is
+/// made up for a device without one ("9", "A"; see `usb_identity`, which reads
+/// what the device really is). That only narrows nothing: two candidates or
+/// none still give no answer, so the worst is no key line, never the wrong one.
 pub fn sibling_port(ports: &[PortDesc], cat: &str) -> Option<String> {
     let cat_desc = ports.iter().find(|p| crate::serial_ports::same(&p.name, cat))?;
     let (vid, pid, serial) = cat_desc.usb.clone()?;

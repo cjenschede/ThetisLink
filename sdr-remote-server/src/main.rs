@@ -3,6 +3,7 @@
 mod amplitec;
 mod audio_loops;
 mod audio_stats;
+mod buffer_view;
 mod config;
 mod cw_key_line;
 mod cw_playout;
@@ -20,6 +21,7 @@ mod ptt;
 mod rf2k;
 mod serial_link;
 mod serial_ports;
+mod usb_identity;
 mod session;
 mod single_instance;
 #[cfg(test)]
@@ -50,6 +52,7 @@ mod pstrotator_listen;
 mod ui;
 mod vrx_bridge;
 mod vrx_manager;
+mod yaesu_rx_gain;
 
 // Server GUI translations (rust-i18n). Base = English (fallback); the user
 // picks a language in Settings (persisted as `language=`), applied via set_locale.
@@ -302,7 +305,7 @@ fn print_usage() {
     eprintln!("Usage: sdr-remote-server [OPTIONS]");
     eprintln!();
     eprintln!("Options:");
-    eprintln!("  --tci <ADDR>           Thetis TCI address (e.g. 127.0.0.1:40001)");
+    eprintln!("  --tci <ADDR>           TCI address of Thetis or hpsdr-rs (e.g. 127.0.0.1:40001)");
     eprintln!("  --thetis-path <PATH>   Path to Thetis.exe for auto-launch on POWER ON");
     eprintln!("  --amplitec-port <COM>  COM port for Amplitec 6/2 antenna switch");
     eprintln!("  --spe-port <COM>       COM port for SPE Expert 1.3K-FA amplifier");
@@ -743,6 +746,8 @@ fn main() -> Result<()> {
             yaesu_audio_channel: defaults.yaesu_audio_channel,
             yaesu2_audio_channel: defaults.yaesu2_audio_channel,
             yaesu_rx_levels_tuned: defaults.yaesu_rx_levels_tuned,
+            yaesu_rx_gain_db: defaults.yaesu_rx_gain_db,
+            yaesu2_rx_gain_db: defaults.yaesu2_rx_gain_db,
             yaesu2_ssb_switch_on_ptt: defaults.yaesu2_ssb_switch_on_ptt,
             yaesu2_memory_write_ack: defaults.yaesu2_memory_write_ack,
             amplitec_port: amplitec_port.or(defaults.amplitec_port),
@@ -759,6 +764,7 @@ fn main() -> Result<()> {
             chat_window_pos: None,
             chat_window_size: None,
             ultrabeam_port: defaults.ultrabeam_port,
+            port_ids: Vec::new(), // the ports come from the command line
             show_ultrabeam_window: false, // no GUI in CLI mode
             rotor_addr: defaults.rotor_addr,
             show_rotor_window: false, // no GUI in CLI mode
@@ -996,6 +1002,8 @@ pub async fn run_server_async(
     let status_panel_state = status_panel_state
         .unwrap_or_else(audio_stats::StatusPanelShared::new);
     let audio_stats = status_panel_state.audio.clone();
+    // Each radio's receive gain from the settings (build 18).
+    status_panel_state.rx_gains.load(&config);
     let tci_probe = status_panel_state.tci.clone();
     let server_start = status_panel_state.server_start;
 
@@ -1424,6 +1432,7 @@ pub async fn run_server_async(
         tci_probe.clone(),
         server_start,
         status_panel_state.bind_status.clone(),
+        status_panel_state.rx_gains.clone(),
         quic_relay,
     )
     .await?;

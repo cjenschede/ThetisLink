@@ -2,6 +2,8 @@
 
 namespace sdr_remote {
     string version();
+    // The five tuner settings: number, range, step, unit (one source with the server).
+    sequence<BridgeTunerSetting> tuner_settings();
     // Start keeping a log file next to the system log. Called once at app
     // start with the app's own storage directory; the system log alone is a
     // ring buffer shared with the whole phone and loses our lines within
@@ -186,6 +188,14 @@ dictionary BridgeChatMessage {
     boolean can_edit;
 };
 
+dictionary BridgeServerReport {
+    boolean connected;
+    string text;
+    boolean failed;
+    i32 have;
+    i32 parts;
+};
+
 dictionary BridgeChatAnswer {
     i64 id;
     i64 at;
@@ -216,6 +226,50 @@ dictionary BridgeChatState {
     i64 reports_left;
     sequence<BridgeChatMessage> messages;
     sequence<BridgeChatAnswer> answers;
+};
+
+// One point of the live buffer view, in ms (2.14.2-dev build 5 on the desktop).
+// age_ms: how long ago, so the screen needs no clock of the engine's. A null
+// value has no measure there: a gap in its line, not a zero.
+dictionary BridgeBufferPoint {
+    u32 age_ms;
+    f32? b1;
+    f32? b2;
+    f32? b2_target;
+    f32? b3;
+    f32? rx_server;
+    f32 rx_jitter;
+    f32 rx_ring;
+    boolean caught_up;
+};
+
+// The live buffer view over the last 30 seconds, as the desktop draws it.
+dictionary BridgeBufferView {
+    sequence<BridgeBufferPoint> points;
+    f32 top_ms;
+    u32 span_ms;
+    boolean server_does_not_send;
+};
+
+// One tuner's live yellow wire, five settings and edges.
+dictionary BridgeTunerLive {
+    u8 slot;
+    string label;
+    boolean connected;
+    f32? yellow_v;
+    sequence<f32> values;
+    f32 active_edge_v;
+    f32 idle_edge_v;
+    boolean edges_clamped;
+};
+
+// What a tuner setting is: number, range, step, unit.
+dictionary BridgeTunerSetting {
+    u8 id;
+    f32 lo;
+    f32 hi;
+    f32 step;
+    boolean in_ms;
 };
 
 dictionary BridgeRadioState {
@@ -301,6 +355,10 @@ dictionary BridgeRadioState {
     i32 filter_high_hz;
     boolean thetis_configured;
     boolean thetis_starting;
+    boolean radio_takes_power;
+    boolean radio_takes_thetis_autostart;
+    boolean radio_takes_diversity;
+    string radio_software_name;
     boolean thetis_tune;
     boolean thetis_tune_known;
     boolean thetis_not_running;
@@ -322,6 +380,7 @@ dictionary BridgeRadioState {
     boolean tuner_connected;
     u8 tuner_state;
     boolean tuner_can_tune;
+    sequence<BridgeTunerLive> tuners_live;
     boolean spe_connected;
     u8 spe_state;
     u8 spe_band;
@@ -509,6 +568,8 @@ interface SdrBridge {
     void set_amplitec_switch_b(u8 pos);
     void tuner_tune();
     void tuner_abort();
+    // One setting of one tuner (its number from tuner_settings()), on release.
+    void set_tuner_setting(u8 slot, u8 setting, f32 value);
     void spe_operate();
     void spe_tune();
     void spe_antenna();
@@ -580,14 +641,19 @@ interface SdrBridge {
     void yaesu2_eq_enabled(boolean on);
     void server_reboot();
     void server_shutdown();
-    BridgeChatState chat_state(boolean open);
+    BridgeChatState chat_state(boolean open, boolean looked_at);
     void chat_consent(string display_name);
     void chat_send(string body, i64 reply_to);
     void chat_edit(i64 id, string body);
     void chat_leave(boolean delete_messages);
     void chat_mark_read();
     string chat_build_attachment(string log, string settings);
-    void chat_report(string note, string attachment);
+    void chat_report(string note, string attachment, boolean attach_server);
+    void chat_request_server_report();
+    BridgeServerReport chat_server_report();
+    string chat_report_missing(boolean attach_server);
+    // The live buffer view; asks the server for its buffers while it is called.
+    BridgeBufferView buffer_view();
     BridgeRadioState get_state();
     void shutdown();
 };

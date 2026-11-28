@@ -7,7 +7,23 @@
 use super::*;
 
 impl SdrRemoteApp {
+    /// The whole block is greyed out when the radio software does not take
+    /// diversity, the plot's drag and null search included: a disabled `Ui`
+    /// takes no clicks from anything inside it.
     pub(super) fn render_diversity(&mut self, ui: &mut egui::Ui) {
+        use sdr_remote_logic::radio_software::{takes, RadioControl};
+        let taken = takes(self.radio_is_hpsdr_rs, RadioControl::Diversity);
+        if !taken {
+            ui.label(RichText::new(rust_i18n::t!("screen_not_in_hpsdr").to_string()).weak());
+            // The null search runs from the drawing code below, and greying
+            // stops input, not code: a search started against Thetis would
+            // keep sending under the grey block, its stop button grey too.
+            self.diversity_auto_active = false;
+        }
+        ui.add_enabled_ui(taken, |ui| self.render_diversity_controls(ui));
+    }
+
+    fn render_diversity_controls(&mut self, ui: &mut egui::Ui) {
         use sdr_remote_core::protocol::ControlId;
 
         let gain_max = self.diversity_gain_multi;

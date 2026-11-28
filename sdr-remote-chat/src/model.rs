@@ -46,6 +46,10 @@ pub const EDIT_WINDOW_SHOWN_SECS: i64 = 15 * 60 - 30;
 /// kept; this only refuses to grow without end.
 const MAX_HELD: usize = 500;
 
+/// How long a changed relay address has to stand still before the chat takes
+/// it. Long enough for a typist between two keys, short enough to go unnoticed.
+pub const RELAY_SETTLE: Duration = Duration::from_secs(1);
+
 /// The chat, as state.
 pub struct ChatModel {
     tx: Option<Sender<ChatCommand>>,
@@ -66,6 +70,30 @@ pub struct ChatModel {
     pub messages: Vec<ChatMessage>,
     pub last_id: i64,
     pub unread: usize,
+    /// The station's own count from the service (build 21), the same on every
+    /// client of the station; `None` from a service that does not keep it, and
+    /// then `unread` above, this client's own count, is what the button says.
+    server_unread: Option<i64>,
+    /// The newest message while the chat is open, and since when it has been
+    /// on screen: after `READ_AFTER` it counts as read.
+    read_clock: Option<(i64, Instant)>,
+    /// The newest message this client has marked read.
+    marked_upto: i64,
+    /// The relay the chat was last reached through: another one is another
+    /// service, whose ids and counts are its own.
+    relay_seen: String,
+    /// The ticket last passed to the worker. A new one (the relay signed in,
+    /// rotated, or another relay's arrived) is asked with at once: an ask
+    /// before it had nowhere to go, but did set the clock.
+    ticket_seen: Option<String>,
+    /// A relay address that differs from `relay_seen`, and since when. The
+    /// address is a live text field on desktop and server: it is taken only
+    /// once it has stood still for `RELAY_SETTLE`, so typing starts no workers
+    /// and sends no ticket to half an address.
+    relay_pending: Option<(String, Instant)>,
+    /// False until the first tick: the address at the start is a setting, not
+    /// typing, and is taken at once.
+    ticked: bool,
     /// Answers we have already asked a SECOND time, this session.
     ///
     /// Not the first attempt - that one is made by dismiss_answer and marks
@@ -105,6 +133,10 @@ pub struct ChatModel {
     diagnosis_sent: bool,
 }
 
+/// How long the newest messages have to be on screen before they count as
+/// read: more than five seconds.
+pub const READ_AFTER: Duration = Duration::from_secs(5);
+
 impl Default for ChatModel {
     fn default() -> Self {
         Self {
@@ -119,6 +151,13 @@ impl Default for ChatModel {
             messages: Vec::new(),
             last_id: 0,
             unread: 0,
+            server_unread: None,
+            read_clock: None,
+            marked_upto: 0,
+            relay_seen: String::new(),
+            ticket_seen: None,
+            relay_pending: None,
+            ticked: false,
             dismiss_asked: std::collections::HashSet::new(),
             // Until a relay says otherwise, there is nothing to talk to. Saying
             // which of the three beats one word covering all of them.
@@ -145,7 +184,46 @@ impl ChatModel {
     /// every half minute, which is what feeds the unread count on whatever
     /// button opens it. A counter that only counts while you are
     /// already watching counts nothing.
-    pub fn tick(&mut self, relay_url: &str, ticket: Option<&str>, open: bool) {
+    ///
+    /// `looked_at` is more than open: the window in focus, the app in front.
+    /// Only it reads the messages (`read_while_open`); `open` keeps steering
+    /// how briskly the chat is polled, so a window that is open but behind
+    /// another one still shows what arrives without reading it for the station.
+    pub fn tick(&mut self, relay_url: &str, ticket: Option<&str>, open: bool, looked_at: bool) {
+        // Another relay is another chat service: what this one held is not its,
+        // nor whether this station is a member there. Here and not in
+        // `forget_conversation`: the `!consented` branch must keep what it knows.
+        // The worker goes too, so an answer of the old service that is still on
+        // its way cannot put the old conversation back; a new one starts below.
+        let ticket_changed = ticket.is_some() && ticket != self.ticket_seen.as_deref();
+        if self.take_relay(relay_url, Instant::now()) {
+            // The address just taken is another service: asked now, not when
+            // the interval of the one before it happens to be up.
+            self.poll_soon();
+            if !self.relay_seen.is_empty() {
+                self.forget_conversation();
+                self.consented = None;
+                self.display_name.clear();
+                // A refusal of the old service is not this one's to show.
+                self.error = None;
+                // Nor its reason for being offline, which the panel shows
+                // before anything else.
+                self.offline = None;
+                // The administrator's answers are that service's too; asked
+                // again of the new one at the next open.
+                self.answers.clear();
+                self.last_answer_poll = None;
+                self.tx = None;
+                self.rx = None;
+            }
+            self.relay_seen = relay_url.to_string();
+        }
+        if ticket != self.ticket_seen.as_deref() {
+            if ticket_changed {
+                self.poll_soon();
+            }
+            self.ticket_seen = ticket.map(str::to_string);
+        }
         if self.tx.is_none() {
             let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
             let (evt_tx, evt_rx) = std::sync::mpsc::channel();
@@ -161,18 +239,31 @@ impl ChatModel {
         // changes: they are two tiny messages on a channel nobody else uses, and
         // a missed change would leave the window mysteriously offline.
         if let Some(tx) = &self.tx {
-            let _ = tx.send(ChatCommand::Endpoint(crate::worker::endpoint_for_relay(relay_url)));
+            // The address taken, not the one being typed.
+            let _ = tx.send(ChatCommand::Endpoint(crate::worker::endpoint_for_relay(&self.relay_seen)));
             let _ = tx.send(ChatCommand::Ticket(ticket.map(str::to_string)));
         }
 
         self.drain();
 
-        // Members only: before consent there is no conversation to have news
-        // from, and the service would refuse the ask anyway.
-        if !open && self.consented == Some(true) && self.due(crate::worker::POLL_INTERVAL_CLOSED) {
-            self.last_poll = Some(Instant::now());
-            self.send_cmd(ChatCommand::Poll { since: self.last_id });
+        // With the chat closed: a member polls, so the count on the button
+        // moves; while membership is not known yet (a fresh start, another
+        // relay) the state is asked, so the count does not wait for somebody to
+        // open a window; told no, nothing to ask about until the screen opens.
+        if !open && self.due(crate::worker::POLL_INTERVAL_CLOSED) {
+            match self.consented {
+                Some(true) => {
+                    self.last_poll = Some(Instant::now());
+                    self.send_cmd(ChatCommand::Poll { since: self.last_id });
+                }
+                None => {
+                    self.last_poll = Some(Instant::now());
+                    self.send_cmd(ChatCommand::Refresh);
+                }
+                Some(false) => {}
+            }
         }
+        self.read_while_open(open && looked_at, Instant::now());
         if open {
             let answers_due = self
                 .last_answer_poll
@@ -193,8 +284,81 @@ impl ChatModel {
         }
     }
 
+    /// Read means looked at: the chat open and its newest message on screen for
+    /// `READ_AFTER`. A newer message starts the clock
+    /// again. Then the service hears it once, for every client of the station,
+    /// and the count goes out here at once.
+    fn read_while_open(&mut self, open: bool, now: Instant) {
+        if !open || self.consented != Some(true) || self.last_id == 0 {
+            self.read_clock = None;
+            return;
+        }
+        match self.read_clock {
+            Some((id, since)) if id == self.last_id => {
+                if now.saturating_duration_since(since) >= READ_AFTER && self.last_id > self.marked_upto {
+                    self.marked_upto = self.last_id;
+                    self.unread = 0;
+                    if self.server_unread.is_some() {
+                        self.server_unread = Some(0);
+                    }
+                    // The branch the suite cannot see (window focus, the app's
+                    // lifecycle): said, so a field log shows a client found
+                    // itself looked at, or did not.
+                    log::info!("chat: looked at for five seconds, marking read up to {}", self.last_id);
+                    self.send_cmd(ChatCommand::MarkRead { id: self.last_id });
+                }
+            }
+            _ => self.read_clock = Some((self.last_id, now)),
+        }
+    }
+
+    /// What one service held, gone: on leaving, and when the relay changes.
+    fn forget_conversation(&mut self) {
+        self.messages.clear();
+        self.last_id = 0;
+        self.unread = 0;
+        self.server_unread = None;
+        self.marked_upto = 0;
+        self.read_clock = None;
+    }
+
+    /// How many messages this station has not read: the service's count when
+    /// it keeps one, else this client's own.
+    pub fn unread_count(&self) -> usize {
+        match self.server_unread {
+            Some(n) => n.max(0) as usize,
+            None => self.unread,
+        }
+    }
+
     fn due(&self, every: Duration) -> bool {
         self.last_poll.map(|t| t.elapsed() >= every).unwrap_or(true)
+    }
+
+    /// Whether `relay_url` is the relay the chat now talks to: at once on the
+    /// first tick (a setting, not typing), otherwise once it has stood still
+    /// for `RELAY_SETTLE`, the wait starting again at every change. Not on
+    /// another ticket: a ticket rotates while somebody types too. True only on
+    /// the tick that takes it.
+    fn take_relay(&mut self, relay_url: &str, now: Instant) -> bool {
+        let first = !self.ticked;
+        self.ticked = true;
+        if relay_url == self.relay_seen {
+            self.relay_pending = None;
+            return false;
+        }
+        let since = match &self.relay_pending {
+            Some((url, at)) if url == relay_url => *at,
+            _ => {
+                self.relay_pending = Some((relay_url.to_string(), now));
+                now
+            }
+        };
+        let taken = first || now.duration_since(since) >= RELAY_SETTLE;
+        if taken {
+            self.relay_pending = None;
+        }
+        taken
     }
 
     /// Ask again at the next tick rather than waiting out the interval - used
@@ -248,7 +412,18 @@ impl ChatModel {
             self.error = None;
         }
         match evt {
-            ChatEvent::State { consented, display_name, consent_text_version, reports_left } => {
+            ChatEvent::State { consented, display_name, consent_text_version, reports_left, unread } => {
+                if self.consented.is_none() {
+                    if consented {
+                        log::info!(
+                            "chat: membership known (member), unread {}",
+                            unread.map_or("not counted by the service".to_string(), |n| n.to_string())
+                        );
+                    } else {
+                        // A non-member is told no count at all.
+                        log::info!("chat: membership known (not a member)");
+                    }
+                }
                 self.offline = None;
                 self.reports_left = reports_left;
                 self.consented = Some(consented);
@@ -256,21 +431,28 @@ impl ChatModel {
                     self.display_name = n;
                 }
                 self.consent_text_version = consent_text_version;
+                // The field as it comes: a service that stops sending it (an
+                // older one after a roll-back, another relay) leaves the count
+                // to this client again.
+                self.server_unread = unread;
                 if !consented {
                     // Left the chat: drop what was on screen, or the window
                     // would keep showing a conversation you just left.
-                    self.messages.clear();
-                    self.last_id = 0;
-                    self.unread = 0;
+                    self.forget_conversation();
                 }
+            }
+            ChatEvent::Unread(n) => {
+                self.offline = None;
+                self.server_unread = Some(n);
             }
             // Nothing to apply, and that is the whole point: putting an answer
             // aside was already done locally, so what came back may not touch
             // the screen. Its own arm rather than a catch-all, so the next
             // event that arrives here has to be thought about too.
             ChatEvent::NoChange => {}
-            ChatEvent::Messages { new, edited } => {
+            ChatEvent::Messages { new, edited, unread } => {
                 self.offline = None;
+                self.server_unread = unread;
                 for m in new {
                     self.last_id = self.last_id.max(m.id);
                     // Your own messages are not unread news to you.
@@ -291,6 +473,13 @@ impl ChatModel {
                 if self.messages.len() > MAX_HELD {
                     let drop = self.messages.len() - MAX_HELD;
                     self.messages.drain(0..drop);
+                }
+                // The service still counts what this client marked, after the
+                // new ones are in: that mark did not arrive (the network went,
+                // or a refusal). Marked again by the next look, at the pace of
+                // the poll.
+                if unread.unwrap_or(0) > 0 && self.marked_upto >= self.last_id {
+                    self.marked_upto = 0;
                 }
             }
             ChatEvent::Answers(list) => {
@@ -505,8 +694,273 @@ mod tests {
             display_name: Some("PA0ABC".into()),
             consent_text_version: 2,
             reports_left: 100,
+            unread: None,
         });
         m
+    }
+
+    /// The station's count from the service is what the button says, and an
+    /// older service leaves it to this client's own; read means the newest
+    /// message on screen for five seconds with the chat open, a newer message
+    /// starts the clock again, and the service hears it once (build 21).
+    #[test]
+    fn read_is_five_seconds_of_looking_for_every_client() {
+        let mut m = joined();
+        m.apply(ChatEvent::Messages { new: vec![msg(1, "PD9XYZ", "hoi", 100)], edited: vec![], unread: Some(3) });
+        assert_eq!(m.unread_count(), 3, "the service's count, from another client's history too");
+        let mut old = joined();
+        old.apply(ChatEvent::Messages { new: vec![msg(1, "PD9XYZ", "hoi", 100)], edited: vec![], unread: None });
+        assert_eq!(old.unread_count(), 1, "an older service: this client's own count");
+
+        let t0 = Instant::now();
+        m.read_while_open(true, t0);
+        m.read_while_open(true, t0 + READ_AFTER - Duration::from_millis(1));
+        assert_eq!((m.unread_count(), m.marked_upto), (3, 0), "not yet five seconds");
+        // A newer message starts the clock again.
+        m.apply(ChatEvent::Messages { new: vec![msg(2, "PD9XYZ", "nog een", 101)], edited: vec![], unread: Some(4) });
+        m.read_while_open(true, t0 + READ_AFTER);
+        assert_eq!(m.marked_upto, 0, "the newest message was on screen only just now");
+        m.read_while_open(true, t0 + READ_AFTER * 2);
+        assert_eq!((m.unread_count(), m.marked_upto), (0, 2), "read, up to the newest");
+        m.read_while_open(true, t0 + READ_AFTER * 3);
+        assert_eq!(m.marked_upto, 2, "once");
+        // Closed: nothing is read, however long.
+        m.apply(ChatEvent::Messages { new: vec![msg(3, "PD9XYZ", "derde", 102)], edited: vec![], unread: Some(1) });
+        m.read_while_open(false, t0 + READ_AFTER * 4);
+        m.read_while_open(false, t0 + READ_AFTER * 9);
+        assert_eq!((m.unread_count(), m.marked_upto), (1, 2), "a closed chat reads nothing");
+        // The service's answer to the mark.
+        m.apply(ChatEvent::Unread(0));
+        assert_eq!(m.unread_count(), 0);
+        let src = include_str!("model.rs");
+        assert_eq!(src.matches(concat!("self.read_while_open", "(open && looked_at, Instant::now());")).count(), 1, "the tick runs it, looked at and not only open");
+    }
+
+    /// A mark that did not arrive is made again by the next look (the service
+    /// still counts it); another relay is another service and starts from
+    /// nothing; a service that stops sending the count leaves it to this
+    /// client again.
+    #[test]
+    fn a_lost_mark_comes_again_and_another_relay_starts_over() {
+        let mut m = joined();
+        m.apply(ChatEvent::Messages { new: vec![msg(1, "PD9XYZ", "hoi", 100)], edited: vec![], unread: Some(1) });
+        let t0 = Instant::now();
+        m.read_while_open(true, t0);
+        m.read_while_open(true, t0 + READ_AFTER);
+        assert_eq!(m.marked_upto, 1);
+        // The mark got lost: the next poll still says 1.
+        m.apply(ChatEvent::Messages { new: vec![], edited: vec![], unread: Some(1) });
+        assert_eq!(m.marked_upto, 0, "not marked as far as the service knows");
+        m.read_while_open(true, t0 + READ_AFTER * 2);
+        assert_eq!(m.marked_upto, 1, "marked again");
+        // The service says 0: nothing more to send.
+        m.apply(ChatEvent::Messages { new: vec![], edited: vec![], unread: Some(0) });
+        assert_eq!((m.marked_upto, m.unread_count()), (1, 0));
+        // The count stops coming: this client's own count again.
+        m.apply(ChatEvent::Messages { new: vec![msg(2, "PD9XYZ", "twee", 101)], edited: vec![], unread: None });
+        assert_eq!(m.unread_count(), m.unread, "the service no longer says: our own");
+        // Another relay: what this one held is gone, and whether we are a member
+        // there is asked again.
+        m.relay_seen = "wss://a.example".into();
+        m.answers = vec![crate::worker::ChatAnswer { id: 1, at: 100, body: "a".into() }];
+        m.last_answer_poll = Some(Instant::now());
+        m.error = Some("refused by a".into());
+        m.offline = Some(crate::worker::OfflineReason::Unreachable);
+        m.tick("wss://b.example", None, false, false);
+        assert_eq!((m.last_id, m.marked_upto, m.messages.len(), m.server_unread), (0, 0, 0, None), "another service");
+        assert_eq!((m.consented, m.display_name.as_str()), (None, ""), "membership is that service's to say");
+        assert!(m.answers.is_empty() && m.last_answer_poll.is_none(), "the answers are that service's too");
+        assert_eq!(m.error, None, "and so is its refusal");
+        assert_eq!(m.offline, None, "and its reason for being offline");
+    }
+
+    /// Typing a relay address is not another relay: the old one stays until the
+    /// new address has stood still, and then the change is what it always was.
+    #[test]
+    fn a_relay_address_is_taken_once_it_stands_still() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut m = ChatModel::default();
+        // The channels first, so no tick here starts a worker of its own.
+        m.tx = Some(tx);
+        m.rx = Some(std::sync::mpsc::channel().1);
+        m.tick("wss://a.example", Some("t"), false, false);
+        m.consented = Some(true);
+        for typed in ["w", "ws", "wss", "wss://b", "wss://b.example"] {
+            m.tick(typed, Some("t"), false, false);
+        }
+        assert_eq!((m.relay_seen.as_str(), m.consented), ("wss://a.example", Some(true)), "typing is not another relay");
+        // A new worker would have replaced the planted channel, and the
+        // endpoints below would not have arrived on it.
+        let endpoints: Vec<Option<String>> = rx
+            .try_iter()
+            .filter_map(|c| match c {
+                ChatCommand::Endpoint(e) => Some(e),
+                _ => None,
+            })
+            .collect();
+        let a = crate::worker::endpoint_for_relay("wss://a.example");
+        assert!(!endpoints.is_empty() && endpoints.iter().all(|e| *e == a), "only the address taken is asked: {endpoints:?}");
+        // Typed back to what it was: nothing changed, nothing pending.
+        m.tick("wss://a.example", Some("t"), false, false);
+        assert!(m.relay_pending.is_none());
+        // Standing still for long enough: another relay, as before.
+        m.tick("wss://b.example", Some("t"), false, false);
+        m.relay_pending = Some(("wss://b.example".into(), Instant::now() - RELAY_SETTLE));
+        m.tick("wss://b.example", Some("t"), false, false);
+        assert_eq!((m.relay_seen.as_str(), m.consented), ("wss://b.example", None), "taken once it stood still");
+        // The relay switched off is a change too, and settles the same way.
+        m.tick("", None, false, false);
+        assert_eq!(m.relay_seen, "wss://b.example", "not at once");
+        m.relay_pending = Some((String::new(), Instant::now() - RELAY_SETTLE));
+        m.tick("", None, false, false);
+        assert_eq!(m.relay_seen, "", "switched off once it stood still");
+        // A ticket that rotates while somebody types does not take half an
+        // address.
+        m.tick("wss://rel", Some("t"), false, false);
+        m.tick("wss://rela", Some("rotated"), false, false);
+        assert_eq!(m.relay_seen, "", "a new ticket is no reason to take what is being typed");
+        // The frame that takes an address also asks it: without that, the new
+        // service waits out the interval of the one before it. From no relay
+        // the channel stays (nothing to forget), so it is planted and read; the
+        // clock was just set, so only taking the address can ask.
+        let (tx2, rx2) = std::sync::mpsc::channel();
+        m.tx = Some(tx2);
+        m.rx = Some(std::sync::mpsc::channel().1);
+        m.last_poll = Some(Instant::now());
+        m.relay_pending = Some(("wss://d.example".into(), Instant::now() - RELAY_SETTLE));
+        m.tick("wss://d.example", Some("rotated"), false, false);
+        assert_eq!(m.relay_seen, "wss://d.example");
+        let asked = rx2.try_iter().filter(|c| matches!(c, ChatCommand::Refresh | ChatCommand::Poll { .. })).count();
+        assert_eq!(asked, 1, "the frame that takes an address asks it");
+    }
+
+    /// The wait, to the millisecond: not taken one short of `RELAY_SETTLE`,
+    /// taken at it; started again by every change; cut short by another ticket.
+    #[test]
+    fn the_wait_for_a_relay_address_is_its_length_and_starts_again() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let mut m = ChatModel::default();
+        assert!(m.take_relay("wss://a.example", t0), "the first tick takes the setting");
+        m.relay_seen = "wss://a.example".into();
+        assert!(!m.take_relay("wss://b.example", t0));
+        // In numbers, not in terms of the constant: a second, as its doc says.
+        assert!(!m.take_relay("wss://b.example", t0 + ms(999)), "one short: not yet");
+        assert!(m.take_relay("wss://b.example", t0 + ms(1000)), "stood still long enough");
+        // Typing at a pace: every key starts the wait again, so half an address
+        // that has been there for a second in all is not taken.
+        m.relay_seen = "wss://a.example".into();
+        assert!(!m.take_relay("wss://b", t0));
+        assert!(!m.take_relay("wss://b.ex", t0 + ms(600)));
+        assert!(!m.take_relay("wss://b.exam", t0 + ms(1200)), "the wait starts again at every key");
+        assert!(m.take_relay("wss://b.exam", t0 + ms(1200) + RELAY_SETTLE));
+        // The same address as taken: nothing to take, nothing waiting.
+        m.relay_seen = "wss://c.example".into();
+        assert!(!m.take_relay("wss://c.example", t0 + ms(400)));
+        assert!(m.relay_pending.is_none());
+    }
+
+    /// The line that says membership became known: once, and what it found.
+    #[test]
+    fn the_membership_line_is_said_once_and_says_what_it_found() {
+        use std::cell::RefCell;
+        thread_local! {
+            static SAID: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        }
+        struct Keep;
+        impl log::Log for Keep {
+            fn enabled(&self, _m: &log::Metadata) -> bool {
+                true
+            }
+            // Thread-local, so another test logging on its own thread cannot
+            // put a line in this one's reading.
+            fn log(&self, r: &log::Record) {
+                SAID.with(|v| v.borrow_mut().push(r.args().to_string()));
+            }
+            fn flush(&self) {}
+        }
+        // Once for the process: a second logger test would otherwise find the
+        // logger taken and read nothing, without saying why.
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            log::set_boxed_logger(Box::new(Keep)).expect("the only logger in this crate's tests");
+            log::set_max_level(log::LevelFilter::Info);
+        });
+        let said = || {
+            SAID.with(|v| v.borrow_mut().drain(..).filter(|l| l.contains("membership known")).collect::<Vec<String>>())
+        };
+        for (consented, unread, want) in [
+            (true, Some(3), "chat: membership known (member), unread 3"),
+            (true, Some(0), "chat: membership known (member), unread 0"),
+            (true, None, "chat: membership known (member), unread not counted by the service"),
+            (false, None, "chat: membership known (not a member)"),
+        ] {
+            let mut m = ChatModel::default();
+            let evt = ChatEvent::State {
+                consented,
+                display_name: Some("PA0ABC".to_string()),
+                consent_text_version: 2,
+                reports_left: 7,
+                unread,
+            };
+            let _ = said();
+            m.apply(evt.clone());
+            assert_eq!(said(), vec![want.to_string()], "want {want}");
+            m.apply(evt);
+            assert!(said().is_empty(), "said again while membership was already known");
+        }
+    }
+
+    /// With the chat closed: membership not known yet asks the state, a member
+    /// polls, a station told no asks nothing.
+    #[test]
+    fn a_closed_chat_asks_what_it_does_not_know() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut m = ChatModel::default();
+        m.relay_seen = "wss://a.example".into();
+        m.tx = Some(tx);
+        m.rx = Some(std::sync::mpsc::channel().1);
+        let sent = |m: &mut ChatModel, consented: Option<bool>| {
+            m.consented = consented;
+            m.last_poll = None;
+            m.tick("wss://a.example", None, false, false);
+            let cmds: Vec<ChatCommand> = rx.try_iter().filter(|c| !matches!(c, ChatCommand::Endpoint(_) | ChatCommand::Ticket(_))).collect();
+            cmds
+        };
+        assert!(matches!(sent(&mut m, None).as_slice(), [ChatCommand::Refresh]), "not known yet: ask");
+        assert!(matches!(sent(&mut m, Some(true)).as_slice(), [ChatCommand::Poll { .. }]), "a member polls");
+        assert!(sent(&mut m, Some(false)).is_empty(), "told no: nothing");
+
+        // Once per interval: a second tick right after asks nothing.
+        let again = |m: &mut ChatModel, ticket: Option<&str>| {
+            m.tick("wss://a.example", ticket, false, false);
+            rx.try_iter().filter(|c| !matches!(c, ChatCommand::Endpoint(_) | ChatCommand::Ticket(_))).count()
+        };
+        m.consented = None;
+        m.last_poll = None;
+        assert_eq!((again(&mut m, None), again(&mut m, None)), (1, 0), "not known: asked once, not every frame");
+        m.consented = Some(true);
+        m.last_poll = None;
+        assert_eq!((again(&mut m, None), again(&mut m, None)), (1, 0), "a member: polled once, not every frame");
+        // The relay signs in: asked with the ticket at once, not half a minute
+        // after the ask that had none; the same ticket again asks nothing.
+        m.consented = None;
+        assert_eq!(again(&mut m, Some("t1")), 1, "the ticket came: ask now");
+        assert_eq!(again(&mut m, Some("t1")), 0, "the same ticket: no new ask");
+        assert_eq!(again(&mut m, Some("t2")), 1, "rotated: ask now");
+        // A member asks with a new ticket at once too: the count is the reason.
+        m.consented = Some(true);
+        assert_eq!(again(&mut m, Some("t3")), 1, "a member with a new ticket polls now");
+    }
+
+    /// Open is not looked at: the tick reads only with both.
+    #[test]
+    fn open_but_not_looked_at_reads_nothing() {
+        let src = include_str!("model.rs");
+        let body = &src[src.find(concat!("pub fn tick", "(&mut self")).unwrap()..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        assert!(body.contains(concat!("self.read_while_open", "(open && looked_at, Instant::now());")));
+        assert!(!body.contains(concat!("self.read_while_open", "(open, ")), "open alone reads nothing");
     }
 
     #[test]
@@ -515,6 +969,7 @@ mod tests {
         m.apply(ChatEvent::Messages {
             new: vec![msg(1, "PD9XYZ", "hoi", 100), msg(2, "PA0ABC", "hallo", 101)],
             edited: vec![],
+            unread: None,
         });
         assert_eq!(m.unread, 1, "only the other station's message is news");
         assert_eq!(m.last_id, 2);
@@ -527,11 +982,11 @@ mod tests {
     #[test]
     fn a_correction_lands_in_place_and_is_not_news() {
         let mut m = joined();
-        m.apply(ChatEvent::Messages { new: vec![msg(1, "PD9XYZ", "hoi", 100)], edited: vec![] });
+        m.apply(ChatEvent::Messages { new: vec![msg(1, "PD9XYZ", "hoi", 100)], edited: vec![], unread: None });
         m.mark_read();
         let mut fixed = msg(1, "PD9XYZ", "hoi allemaal", 100);
         fixed.edited = true;
-        m.apply(ChatEvent::Messages { new: vec![], edited: vec![fixed] });
+        m.apply(ChatEvent::Messages { new: vec![], edited: vec![fixed], unread: None });
         assert_eq!(m.messages.len(), 1);
         assert_eq!(m.messages[0].body, "hoi allemaal");
         assert!(m.messages[0].edited);
@@ -543,12 +998,13 @@ mod tests {
     #[test]
     fn leaving_clears_what_was_on_screen() {
         let mut m = joined();
-        m.apply(ChatEvent::Messages { new: vec![msg(1, "PD9XYZ", "hoi", 100)], edited: vec![] });
+        m.apply(ChatEvent::Messages { new: vec![msg(1, "PD9XYZ", "hoi", 100)], edited: vec![], unread: None });
         m.apply(ChatEvent::State {
             consented: false,
             display_name: None,
             consent_text_version: 2,
             reports_left: 100,
+            unread: None,
         });
         assert!(m.messages.is_empty());
         assert_eq!(m.last_id, 0);
@@ -591,6 +1047,7 @@ mod tests {
             display_name: Some("PA0ABC".into()),
             consent_text_version: 2,
             reports_left: 2,
+            unread: None,
         });
         m.apply(ChatEvent::DiagnosisSent);
         assert_eq!(m.reports_left, 1);
@@ -628,7 +1085,7 @@ mod tests {
         let mut m = joined();
         let new: Vec<ChatMessage> =
             (1..=MAX_HELD as i64 + 20).map(|i| msg(i, "PD9XYZ", "x", 100)).collect();
-        m.apply(ChatEvent::Messages { new, edited: vec![] });
+        m.apply(ChatEvent::Messages { new, edited: vec![], unread: None });
         assert_eq!(m.messages.len(), MAX_HELD);
         assert_eq!(m.messages[0].id, 21, "the oldest go first");
     }
@@ -711,6 +1168,7 @@ mod tests {
             display_name: Some("PA0ABC".into()),
             consent_text_version: 3,
             reports_left: 5,
+            unread: None,
         });
         assert_eq!(m.error, None, "and it goes when the service answers again");
     }
@@ -727,6 +1185,7 @@ mod tests {
             display_name: None,
             consent_text_version: 3,
             reports_left: 5,
+            unread: None,
         });
         assert_eq!(m.error, None);
     }
@@ -744,7 +1203,7 @@ mod tests {
 
         // Nothing new was said while they were out - an empty batch is still
         // an answer, and it is the commonest one.
-        m.apply(ChatEvent::Messages { new: vec![], edited: vec![] });
+        m.apply(ChatEvent::Messages { new: vec![], edited: vec![], unread: None });
         assert_eq!(m.error, None, "an answer is an answer, even an empty one");
     }
 

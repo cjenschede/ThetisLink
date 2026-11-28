@@ -99,6 +99,7 @@ fun AudioStats(
     downKbps: Int,
     upKbps: Int,
     showThetisAudio: Boolean,
+    radioSoftwareName: String = "Thetis",
     yaesu1Visible: Boolean,
     yaesu2Visible: Boolean,
     vrx1Visible: Boolean = false,
@@ -147,6 +148,7 @@ fun AudioStats(
             downKbps = downKbps,
             upKbps = upKbps,
             showThetisAudio = showThetisAudio,
+            radioSoftwareName = radioSoftwareName,
             yaesu1Visible = yaesu1Visible,
             yaesu2Visible = yaesu2Visible,
             vrx1Visible = vrx1Visible,
@@ -385,6 +387,7 @@ private fun StatsGrid(
     downKbps: Int,
     upKbps: Int,
     showThetisAudio: Boolean,
+    radioSoftwareName: String = "Thetis",
     yaesu1Visible: Boolean,
     yaesu2Visible: Boolean,
     vrx1Visible: Boolean,
@@ -426,7 +429,7 @@ private fun StatsGrid(
         var shown = false
         if (showThetisAudio) {
             shown = true
-            AudioStreamRow("Thetis RX", jitterMs, bufferDepth, rxPackets)
+            AudioStreamRow("$radioSoftwareName RX", jitterMs, bufferDepth, rxPackets)
         }
         if (yaesu1Visible) {
             shown = true

@@ -26,9 +26,14 @@ pub(super) enum PopoutKind {
     Joined,
     /// The chat window. Joins the same
     /// lifecycle as every other detachable window rather than growing its own -
-    /// geometry, focus and persistence come for free, and the arranger sees it.
+    /// geometry, focus and persistence come for free. The arranger has no row
+    /// for it.
     Chat,
 }
+
+/// The chat window's ViewportId source: also what tells whether it is looked
+/// at (`update.rs`), so the two cannot drift apart.
+pub(super) const CHAT_VIEWPORT: &str = "chat_popout";
 
 impl SdrRemoteApp {
     // ---- Shared popout lifecycle ---------------------------------------------
@@ -87,7 +92,7 @@ impl SdrRemoteApp {
             PopoutKind::Yaesu1 => ("yaesu_popout", self.yaesu_window_title(0), [465.0, 335.0]),
             PopoutKind::Yaesu2 => ("yaesu2_popout", self.yaesu_window_title(1), [465.0, 335.0]),
             PopoutKind::Joined => ("spectrum_popout", "ThetisLink: RX1 + RX2".to_string(), [900.0, 900.0]),
-            PopoutKind::Chat => ("chat_popout", "ThetisLink: Chat".to_string(), [520.0, 620.0]),
+            PopoutKind::Chat => (CHAT_VIEWPORT, "ThetisLink: Chat".to_string(), [520.0, 620.0]),
         }
     }
 
@@ -1022,6 +1027,7 @@ impl SdrRemoteApp {
                 connected: st.connected,
                 text: st.server_report.clone(),
                 failed: st.server_report_failed,
+                this_is_the_server: false,
             }
         };
         self.show_popout(

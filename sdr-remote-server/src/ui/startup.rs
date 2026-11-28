@@ -56,7 +56,7 @@ impl ServerApp {
         let rf2k_addr_str = self.rf2k_addr.trim().to_string();
         let ub_port = self.ultrabeam_port.trim().to_string();
         let rotor_addr_str = self.rotor_addr.trim().to_string();
-        let config = ServerConfig {
+        let mut config = ServerConfig {
             spectrum_enabled: true,
             thetis_path: if thetis.is_empty() { None } else { Some(thetis) },
             yaesu_port: if yaesu_port_str.is_empty() { None } else { Some(yaesu_port_str.clone()) },
@@ -75,7 +75,12 @@ impl ServerApp {
             yaesu2_model_last: self.probe_model[1],
             yaesu_audio_channel: self.audio_channel[0],
             yaesu2_audio_channel: self.audio_channel[1],
-            yaesu_rx_levels_tuned: self.yaesu_rx_levels_tuned,
+            // Not on the settings screen any more (build 18): each radio's
+            // receive gain is set on the server screen, and this box only
+            // still chooses the defaults. Carried through from disk.
+            yaesu_rx_levels_tuned: crate::config::load().yaesu_rx_levels_tuned,
+            yaesu_rx_gain_db: crate::config::load().yaesu_rx_gain_db,
+            yaesu2_rx_gain_db: crate::config::load().yaesu2_rx_gain_db,
             // From disk, like yaesu2_baud seven lines below - NOT a literal.
             // Save & Start rebuilds this whole config from the screen and then
             // writes it (config::save below), and the baud of slot 0 is not on
@@ -112,6 +117,8 @@ impl ServerApp {
             chat_window_pos: self.chat_window_pos,
             chat_window_size: self.chat_window_size,
             ultrabeam_port: if ub_port.is_empty() { None } else { Some(ub_port.clone()) },
+            // Derived below from the ports chosen here.
+            port_ids: Vec::new(),
             ultrabeam_enabled: self.ultrabeam_enabled,
             show_ultrabeam_window: self.show_ultrabeam_window,
             rotor_addr: if rotor_addr_str.is_empty() { None } else { Some(rotor_addr_str.clone()) },
@@ -191,6 +198,10 @@ impl ServerApp {
             relay_token: self.relay_token.clone(),
             allow_direct: self.allow_direct,
         };
+        // What device each chosen COM port is, from the ports there are now
+        // and from the one list of the conf's COM ports; derived here, so it
+        // cannot fall back to a default like a field that is not on the screen.
+        config.port_ids = crate::usb_identity::ids_for(&config, &crate::config::load().port_ids);
         crate::config::save(&config);
 
         // Long enough for what it actually starts. `detect_model` may walk seven

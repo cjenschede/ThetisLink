@@ -52,6 +52,7 @@ use crate::config::{TunerConfig, TunerModel};
 use crate::mcp2221_debug::{Mcp2221Debug, Status as BridgeStatus};
 use crate::rf2k::Rf2k;
 use crate::spe_expert::SpeExpert;
+use sdr_remote_core::tuner_settings::{TunerLive, TunerSetting};
 
 #[derive(Clone, Debug)]
 pub struct TunerStatus {
@@ -95,6 +96,8 @@ const SETTLE_MS: u64 = 300;
 pub enum TunerCmd {
     StartTune,
     AbortTune,
+    /// One setting from a client, applied by the tuner's own thread.
+    Set(TunerSetting, f32),
 }
 
 /// Backwards-compat alias for callers that pre-date multi-tuner support.
@@ -177,6 +180,7 @@ impl TunerInstance {
                     cmd_rx,
                     status_for_thread,
                     bridge_for_thread,
+                    slot_index,
                     cat_tx,
                     spe,
                     rf2k,
@@ -234,6 +238,103 @@ impl TunerInstance {
     pub fn bridge(&self) -> &Arc<Mcp2221Debug> {
         &self.bridge
     }
+
+    /// Set one of the five settings, on the live bridge and in the conf, so
+    /// it applies to the next tune and survives a restart. The server screen
+    /// calls it; a client's `CMD_TUNE_SET` goes through the tuner's own thread
+    /// (`TunerCmd::Set`), so the network loop never waits on the board.
+    pub fn apply_setting(&self, setting: TunerSetting, value: f32) {
+        apply_setting_to(self.bridge(), self.slot_index(), setting, value);
+    }
+
+    /// What the clients see of this tuner: the live yellow wire, the five
+    /// settings and the edges, from the bridge's last snapshot. No USB: this
+    /// runs in the network loop that carries the PTT safety net, and the board
+    /// is read only by the tuner's own thread and the server screen.
+    pub fn live(&self) -> TunerLive {
+        let mut live = match self.bridge().cached() {
+            Some(s) => live_of(&s),
+            None => TunerLive {
+                slot: 0,
+                label: String::new(),
+                connected: false,
+                yellow_v: None,
+                values: [0.0; 5],
+                active_edge_v: 0.0,
+                idle_edge_v: 0.0,
+                edges_clamped: false,
+            },
+        };
+        live.slot = self.slot_index() as u8;
+        live.label = self.label().to_string();
+        live
+    }
+}
+
+/// Set one of the five settings on `bridge` and in the conf of `slot`: the
+/// one way in, for the server screen and for the tuner's thread.
+fn apply_setting_to(bridge: &Mcp2221Debug, slot: usize, setting: TunerSetting, value: f32) {
+    let v = setting.clamp(value);
+    set_on_bridge(bridge, setting, v);
+    // `modify_config`: the load, change and save under one lock, so two
+    // writers cannot lose each other's change.
+    let mut kept = false;
+    crate::config::modify_config(|config| {
+        if let Some(t) = config.tuners.get_mut(slot) {
+            set_in_conf(t, setting, v);
+            kept = true;
+        }
+    });
+    if !kept {
+        warn!("Tuner {}: {:?} set to {} but not kept, the conf has no such tuner", slot + 1, setting, v);
+    }
+}
+
+/// Which knob of the bridge a setting is.
+fn set_on_bridge(b: &Mcp2221Debug, setting: TunerSetting, v: f32) {
+    match setting {
+        TunerSetting::Threshold => b.set_threshold_v(v),
+        TunerSetting::Hysteresis => b.set_hysteresis_v(v),
+        TunerSetting::MinPress => b.set_min_press_ms(v as u32),
+        TunerSetting::MinTune => b.set_min_tune_ms(v as u32),
+        TunerSetting::TunedBelow => b.set_tuned_below_v(v),
+    }
+}
+
+/// Which field of a tuner's conf a setting is.
+fn set_in_conf(t: &mut TunerConfig, setting: TunerSetting, v: f32) {
+    match setting {
+        TunerSetting::Threshold => t.threshold_v = v,
+        TunerSetting::Hysteresis => t.hysteresis_v = v,
+        TunerSetting::MinPress => t.min_press_ms = v as u32,
+        TunerSetting::MinTune => t.min_tune_ms = v as u32,
+        TunerSetting::TunedBelow => t.tuned_below_v = v,
+    }
+}
+
+/// A snapshot as the clients see it (slot and label are the instance's).
+fn live_of(s: &crate::mcp2221_debug::DebugSnapshot) -> TunerLive {
+    TunerLive {
+        slot: 0,
+        label: String::new(),
+        connected: matches!(s.status, BridgeStatus::Connected),
+        yellow_v: s.last_yellow_v,
+        values: TunerSetting::ALL.map(|setting| match setting {
+            TunerSetting::Threshold => s.threshold_v,
+            TunerSetting::Hysteresis => s.hysteresis_v,
+            TunerSetting::MinPress => s.min_press_ms as f32,
+            TunerSetting::MinTune => s.min_tune_ms as f32,
+            TunerSetting::TunedBelow => s.tuned_below_v,
+        }),
+        active_edge_v: s.threshold_active_v,
+        idle_edge_v: s.threshold_idle_v,
+        edges_clamped: s.edges_clamped,
+    }
+}
+
+/// The tuner a `CMD_TUNE_SET` names, by its slot, among the slots there are.
+pub fn index_of_slot(slots: impl IntoIterator<Item = usize>, slot: u8) -> Option<usize> {
+    slots.into_iter().position(|s| s == slot as usize)
 }
 
 /// Collection of all enabled tuners (0 to `MAX_TUNERS`). Constructed from
@@ -316,8 +417,17 @@ fn set_state(status: &Arc<Mutex<TunerStatus>>, state: u8) {
     status.lock().unwrap().state = state;
 }
 
-fn check_abort(cmd_rx: &mpsc::Receiver<TunerCmd>) -> bool {
-    matches!(cmd_rx.try_recv(), Ok(TunerCmd::AbortTune))
+/// Whether an abort came in during a tune. A setting that comes in meanwhile
+/// is applied at once, as the server screen does during a tune; it is not lost.
+fn check_abort(cmd_rx: &mpsc::Receiver<TunerCmd>, bridge: &Mcp2221Debug, slot_index: usize) -> bool {
+    loop {
+        match cmd_rx.try_recv() {
+            Ok(TunerCmd::AbortTune) => return true,
+            Ok(TunerCmd::Set(setting, value)) => apply_setting_to(bridge, slot_index, setting, value),
+            Ok(TunerCmd::StartTune) => {}
+            Err(_) => return false,
+        }
+    }
 }
 
 /// Reset state to Idle after 3 s - same heuristic as build-48 so the UI
@@ -345,6 +455,7 @@ fn tuner_thread(
     cmd_rx: mpsc::Receiver<TunerCmd>,
     status: Arc<Mutex<TunerStatus>>,
     bridge: Arc<Mcp2221Debug>,
+    slot_index: usize,
     cat_tx: tokio::sync::mpsc::Sender<String>,
     spe: Option<Arc<SpeExpert>>,
     rf2k: Option<Arc<Rf2k>>,
@@ -381,10 +492,13 @@ fn tuner_thread(
                     continue;
                 }
                 status.lock().unwrap().connected = true;
-                run_tune_sequence(&bridge, &cmd_rx, &status, &cat_tx, &spe, &rf2k, &label);
+                run_tune_sequence(&bridge, slot_index, &cmd_rx, &status, &cat_tx, &spe, &rf2k, &label);
             }
             Ok(TunerCmd::AbortTune) => {
                 // Idle abort - nothing to cancel.
+            }
+            Ok(TunerCmd::Set(setting, value)) => {
+                apply_setting_to(&bridge, slot_index, setting, value);
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 // Idle tick: refresh connected flag from the bridge so the UI
@@ -447,6 +561,7 @@ fn tuner_thread(
 /// Drive a full tune-cycle. See module-level docs for the step sequence.
 fn run_tune_sequence(
     bridge: &Arc<Mcp2221Debug>,
+    slot_index: usize,
     cmd_rx: &mpsc::Receiver<TunerCmd>,
     status: &Arc<Mutex<TunerStatus>>,
     cat_tx: &tokio::sync::mpsc::Sender<String>,
@@ -512,7 +627,7 @@ fn run_tune_sequence(
     let mut consecutive_active = 0usize;
     let mut last_seen_at: Option<Instant> = None;
     loop {
-        if check_abort(cmd_rx) {
+        if check_abort(cmd_rx, bridge, slot_index) {
             info!("{}: tune aborted at {:.2}s (waiting for ACK)", label, start.elapsed().as_secs_f32());
             bridge.set_gp2(false);
             set_state(status, TUNER_ABORTED);
@@ -562,7 +677,7 @@ fn run_tune_sequence(
     // ACK would give a press of varying length. The hold sleeps in poll-sized
     // steps so an abort still lands within one step.
     while start.elapsed() < min_press {
-        if check_abort(cmd_rx) {
+        if check_abort(cmd_rx, bridge, slot_index) {
             info!("{}: tune aborted at {:.2}s (holding to the minimum press)", label, start.elapsed().as_secs_f32());
             bridge.set_gp2(false);
             set_state(status, TUNER_ABORTED);
@@ -599,7 +714,7 @@ fn run_tune_sequence(
     let mut last_seen_at: Option<Instant> = None;
     let mut early_idle_logged = false;
     loop {
-        if check_abort(cmd_rx) {
+        if check_abort(cmd_rx, bridge, slot_index) {
             info!("{}: tune aborted at {:.2}s (waiting for idle)", label, start.elapsed().as_secs_f32());
             let _ = cat_tx.blocking_send("ZZTU0;".to_string());
             set_state(status, TUNER_ABORTED);
@@ -824,5 +939,86 @@ mod tests {
         status.lock().unwrap().state = TUNER_DONE_OK;
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(status.lock().unwrap().state, TUNER_DONE_OK);
+    }
+}
+
+#[cfg(test)]
+mod setting_mapping_tests {
+    use super::*;
+    use sdr_remote_core::tuner_settings::TunerSetting;
+
+    /// Each setting goes to its own knob of the bridge and its own field of
+    /// the conf, and comes back from the snapshot as itself: set them all to
+    /// different values, then read each back. Two swapped would fail here.
+    #[test]
+    fn every_setting_goes_to_its_own_knob_and_field_and_back() {
+        let bridge = Mcp2221Debug::with_target_serial(Some("no board".into()));
+        let values = [2.4, 0.7, 450.0, 1200.0, 3.9];
+        for (s, v) in TunerSetting::ALL.into_iter().zip(values) {
+            set_on_bridge(&bridge, s, v);
+        }
+        let live = live_of(&bridge.cached().expect("a setter keeps the values"));
+        for (s, v) in TunerSetting::ALL.into_iter().zip(values) {
+            assert_eq!(live.value(s), v, "{s:?} back from the bridge");
+        }
+        let mut t = crate::config::TunerConfig::default();
+        for (s, v) in TunerSetting::ALL.into_iter().zip(values) {
+            set_in_conf(&mut t, s, v);
+        }
+        assert_eq!(
+            (t.threshold_v, t.hysteresis_v, t.min_press_ms, t.min_tune_ms, t.tuned_below_v),
+            (2.4, 0.7, 450, 1200, 3.9)
+        );
+        assert!(!live.connected, "no board");
+    }
+
+    /// A command names its tuner by its slot, exactly; a slot that is not
+    /// there is no tuner.
+    #[test]
+    fn a_command_reaches_the_tuner_of_its_own_slot() {
+        assert_eq!(index_of_slot([0, 2], 2), Some(1));
+        assert_eq!(index_of_slot([0, 2], 1), None, "a gap is no tuner");
+        assert_eq!(index_of_slot([0, 2], 0), Some(0));
+        assert_eq!(index_of_slot([0, 2], 3), None);
+    }
+}
+
+#[cfg(test)]
+mod setting_wiring_tests {
+    use sdr_remote_core::source_text::production_code;
+
+    /// The server screen and a client's command set a tuner the same way
+    /// (`TunerInstance::apply_setting`: the live bridge and the conf), the
+    /// bridge clamps to the one source the sliders draw from, and every
+    /// tuner's live state goes out in the tuner packet.
+    #[test]
+    fn the_server_screen_and_a_client_set_a_tuner_the_same_way() {
+        let panel = production_code(include_str!("ui/status_panel.rs"));
+        // Every setting of the one source has its slider here: a sixth that
+        // only the clients draw fails this.
+        for s in sdr_remote_core::tuner_settings::TunerSetting::ALL {
+            assert_eq!(panel.matches(&format!("inst.apply_setting(TunerSetting::{s:?},")).count(), 1, "{s:?} on the server screen");
+        }
+        for old in ["bridge.set_threshold_v(", "bridge.set_hysteresis_v(", "bridge.set_min_press_ms(", "bridge.set_min_tune_ms(", "bridge.set_tuned_below_v(", "fn persist_"] {
+            assert!(!panel.contains(old), "the screen sets past apply_setting: {old}");
+        }
+        assert!(panel.matches("range(TunerSetting::").count() >= 2, "the volt sliders take their range from the one source");
+        let net = production_code(include_str!("network.rs"));
+        // A client's setting goes to the tuner's own thread: the network loop
+        // carries the PTT safety net and does not wait on the board.
+        assert_eq!(net.matches("t.send_command(crate::tuner::TunerCmd::Set(setting, value));").count(), 1);
+        assert!(!net.contains(".apply_setting("), "the network loop sets the bridge itself");
+        assert!(!net.contains(".bridge().snapshot()"), "the network loop reads the board");
+        let here = production_code(include_str!("tuner.rs"));
+        assert!(here.contains("let mut live = match self.bridge().cached() {"), "live() reads no USB");
+        assert!(here.contains("Ok(TunerCmd::Set(setting, value)) => {\n                apply_setting_to(&bridge, slot_index, setting, value);"));
+        assert!(here.contains("Ok(TunerCmd::Set(setting, value)) => apply_setting_to(bridge, slot_index, setting, value),"), "a setting during a tune is not lost");
+        assert!(net.contains("CMD_TUNE_SET => match sdr_remote_core::tuner_settings::decode_set(&eq_cmd.data) {"));
+        assert!(net.contains("labels: Some(sdr_remote_core::tuner_settings::encode_tuners("));
+        let dbg = include_str!("mcp2221_debug.rs");
+        assert!(dbg.contains("TunerSetting::Threshold.clamp(v)") && dbg.contains("TunerSetting::Hysteresis.clamp(v)"));
+        for c in ["MIN_PRESS_MAX_MS", "MIN_TUNE_MAX_MS", "TUNED_BELOW_MAX_V"] {
+            assert!(dbg.contains(&format!("= sdr_remote_core::tuner_settings::{c};")), "{c} from the one source");
+        }
     }
 }

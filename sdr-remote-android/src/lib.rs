@@ -9,10 +9,10 @@ mod audio_oboe;
 pub use logging::{developer_code_matches, init_logging, log_line, log_tail, set_developer_mode};
 
 pub use bridge::{
-    ble_drop_policy, expected_route_label, filter_step, filter_width_label, ptt_button, relay_is_configured, s_meter_fraction, s_meter_text, version, yaesu_s_meter_dbm,
+    ble_drop_policy, expected_route_label, tuner_settings, BridgeTunerLive, BridgeTunerSetting, filter_step, filter_width_label, ptt_button, relay_is_configured, s_meter_fraction, s_meter_text, version, yaesu_s_meter_dbm,
     tx_gain_db, tx_gain_db_max, tx_gain_db_min, tx_gain_factor, tx_gain_from_fraction, tx_gain_off_db, yaesu_mic_gain_db, yaesu_mic_gain_from_db,
     BleDropPolicy, BlePttAction, BridgeFilterEdges, BridgeTuneButton,
-    BlePttGate, PhonePtt, PttButton, PttSource, PttTarget, BridgeChatAnswer, BridgeChatMessage, BridgeChatState, BridgeDxSpot, BridgeRadioState, BridgeRogerBeep,
+    BlePttGate, PhonePtt, PttButton, PttSource, PttTarget, BridgeBufferPoint, BridgeBufferView, BridgeChatAnswer, BridgeServerReport, BridgeChatMessage, BridgeChatState, BridgeDxSpot, BridgeRadioState, BridgeRogerBeep,
     SdrBridge,
 };
 
@@ -545,7 +545,7 @@ mod kotlin_guards {
             android.util.Log.i(\"YaesuTab\", \"Yaesu screen took the load (radio=${load.radio}, preset=${load.preset}, \" +
                 \"seq=${load.seq}, on=$eqEnabled, mic gain $micText, comp ${compLevel.toInt()}, AGC $txAgc, bands $bandsText)\")
             }
-            Row(")), "the line after the reads, from the values read, and nothing after it");
+            Fold(")), "the line after the reads, from the values read, and nothing after it (the EQ's fold follows)");
         assert!(screen.contains(&squeeze("var selectedPreset by remember(eqRadio) { mutableStateOf(\"\") }")),
             "a radio switch does not keep the other radio's preset name");
         // A radio switch without a load is carried by these keys alone: without one the

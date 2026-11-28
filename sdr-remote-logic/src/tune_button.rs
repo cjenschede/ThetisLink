@@ -99,7 +99,8 @@ pub struct Server {
     pub power_on: bool,
     /// A transmitter is on: the server's PTT flag, or our own transmission
     /// before the server has said so. Not a MOX or footswitch in Thetis itself:
-    /// that state does not travel to the client.
+    /// that travels since 2.14.2-dev build 14 as `RadioState::radio_on_air`, and
+    /// this does not read it.
     pub tx: bool,
 }
 

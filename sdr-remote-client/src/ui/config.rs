@@ -2196,10 +2196,11 @@ pub(crate) enum Fold {
     Rf2kDebug,
     Rf2kDriveConfig,
     Developer,
+    BufferView,
 }
 
 impl Fold {
-    pub(crate) const ALL: [Fold; 21] = [
+    pub(crate) const ALL: [Fold; 22] = [
         Self::Relay,
         Self::Display,
         Self::Audio,
@@ -2221,6 +2222,7 @@ impl Fold {
         Self::Rf2kDebug,
         Self::Rf2kDriveConfig,
         Self::Developer,
+        Self::BufferView,
     ];
 
     /// The key in the conf.
@@ -2247,6 +2249,7 @@ impl Fold {
             Self::Rf2kDebug => "rf2k_show_debug",
             Self::Rf2kDriveConfig => "rf2k_show_drive_config",
             Self::Developer => "group_developer_open",
+            Self::BufferView => "group_buffer_view_open",
         }
     }
 
@@ -2273,6 +2276,7 @@ impl Fold {
             Self::Rf2kDebug => 18,
             Self::Rf2kDriveConfig => 19,
             Self::Developer => 20,
+            Self::BufferView => 21,
         }
     }
 }

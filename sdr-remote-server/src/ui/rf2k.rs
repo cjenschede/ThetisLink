@@ -173,12 +173,8 @@ fn render_rf2k_power_display(
     let swr = status.swr_x100 as f32 / 100.0;
     let swr_summary = format!("SWR {:.2}  |  Reflected {} W", swr, status.reflected_w);
     let id = ui.make_persistent_id("rf2k_swr_section");
-    let mut swr_open = ui.ctx().data_mut(|d| *d.get_temp_mut_or(id, false));
-    if super::chevron_label(ui, swr_open, swr_summary).clicked() {
-        swr_open = !swr_open;
-        ui.ctx().data_mut(|d| d.insert_temp(id, swr_open));
-    }
-    if swr_open {
+    let swr_open = ui.ctx().data_mut(|d| *d.get_temp_mut_or(id, false));
+    if sdr_remote_theme::fold(ui, swr_open, swr_summary, |ui| {
         ui.indent("rf2k_swr_body", |ui| {
             // Reflected power bar - auto-scale
             let (max_ref, ref_divs): (f32, &[(f32, &str)]) = if status.reflected_w > 100 {
@@ -208,6 +204,8 @@ fn render_rf2k_power_display(
             ];
             render_rf2k_swr_meter(ui, "SWR", &swr_value, swr_frac, swr_color, swr_divs);
         });
+    }) {
+        ui.ctx().data_mut(|d| d.insert_temp(id, !swr_open));
     }
 
     ui.add_space(4.0);
@@ -686,7 +684,8 @@ pub(super) fn render_rf2k_footer(
     ui: &mut egui::Ui,
     status: &rf2k::Rf2kStatus,
 ) {
-    ui.add_space(4.0);
+    // No space above the line: it comes under the Drive Config fold, whose line
+    // below it then is.
     sdr_remote_theme::rule(ui);
     let ver = if status.controller_version > 0 {
         let hw = if status.hw_revision.is_empty() {
@@ -720,14 +719,8 @@ pub(super) fn render_rf2k_debug_section(
 
     let amber = Color32::from_rgb(255, 170, 40);
     ui.add_space(6.0);
-    if super::chevron_label(ui, *show_debug, RichText::new("Debug").strong()).clicked() {
-        *show_debug = !*show_debug;
-    }
-
-    if !*show_debug {
-        return;
-    }
-
+    let open = *show_debug;
+    if sdr_remote_theme::fold(ui, open, RichText::new("Debug").strong(), |ui| {
     ui.indent("rf2k_debug", |ui| {
         // System Info
         ui.label(RichText::new("System Info").strong());
@@ -851,6 +844,9 @@ pub(super) fn render_rf2k_debug_section(
             *confirm_zero_fram = true;
         }
     });
+    }) {
+        *show_debug = !open;
+    }
 
     // Confirmation dialogs
     if *confirm_high_power {
@@ -906,15 +902,10 @@ pub(super) fn render_rf2k_drive_config_section(
         return;
     }
 
-    ui.add_space(6.0);
-    if super::chevron_label(ui, *show_drive_config, RichText::new("Drive Config").strong()).clicked() {
-        *show_drive_config = !*show_drive_config;
-    }
-
-    if !*show_drive_config {
-        return;
-    }
-
+    // No space here: the Debug group's line below is this one's line above
+    // (as on the client).
+    let open = *show_drive_config;
+    if sdr_remote_theme::fold(ui, open, RichText::new("Drive Config").strong(), |ui| {
     // The fields follow the table the Pi reports, whenever it changes - the
     // same as the desktop client (build 204). Filled once, they kept the
     // first table for the whole run.
@@ -958,4 +949,7 @@ pub(super) fn render_rf2k_drive_config_section(
             }
         }
     });
+    }) {
+        *show_drive_config = !open;
+    }
 }
