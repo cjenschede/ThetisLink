@@ -1360,6 +1360,7 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         powerOn = state.powerOn,
                         thetisStarting = state.thetisStarting,
                         radioTakesPower = state.radioTakesPower,
+                        radioTakesShutdown = state.radioTakesShutdown,
                         radioTakesThetisAutostart = state.radioTakesThetisAutostart,
                         radioSoftwareName = state.radioSoftwareName,
                         radioTakesDiversity = state.radioTakesDiversity,

@@ -1,25 +1,24 @@
 # ThetisLink
 
-> **Current release: [v2.14.2](https://github.com/cjenschede/ThetisLink/releases/tag/v2.14.2)**:
-> **hpsdr-rs by its own name, the live buffers, the tuners from a client, and the chat count per station.**
-> ThetisLink knows hpsdr-rs by name, greys what it does not take, and transmits through it without stutter at the start
-> of an over. The buffers of the transmit and receive chain are drawn live on the desktop and the phone. JC-4s and JC-3s
-> tuners can be read and set from a client. The server sets each Yaesu's receive level, with a level button. The chat
-> count is kept per station, and the phone sends the server's log with a problem report too. On Windows the server
-> finds a renumbered COM port again.
-> **Works with 2.14.1, 2.14.0, 2.13.1 and 2.13.2 in both directions**, so you can update one program at a time.
+> **Current release: [v2.14.3](https://github.com/cjenschede/ThetisLink/releases/tag/v2.14.3)**:
+> **Power with hpsdr-rs, a sturdier relay, and the security updates of the dependencies.**
+> Power on/off works with hpsdr-rs, and shutting the program down is a control of its own. A long problem report from
+> the server arrives whole. The relay and the chat set limits before a station signs in, and the relay stops when its
+> station registry does not open. Dependencies with a published security advisory are updated; see Security in the
+> changelog, and [SECURITY.md](https://github.com/cjenschede/ThetisLink/security/policy) for how to report a vulnerability.
+> **Works with 2.14.2, 2.14.1, 2.14.0, 2.13.1 and 2.13.2 in both directions**, so you can update one program at a time.
 > Coming from 2.12 or older? Then update the server, the desktop client and the Android app
 > together: 2.13 does not talk to 2.12 (see the changelog for 2.13.0). Coming from 2.13.0? Read the
 > 2.13.1 notes on the receive levels first.
 > **Stock Thetis v2.10.3.15 suffices**; the Thetis fork **PA3GHM TL2-18** adds the extras listed
 > in the changelog.
-> Download `ThetisLink-2.14.2.zip` from the
+> Download `ThetisLink-2.14.3.zip` from the
 > [Releases page](https://github.com/cjenschede/ThetisLink/releases). The ZIP
 > contains both Windows binaries, the Android APK, all manuals,
 > `SHA256SUMS.txt` and the licence files (`LICENSE`, `NOTICE.md`, `ATTRIBUTION.md`, the SBOM, the
 > third-party licence list and the licence texts), which are also attached to the
 > release as separate downloads. The two Linux packages
-> (`ThetisLink-2.14.2-linux-x86_64.tar.gz`, `ThetisLink-2.14.2-linux-aarch64.tar.gz`) are separate
+> (`ThetisLink-2.14.3-linux-x86_64.tar.gz`, `ThetisLink-2.14.3-linux-aarch64.tar.gz`) are separate
 > downloads beside it.
 
 Remote control for your SDR over the network: audio, spectrum, PTT and full radio

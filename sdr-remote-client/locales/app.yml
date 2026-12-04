@@ -2695,16 +2695,6 @@ dev_mem_offset_readonly:
 # reads them is compiled in sdr-remote-chat, which resolves against its OWN
 # locales/app.yml, so both GUIs printed the bare key `chat_offline_no_relay`
 # instead (measured 2026-08-20). They now sit with the code that asks for them.
-chat_unread_hint:
-  en: "new messages"
-  nl: "nieuwe berichten"
-  de: "neue Nachrichten"
-  fr: "nouveaux messages"
-chat_window_button:
-  en: "Chat"
-  nl: "Chat"
-  de: "Chat"
-  fr: "Chat"
 dev_mem_click_to_recall:
   en: "Click to put the radio on this channel, double-click to edit the row. Green = the radio is here now, amber = the channel you left when you tuned into VFO."
   nl: "Klik om de radio op dit kanaal te zetten, dubbelklik om de rij te bewerken. Groen = de radio staat hier nu, oranje = het kanaal dat je verliet toen je naar VFO ging."

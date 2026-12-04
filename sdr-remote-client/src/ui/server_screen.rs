@@ -387,50 +387,12 @@ impl SdrRemoteApp {
             }
         }
 
-        // The relay group's line below is the line above the chat when no
-        // status stands in between (build 198): one line, not two.
+        // The relay group's line below is the line above the settings group when no
+        // status stands in between: one line, not two. The chat button that stood
+        // here is in the bar at the top now, in sight on every tab (ChatPanel::button).
         if status_shown {
             super::helpers::rule(ui);
         }
-
-        // Chat, with the unread count on it: without a number
-        // where people already look, nobody opens the window - and one channel
-        // nobody opens is as empty as two were.
-        //
-        // Shown whether or not a relay is set up. From 2026-08-17 it was hidden
-        // without one, because the window could then only say "no chat here" and
-        // an unexplained dead control is worse than none. That reason is gone:
-        // the window now explains what the chat is, that it needs a relay that
-        // offers one, and how to reach one. So the button is the way in - the
-        // people who would benefit from the relay are exactly the ones who click
-        // out of curiosity, and they are the ones the feedback comes from.
-        ui.horizontal(|ui| {
-            let label = if self.chat.unread() > 0 {
-                format!("{} ({})", rust_i18n::t!("chat_window_button"), self.chat.unread())
-            } else {
-                rust_i18n::t!("chat_window_button").to_string()
-            };
-            let btn = egui::Button::new(RichText::new(label).strong());
-            // Toggled-on gets the fill, per the house rule; a momentary
-            // action would not.
-            let btn = if self.chat_open {
-                btn.fill(Color32::from_rgb(70, 110, 170))
-            } else {
-                btn
-            };
-            if ui.add(btn).clicked() {
-                self.chat_open = !self.chat_open;
-                self.save_ptt_config();
-            }
-            if self.chat.unread() > 0 {
-                ui.label(
-                    RichText::new(rust_i18n::t!("chat_unread_hint").to_string())
-                        .small()
-                        .color(ui.visuals().weak_text_color()),
-                );
-            }
-        });
-        super::helpers::rule(ui);
 
         // Language, UI scale and theme as one group, behind a chevron like the
         // others below it. The audio group directly after

@@ -706,6 +706,7 @@ pub struct BridgeRadioState {
     /// `sdr_remote_logic::radio_software` (one source with the desktop):
     /// false greys the control out.
     pub radio_takes_power: bool,
+    pub radio_takes_shutdown: bool,
     pub radio_takes_thetis_autostart: bool,
     pub radio_takes_diversity: bool,
     /// The name of the radio software, as the desktop says it ("hpsdr" or
@@ -1022,6 +1023,13 @@ impl From<RadioState> for BridgeRadioState {
             radio_takes_power: sdr_remote_logic::radio_software::takes(
                 s.radio_is_hpsdr_rs,
                 sdr_remote_logic::radio_software::RadioControl::Power,
+            ),
+            // The software the screen names, which stays while the link is
+            // gone: a hold must not offer a shutdown to an hpsdr-rs station
+            // whose link dropped.
+            radio_takes_shutdown: sdr_remote_logic::radio_software::takes(
+                s.radio_name_is_hpsdr_rs,
+                sdr_remote_logic::radio_software::RadioControl::Shutdown,
             ),
             // The same flag as the line's text (`radio_software_name`), so the
             // line never says one software and greys out for the other.

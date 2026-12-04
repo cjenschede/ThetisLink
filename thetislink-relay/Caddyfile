@@ -10,6 +10,32 @@
   auto_https disable_redirects
 }
 
+# The edge for everything that is not /chat or /admin. THETISLINK_EDGE in .env picks one
+# of the two below (docker-compose.yml passes it on; unset is "open"):
+#   open            everything goes to the relay;
+#   websocket-only  only a WebSocket upgrade goes to the relay, and everything else
+#                   (/.env, /.git/config, phpinfo.php, a bare GET /, vulnerability
+#                   scanners) is closed here, so probes never touch the relay process.
+# Any other value is not a snippet, and Caddy refuses to start.
+(edge-open) {
+  handle {
+    reverse_proxy thetislink-relay:18080
+  }
+}
+
+(edge-websocket-only) {
+  @ws {
+    header Connection *Upgrade*
+    header Upgrade    websocket
+  }
+  handle @ws {
+    reverse_proxy thetislink-relay:18080
+  }
+  handle {
+    abort
+  }
+}
+
 {$RELAY_DOMAIN} {
   tls {
     issuer acme {
@@ -25,24 +51,17 @@
   # Optional hardening: lock the dashboard to known admin IPs by uncommenting:
   #   @notadmin not remote_ip 203.0.113.5 198.51.100.0/24
   #   abort @notadmin
-  # Chat. Its own route to its own container, and its own limits -
-  # the first bound belongs at the edge, not in the application. A chat message
-  # is 2000 characters; the size here is set by the other thing this route
-  # carries, a problem report with a client log AND a server log in it. At 1 MB
-  # such a report was refused here, before the service could say a word about it
-  # (2026-08-12). 8 MB matches the ceiling the service itself now applies.
+  # No request_body here: Caddy 2.11.9 is built with a Go whose size limit can bring the
+  # whole server down over HTTP/1 (GO-2026-6859), for anybody who sends too large a body.
+  # The services bound their own requests: the chat 8 MB, the dashboard 64 KB.
   handle /chat* {
-    request_body {
-      max_size 8MB
-    }
     reverse_proxy thetislink-chat:18082
   }
   handle /admin* {
     reverse_proxy thetislink-relay:18081
   }
 
-  # Everything else = the wss:// tunnel for ThetisLink stations/clients.
-  handle {
-    reverse_proxy thetislink-relay:18080
-  }
+  # Everything else: the wss:// tunnel for ThetisLink stations/clients, behind the
+  # edge chosen above.
+  import edge-{$THETISLINK_EDGE:open}
 }

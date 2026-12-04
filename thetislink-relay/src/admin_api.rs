@@ -10,7 +10,7 @@
 //! - no wildcard CORS (same-origin only - the dashboard is served from here).
 
 use axum::{
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Response},
     routing::{get, patch, post},
@@ -63,6 +63,10 @@ impl LoginLimiter {
     }
 }
 
+/// The dashboard's requests are small JSON (a login, a station's limits), and a login
+/// body is read before the password is checked.
+const MAX_REQUEST_BYTES: usize = 64 * 1024;
+
 #[derive(Clone)]
 struct AppState {
     store: SharedStore,
@@ -75,13 +79,20 @@ struct AppState {
 
 /// Serve the admin API on an internal address (e.g. 127.0.0.1:18081), behind Caddy.
 pub async fn serve(store: SharedStore, rooms: crate::Rooms, listen: &str) -> anyhow::Result<()> {
-    let state = AppState {
+    let app = router(AppState {
         store,
         rooms,
         sessions: Arc::new(Mutex::new(HashMap::new())),
         limiter: Arc::new(Mutex::new(LoginLimiter::default())),
-    };
-    let app = Router::new()
+    });
+    let listener = tokio::net::TcpListener::bind(listen).await?;
+    log::info!("admin API listening on {listen}");
+    axum::serve(listener, app).await?;
+    Ok(())
+}
+
+fn router(state: AppState) -> Router {
+    Router::new()
         .route("/admin", get(index))
         .route("/admin/", get(index))
         // PWA shell assets (no auth: they carry no data, only the app frame).
@@ -106,11 +117,8 @@ pub async fn serve(store: SharedStore, rooms: crate::Rooms, listen: &str) -> any
             "/admin/api/devices/:id",
             patch(patch_device).delete(delete_device),
         )
-        .with_state(state);
-    let listener = tokio::net::TcpListener::bind(listen).await?;
-    log::info!("admin API listening on {listen}");
-    axum::serve(listener, app).await?;
-    Ok(())
+        .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
+        .with_state(state)
 }
 
 // --- helpers ---
@@ -193,9 +201,12 @@ async fn login(State(state): State<AppState>, headers: HeaderMap, Json(req): Jso
         log::warn!("admin login rate-limited for {ip}");
         return (StatusCode::TOO_MANY_REQUESTS, "too many attempts, try later").into_response();
     }
-    let hash = {
-        let store = state.store.lock().unwrap_or_else(|e| e.into_inner());
-        store.admin_password_hash().unwrap_or(None)
+    // A password that cannot be read is not a wrong password: it says so, and it does
+    // not count as a failed attempt.
+    let read = state.store.lock().unwrap_or_else(|e| e.into_inner()).admin_password_hash();
+    let hash = match read_answer("the dashboard password", 0, read) {
+        Ok(hash) => hash,
+        Err(answer) => return answer,
     };
     let ok = matches!(hash, Some(ref h) if store::verify_password(&req.password, h));
     if !ok {
@@ -279,58 +290,128 @@ async fn session_status(State(state): State<AppState>, headers: HeaderMap) -> Re
     )
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug, PartialEq, Eq)]
 struct StationDto {
     id: i64,
     label: String,
     owner: String,
     enabled: bool,
     created_at: i64,
-    // Limits (None = no limit) + live figures for the dashboard.
+    // Limits (None = no limit) + live figures for the dashboard. A figure that could
+    // not be read is None and the page says "onbekend"; limits that could not be read
+    // say so in `limits_known`, because None there already means "no limit".
+    limits_known: bool,
     max_devices: Option<i64>,
     max_clients: Option<i64>,
     max_monthly_bytes: Option<i64>,
-    month_bytes: i64,
-    devices: i64,
+    month_bytes: Option<i64>,
+    devices: Option<i64>,
     connected_now: i64,
 }
+
+/// What the dashboard shows of one station besides its row: each read on its own, so
+/// one that fails makes that figure unknown and not the whole list (and its buttons)
+/// unreachable. `None` limits = could not be read; inside, `None` = no limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StationFigures {
+    limits: Option<(Option<i64>, Option<i64>, Option<i64>)>,
+    month_bytes: Option<i64>,
+    devices: Option<i64>,
+}
+
+/// The figures that could not be read at the last look, by station and name. The page
+/// asks every ten seconds; a figure that stays unreadable is said once, and once more
+/// when it can be read again.
+static UNREADABLE: Mutex<Vec<(i64, &'static str)>> = Mutex::new(Vec::new());
+
+/// Whether this read is a change worth a line: the first failure of a figure, or the
+/// first success after failures. Records the new state.
+fn changed(id: i64, what: &'static str, failed: bool) -> bool {
+    let mut unreadable = UNREADABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let was = unreadable.iter().position(|k| *k == (id, what));
+    match (was, failed) {
+        (None, true) => {
+            unreadable.push((id, what));
+            true
+        }
+        (Some(at), false) => {
+            unreadable.swap_remove(at);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Forget the unreadable reads of stations that are no longer in the list (removed on the
+/// page or with `station rm`). Without it a new station with a removed one's id would
+/// inherit "already said". Reads of the whole registry (id 0) and below stay.
+fn forget_gone(existing: &[i64]) {
+    let mut unreadable = UNREADABLE.lock().unwrap_or_else(|e| e.into_inner());
+    unreadable.retain(|(id, _)| *id <= 0 || existing.contains(id));
+}
+
+fn station_figures(store: &Store, id: i64, ym: &str) -> StationFigures {
+    fn known<T>(what: &'static str, id: i64, r: anyhow::Result<T>) -> Option<T> {
+        let failed = r.is_err();
+        if changed(id, what, failed) {
+            match &r {
+                Err(err) => log::warn!(
+                    "dashboard: {what} of station {id} could not be read: {err:#}; shown as unknown (said once until it can be read)"
+                ),
+                Ok(_) => log::info!("dashboard: {what} of station {id} can be read again"),
+            }
+        }
+        r.ok()
+    }
+    StationFigures {
+        limits: known("the limits", id, store.station_limits(id)),
+        month_bytes: known("the month's usage", id, store.station_month_bytes(id, ym)),
+        devices: known("the device count", id, store.count_enabled_devices(id)),
+    }
+}
+/// What the page gets of one station. An unknown figure stays unknown here: `None` with
+/// `limits_known` false for the limits, `None` for the two counts.
+fn station_dto(r: store::StationRow, figures: StationFigures, connected_now: i64) -> StationDto {
+    let (max_devices, max_clients, max_monthly_bytes) = figures.limits.unwrap_or_default();
+    StationDto {
+        id: r.id,
+        label: r.label,
+        owner: r.owner,
+        enabled: r.enabled,
+        created_at: r.created_at,
+        limits_known: figures.limits.is_some(),
+        max_devices,
+        max_clients,
+        max_monthly_bytes,
+        month_bytes: figures.month_bytes,
+        devices: figures.devices,
+        connected_now,
+    }
+}
+
 async fn list_stations(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if validate_session(&state, &headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let ym = crate::year_month(now_unix());
     // Collect all DB-side facts under one lock (no await while the lock is held).
-    let facts: Vec<(store::StationRow, (Option<i64>, Option<i64>, Option<i64>), i64, i64)> = {
+    // The list itself has to be read; a figure of one station may be unknown.
+    let facts: anyhow::Result<Vec<(store::StationRow, StationFigures)>> = {
         let store = state.store.lock().unwrap_or_else(|e| e.into_inner());
         store
             .list()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|r| {
-                let limits = store.station_limits(r.id).unwrap_or((None, None, None));
-                let month = store.station_month_bytes(r.id, &ym).unwrap_or(0);
-                let devices = store.count_enabled_devices(r.id).unwrap_or(0);
-                (r, limits, month, devices)
-            })
-            .collect()
+            .map(|rows| rows.into_iter().map(|r| { let f = station_figures(&store, r.id, &ym); (r, f) }).collect())
     };
+    let facts = match read_answer("the station list", 0, facts) {
+        Ok(facts) => facts,
+        Err(answer) => return answer,
+    };
+    forget_gone(&facts.iter().map(|(r, _)| r.id).collect::<Vec<_>>());
     let mut dto = Vec::with_capacity(facts.len());
-    for (r, limits, month_bytes, devices) in facts {
+    for (r, figures) in facts {
         let connected_now =
             crate::room_client_count(&state.rooms, &format!("db:{}", r.id)).await as i64;
-        dto.push(StationDto {
-            id: r.id,
-            label: r.label,
-            owner: r.owner,
-            enabled: r.enabled,
-            created_at: r.created_at,
-            max_devices: limits.0,
-            max_clients: limits.1,
-            max_monthly_bytes: limits.2,
-            month_bytes,
-            devices,
-            connected_now,
-        });
+        dto.push(station_dto(r, figures, connected_now));
     }
     Json(dto).into_response()
 }
@@ -352,21 +433,45 @@ async fn set_limits(
     }
     // Treat non-positive / absent as "no limit" (NULL) - forgiving for empty fields.
     let norm = |v: Option<i64>| v.filter(|&x| x > 0);
-    let ok = {
+    let saved = {
         let store = state.store.lock().unwrap_or_else(|e| e.into_inner());
-        store
-            .set_station_limits(
-                id,
-                norm(req.max_devices),
-                norm(req.max_clients),
-                norm(req.max_monthly_bytes),
-            )
-            .unwrap_or(false)
+        store.set_station_limits(
+            id,
+            norm(req.max_devices),
+            norm(req.max_clients),
+            norm(req.max_monthly_bytes),
+        )
     };
-    if ok {
-        StatusCode::NO_CONTENT.into_response()
-    } else {
-        StatusCode::NOT_FOUND.into_response()
+    written("station limits", id, saved).unwrap_or_else(|| StatusCode::NO_CONTENT.into_response())
+}
+
+/// What a read for the dashboard answers: the value, or a 500 when the registry cannot be
+/// read, never an empty list or a zero, which the page would show as what is there. The
+/// failure is logged once until the read works again, and that is logged once too, as for
+/// the figures of a station (the page asks every ten seconds). `id` is the station a read
+/// belongs to, 0 for a read of the whole registry.
+fn read_answer<T>(what: &'static str, id: i64, r: anyhow::Result<T>) -> Result<T, Response> {
+    let failed = r.is_err();
+    if changed(id, what, failed) {
+        match &r {
+            Err(err) => log::warn!("dashboard: {what} could not be read: {err:#} (said once until it can be read)"),
+            Ok(_) => log::info!("dashboard: {what} can be read again"),
+        }
+    }
+    r.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "could not be read").into_response())
+}
+
+/// What a write to the registry answers: `None` when it was done, a 404 when there is
+/// no such row, a 500 (and a log line) when it could not be saved. Never "done" when
+/// it was not: the dashboard would show a block that the connect gate never reads.
+fn written(what: &str, id: i64, r: anyhow::Result<bool>) -> Option<Response> {
+    match r {
+        Ok(true) => None,
+        Ok(false) => Some(StatusCode::NOT_FOUND.into_response()),
+        Err(err) => {
+            log::warn!("dashboard: {what} of {id} not saved: {err:#}");
+            Some((StatusCode::INTERNAL_SERVER_ERROR, "not saved").into_response())
+        }
     }
 }
 
@@ -390,11 +495,13 @@ async fn station_usage(
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let ym = crate::year_month(now_unix());
-    let (month_bytes, history) = {
+    let read = {
         let store = state.store.lock().unwrap_or_else(|e| e.into_inner());
-        let m = store.station_month_bytes(id, &ym).unwrap_or(0);
-        let h = store.station_month_history(id, 12).unwrap_or_default();
-        (m, h)
+        store.station_month_bytes(id, &ym).and_then(|m| Ok((m, store.station_month_history(id, 12)?)))
+    };
+    let (month_bytes, history) = match read_answer("the usage of a station", id, read) {
+        Ok(read) => read,
+        Err(answer) => return answer,
     };
     Json(UsageResp {
         ym,
@@ -416,9 +523,13 @@ async fn stats(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if validate_session(&state, &headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let (stations, devices) = {
+    let read = {
         let store = state.store.lock().unwrap_or_else(|e| e.into_inner());
-        (store.count().unwrap_or(0), store.device_count().unwrap_or(0))
+        store.count().and_then(|n| Ok((n, store.device_count()?)))
+    };
+    let (stations, devices) = match read_answer("the totals", 0, read) {
+        Ok(read) => read,
+        Err(answer) => return answer,
     };
     Json(StatsResp { stations, devices }).into_response()
 }
@@ -554,10 +665,14 @@ async fn patch_station(
     {
         let store = state.store.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(l) = req.label.as_deref() {
-            let _ = store.set_label(id, l.trim());
+            if let Some(r) = written("station label", id, store.set_label(id, l.trim())) {
+                return r;
+            }
         }
         if let Some(en) = req.enabled {
-            let _ = store.set_enabled(id, en);
+            if let Some(r) = written("station enabled", id, store.set_enabled(id, en)) {
+                return r;
+            }
         }
     }
     StatusCode::NO_CONTENT.into_response()
@@ -576,13 +691,8 @@ async fn rotate_secret(
         .store
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .rotate_secret(id, &secret)
-        .unwrap_or(false);
-    if ok {
-        no_store(Json(SecretResp { id, secret }).into_response())
-    } else {
-        StatusCode::NOT_FOUND.into_response()
-    }
+        .rotate_secret(id, &secret);
+    written("station secret", id, ok).unwrap_or_else(|| no_store(Json(SecretResp { id, secret }).into_response()))
 }
 
 async fn delete_station(
@@ -597,13 +707,8 @@ async fn delete_station(
         .store
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .remove(id)
-        .unwrap_or(false);
-    if ok {
-        StatusCode::NO_CONTENT.into_response()
-    } else {
-        StatusCode::NOT_FOUND.into_response()
-    }
+        .remove(id);
+    written("station removal", id, ok).unwrap_or_else(|| StatusCode::NO_CONTENT.into_response())
 }
 
 // --- devices ---
@@ -634,12 +739,11 @@ async fn list_station_devices(
     if validate_session(&state, &headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let rows = state
-        .store
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .list_devices(id)
-        .unwrap_or_default();
+    let read = state.store.lock().unwrap_or_else(|e| e.into_inner()).list_devices(id);
+    let rows = match read_answer("the devices of a station", id, read) {
+        Ok(rows) => rows,
+        Err(answer) => return answer,
+    };
     // Matched on the full install-id, before it is shortened for display.
     let live = crate::live_install_ids(&state.rooms, id).await;
     let dto: Vec<DeviceDto> = rows
@@ -684,13 +788,24 @@ async fn patch_device(
     let info = {
         let store = state.store.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(n) = req.name.as_deref() {
-            let _ = store.rename_device(id, n.trim());
+            if let Some(r) = written("device name", id, store.rename_device(id, n.trim())) {
+                return r;
+            }
         }
         if let Some(en) = req.enabled {
-            let _ = store.set_device_enabled(id, en);
+            if let Some(r) = written("device enabled", id, store.set_device_enabled(id, en)) {
+                return r;
+            }
         }
-        // Read back the resulting state to decide on an immediate kick.
-        store.device_admit_info(id).unwrap_or(None)
+        // Read back the resulting state to decide on an immediate kick. If that read
+        // fails the block is saved; the gate refuses the device at its next connect.
+        match store.device_admit_info(id) {
+            Ok(info) => info,
+            Err(err) => {
+                log::warn!("dashboard: device {id} saved, its state not read back ({err:#}); a live session is not closed now");
+                None
+            }
+        }
     };
     // If the device was just blocked, close any live session now instead of waiting
     // for its next reconnect (which the connect gate would refuse anyway).
@@ -715,13 +830,8 @@ async fn delete_device(
         .store
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .remove_device(id)
-        .unwrap_or(false);
-    if ok {
-        StatusCode::NO_CONTENT.into_response()
-    } else {
-        StatusCode::NOT_FOUND.into_response()
-    }
+        .remove_device(id);
+    written("device removal", id, ok).unwrap_or_else(|| StatusCode::NO_CONTENT.into_response())
 }
 
 async fn index() -> Html<&'static str> {
@@ -882,6 +992,8 @@ async function api(p,o={}){
   if(m!=='GET'){o.headers=Object.assign({'Content-Type':'application/json','X-CSRF-Token':csrf||''},o.headers||{});}
   return fetch('/admin/api/'+p,o);
 }
+// A change the relay did not save says so: the list is reloaded either way, and shows what is there.
+async function change(p,o){const r=await api(p,o); if(!r.ok)alert('Niet opgeslagen ('+r.status+'). De lijst laat zien wat er nu staat.'); return r;}
 function esc(s){return (s==null?'':''+s).replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));}
 function fmtBytes(n){n=Number(n)||0;if(n<1024)return n+' B';const u=['KB','MB','GB','TB'];let i=-1;do{n/=1024;i++;}while(n>=1024&&i<u.length-1);return n.toFixed(1)+' '+u[i];}
 function relTime(t){t=Number(t)||0;if(!t)return '-';const d=Math.floor(Date.now()/1000)-t;if(d<0)return 'zojuist';if(d<60)return d+' s';if(d<3600)return Math.floor(d/60)+' min';if(d<86400)return Math.floor(d/3600)+' u';return Math.floor(d/86400)+' d';}
@@ -893,12 +1005,14 @@ async function refresh(){
   $('#backupbtn').hidden=!authed;
   if(!authed){csrf=null;return;}
   csrf=s.csrf;
-  try{const st=await (await api('stats')).json();$('#stats').textContent=st.stations+' stations - '+st.devices+' devices';}catch(e){}
+  try{const r=await api('stats'); if(!r.ok){$('#stats').textContent='aantallen niet te lezen ('+r.status+')';}else{const st=await r.json();$('#stats').textContent=st.stations+' stations - '+st.devices+' devices';}}catch(e){}
   await loadStations();
 }
 
 async function loadStations(){
-  let rows; try{rows=await (await api('stations')).json();}catch(e){return;}
+  const res=await api('stations').catch(()=>null);
+  if(res&&!res.ok&&res.status!==401){$('#stations').innerHTML='<p class="err">Kon de stations niet lezen ('+res.status+'). Wat er staat is nu niet te zien.</p>';return;}
+  let rows; try{rows=await res.json();}catch(e){return;}
   if(!Array.isArray(rows)){return;}
   const host=$('#stations'); host.innerHTML='';
   if(!rows.length){host.innerHTML='<p class="muted">Nog geen stations. Voeg er hierboven een toe.</p>';return;}
@@ -910,16 +1024,18 @@ async function loadStations(){
 }
 function stationHtml(r){
   const datamb=r.max_monthly_bytes?Math.round(r.max_monthly_bytes/1048576):'';
-  const usage='<div class="usage muted sm">verbruik deze maand: <b>'+fmtBytes(r.month_bytes)+'</b>'+
-    (r.max_monthly_bytes?(' van '+fmtBytes(r.max_monthly_bytes)):'')+
-    ' - apparaten: '+r.devices+(r.max_devices?(' / '+r.max_devices):'')+
-    ' - verbonden: '+r.connected_now+(r.max_clients?(' / '+r.max_clients):'')+'</div>';
+  const unk='<i>onbekend</i>';
+  const lim=v=>r.limits_known?(v?(' / '+v):''):(' / '+unk);
+  const usage='<div class="usage muted sm">verbruik deze maand: <b>'+(r.month_bytes==null?unk:fmtBytes(r.month_bytes))+'</b>'+
+    (r.limits_known?(r.max_monthly_bytes?(' van '+fmtBytes(r.max_monthly_bytes)):''):(' van '+unk))+
+    ' - apparaten: '+(r.devices==null?unk:r.devices)+lim(r.max_devices)+
+    ' - verbonden: '+r.connected_now+lim(r.max_clients)+'</div>';
   return '<div class="row"><div><b>'+esc(r.label)+'</b> <span class="muted sm">#'+r.id+(r.owner?' - '+esc(r.owner):'')+'</span></div>'+
    '<span class="badge '+(r.enabled?'on':'off')+'">'+(r.enabled?'actief':'uit')+'</span></div>'+
    usage+
    '<div class="acts">'+
    '<button data-act="devices" data-id="'+r.id+'">'+(expanded.has(r.id)?'Verberg devices':'Devices')+'</button>'+
-   '<button class="ghost" data-act="limits" data-id="'+r.id+'" data-label="'+esc(r.label)+'" data-dev="'+(r.max_devices||'')+'" data-cli="'+(r.max_clients||'')+'" data-datamb="'+datamb+'">Limieten</button>'+
+   '<button class="ghost" data-act="limits" data-id="'+r.id+'" data-label="'+esc(r.label)+'" data-dev="'+(r.max_devices||'')+'" data-cli="'+(r.max_clients||'')+'" data-datamb="'+datamb+'"'+(r.limits_known?'':' disabled title="De limieten zijn niet te lezen; opslaan zou ze wissen."')+'>Limieten</button>'+
    '<button class="ghost" data-act="toggle-station" data-id="'+r.id+'" data-enabled="'+r.enabled+'">'+(r.enabled?'Zet uit':'Zet aan')+'</button>'+
    '<button class="ghost" data-act="rename-station" data-id="'+r.id+'" data-label="'+esc(r.label)+'">Naam</button>'+
    '<button data-act="rotate" data-id="'+r.id+'" data-label="'+esc(r.label)+'">Nieuwe sleutel</button>'+
@@ -928,7 +1044,7 @@ function stationHtml(r){
 }
 async function loadDevices(id,host){
   host.innerHTML='<p class="muted sm">Laden...</p>';
-  let rows; try{rows=await (await api('stations/'+id+'/devices')).json();}catch(e){host.innerHTML='<p class="err">Kon devices niet laden.</p>';return;}
+  let rows; try{const r=await api('stations/'+id+'/devices'); if(!r.ok)throw new Error(r.status); rows=await r.json();}catch(e){host.innerHTML='<p class="err">Kon devices niet laden.</p>';return;}
   if(!rows.length){host.innerHTML='<p class="muted sm">Nog geen devices aangemeld.</p>';return;}
   host.innerHTML='<table><thead><tr><th>#</th><th>Naam</th><th>Platf.</th><th>Verkeer</th><th>Laatst</th><th>Status</th><th></th></tr></thead><tbody>'+rows.map(deviceRow).join('')+'</tbody></table>';
 }
@@ -954,13 +1070,13 @@ document.addEventListener('click',async e=>{
   try{
    if(act==='devices'){const n=+id; if(expanded.has(n))expanded.delete(n);else expanded.add(n); await loadStations(); return;}
    if(act==='limits'){openLimits(id,b.dataset.label,b.dataset.dev,b.dataset.cli,b.dataset.datamb); return;}
-   if(act==='toggle-station'){await api('stations/'+id,{method:'PATCH',body:JSON.stringify({enabled:b.dataset.enabled!=='true'})}); await loadStations(); return;}
-   if(act==='rename-station'){const v=prompt('Nieuwe naam voor station:',b.dataset.label); if(v&&v.trim()){await api('stations/'+id,{method:'PATCH',body:JSON.stringify({label:v.trim()})}); await loadStations();} return;}
+   if(act==='toggle-station'){await change('stations/'+id,{method:'PATCH',body:JSON.stringify({enabled:b.dataset.enabled!=='true'})}); await loadStations(); return;}
+   if(act==='rename-station'){const v=prompt('Nieuwe naam voor station:',b.dataset.label); if(v&&v.trim()){await change('stations/'+id,{method:'PATCH',body:JSON.stringify({label:v.trim()})}); await loadStations();} return;}
    if(act==='rotate'){if(!confirm('Nieuwe sleutel voor "'+b.dataset.label+'"? De oude sleutel werkt daarna NIET meer.'))return; const r=await api('stations/'+id+'/rotate-secret',{method:'POST'}); if(r.ok){const j=await r.json(); showSecret(j.secret,b.dataset.label);}else alert('Sleutel roteren mislukt.'); return;}
-   if(act==='del-station'){if(!confirm('Station "'+b.dataset.label+'" verwijderen? Dit kan niet ongedaan worden gemaakt.'))return; await api('stations/'+id,{method:'DELETE'}); await loadStations(); return;}
-   if(act==='toggle-device'){await api('devices/'+id,{method:'PATCH',body:JSON.stringify({enabled:b.dataset.enabled!=='true'})}); await loadStations(); return;}
-   if(act==='rename-device'){const v=prompt('Naam voor dit device:',b.dataset.name); if(v!=null){await api('devices/'+id,{method:'PATCH',body:JSON.stringify({name:v.trim()})}); await loadStations();} return;}
-   if(act==='del-device'){if(!confirm('Device "'+b.dataset.name+'" verwijderen?'))return; await api('devices/'+id,{method:'DELETE'}); await loadStations(); return;}
+   if(act==='del-station'){if(!confirm('Station "'+b.dataset.label+'" verwijderen? Dit kan niet ongedaan worden gemaakt.'))return; await change('stations/'+id,{method:'DELETE'}); await loadStations(); return;}
+   if(act==='toggle-device'){await change('devices/'+id,{method:'PATCH',body:JSON.stringify({enabled:b.dataset.enabled!=='true'})}); await loadStations(); return;}
+   if(act==='rename-device'){const v=prompt('Naam voor dit device:',b.dataset.name); if(v!=null){await change('devices/'+id,{method:'PATCH',body:JSON.stringify({name:v.trim()})}); await loadStations();} return;}
+   if(act==='del-device'){if(!confirm('Device "'+b.dataset.name+'" verwijderen?'))return; await change('devices/'+id,{method:'DELETE'}); await loadStations(); return;}
   }catch(err){alert('Actie mislukt.');}
 });
 
@@ -968,7 +1084,7 @@ $('#loginbtn').onclick=async()=>{
   $('#loginerr').textContent='';
   let r; try{r=await api('login',{method:'POST',body:JSON.stringify({password:$('#pw').value})});}catch(e){$('#loginerr').textContent='Netwerkfout.';return;}
   if(r.ok){const j=await r.json();csrf=j.csrf;$('#pw').value='';refresh();}
-  else{$('#loginerr').textContent=r.status===429?'Te veel pogingen, wacht even.':'Onjuist wachtwoord.';}
+  else{$('#loginerr').textContent=r.status===429?'Te veel pogingen, wacht even.':r.status===401?'Onjuist wachtwoord.':r.status===500?'Het wachtwoord is niet te lezen. Zie het log van de relay.':'Inloggen mislukt ('+r.status+'). Probeer het opnieuw.';}
 };
 $('#pw').addEventListener('keydown',e=>{if(e.key==='Enter')$('#loginbtn').click();});
 // Logs out of the postbox too. The keep-alive crosses both ways and this did
@@ -1006,9 +1122,9 @@ function openLimits(id,label,dev,cli,datamb){
   $('#limdev').value=dev||''; $('#limcli').value=cli||''; $('#limdata').value=datamb||'';
   $('#limhist').textContent='';
   $('#limmodal').hidden=false;
-  api('stations/'+id+'/usage').then(r=>r.json()).then(u=>{
+  api('stations/'+id+'/usage').then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(u=>{
     if(u.history&&u.history.length){$('#limhist').innerHTML='Historie: '+u.history.map(h=>esc(h.ym)+' '+fmtBytes(h.bytes)).join(' - ');}
-  }).catch(()=>{});
+  }).catch(()=>{$('#limhist').textContent='Historie niet te lezen.';});
 }
 $('#limsave').onclick=async()=>{
   const dev=parseInt($('#limdev').value,10), cli=parseInt($('#limcli').value,10), mb=parseInt($('#limdata').value,10);
@@ -1047,3 +1163,196 @@ setInterval(()=>{ if(present() && $('#secmodal').hidden && $('#limmodal').hidden
 setInterval(()=>{ if(present()) fetch('/chat/admin/api/session').catch(()=>{}); }, 60000);
 </script>
 </body></html>"##;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// One figure of a station that cannot be read is unknown; the others and the list
+    /// itself are still read, so the station and its buttons stay on the page.
+    #[test]
+    fn a_figure_that_cannot_be_read_is_unknown_and_the_rest_is_shown() {
+        let dir = std::env::temp_dir().join(format!("tl-relay-figures-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stations.db");
+        let mut seen = Vec::new();
+        for damage in [
+            None,
+            Some("ALTER TABLE stations RENAME COLUMN max_devices TO gone"),
+            Some("DROP TABLE station_usage"),
+            Some("ALTER TABLE devices RENAME COLUMN enabled TO gone"),
+        ] {
+            let _ = std::fs::remove_file(&path);
+            let s = Store::open(path.to_str().unwrap()).unwrap();
+            let id = s.add("st", "", "secret", 1).unwrap();
+            assert!(s.set_station_limits(id, Some(2), Some(3), Some(4000)).unwrap());
+            s.add_station_month_bytes(id, "2026-12", 500).unwrap();
+            if let Some(sql) = damage {
+                rusqlite::Connection::open(&path).unwrap().execute_batch(sql).unwrap();
+            }
+            let listed = s.list().map(|rows| rows.len());
+            seen.push((listed, station_figures(&s, id, "2026-12"), station_figures(&s, id, "2026-12")));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let all = StationFigures { limits: Some((Some(2), Some(3), Some(4000))), month_bytes: Some(500), devices: Some(0) };
+        let expected = [
+            all,
+            StationFigures { limits: None, ..all },
+            StationFigures { month_bytes: None, ..all },
+            StationFigures { devices: None, ..all },
+        ];
+        for ((listed, first, second), want) in seen.into_iter().zip(expected) {
+            assert_eq!(listed.ok(), Some(1), "the list itself is read");
+            assert_eq!(first, want);
+            assert_eq!(second, first, "the same the second time");
+        }
+    }
+
+    /// The page gets an unknown figure as unknown: never 0, never "no limit".
+    #[test]
+    fn the_page_gets_unknown_as_unknown() {
+        let row = || store::StationRow { id: 7, label: "st".into(), owner: String::new(), enabled: true, created_at: 1 };
+        let all = StationFigures { limits: Some((Some(2), Some(3), Some(4000))), month_bytes: Some(500), devices: Some(1) };
+        let known = station_dto(row(), all, 2);
+        assert!(known.limits_known);
+        assert_eq!((known.max_devices, known.max_clients, known.max_monthly_bytes), (Some(2), Some(3), Some(4000)));
+        assert_eq!((known.month_bytes, known.devices, known.connected_now), (Some(500), Some(1), 2));
+        let none = station_dto(row(), StationFigures { limits: None, month_bytes: None, devices: None }, 0);
+        assert!(!none.limits_known, "limits that could not be read are not \"no limit\"");
+        assert_eq!((none.month_bytes, none.devices), (None, None));
+        let no_limits = station_dto(row(), StationFigures { limits: Some((None, None, None)), ..all }, 0);
+        assert!(no_limits.limits_known, "no limit set is known");
+    }
+
+    /// A read that fails answers 500 every time and is said once; the first answer that
+    /// works again is said once.
+    #[test]
+    fn a_read_that_fails_answers_every_time_and_is_said_once() {
+        let id = -4300;
+        let fail = || -> anyhow::Result<i64> { Err(anyhow::anyhow!("no such table")) };
+        let answers: Vec<Option<StatusCode>> = [false, false, true, false]
+            .into_iter()
+            .map(|ok| read_answer("probe read", id, if ok { Ok(7) } else { fail() }).err().map(|r| r.status()))
+            .collect();
+        assert_eq!(
+            answers,
+            [Some(StatusCode::INTERNAL_SERVER_ERROR), Some(StatusCode::INTERNAL_SERVER_ERROR), None, Some(StatusCode::INTERNAL_SERVER_ERROR)]
+        );
+        // What read_answer recorded: failed, failed, back, failed again. The next failure
+        // is not new, a success after it is.
+        assert!(!changed(id, "probe read", true));
+        assert!(changed(id, "probe read", false));
+    }
+
+    /// The list forgets what was said about a station that is gone, and keeps the rest.
+    #[test]
+    fn a_removed_station_is_forgotten() {
+        let (kept, gone) = (900_001, 900_002);
+        assert!(changed(kept, "probe figure", true));
+        assert!(changed(gone, "probe figure", true));
+        assert!(changed(-4301, "probe figure", true));
+        forget_gone(&[kept]);
+        assert!(!changed(kept, "probe figure", true), "a station still there keeps \"already said\"");
+        assert!(changed(gone, "probe figure", true), "a station that came back with the same id starts over");
+        assert!(!changed(-4301, "probe figure", true), "a read of the whole registry is not forgotten");
+    }
+
+    /// A figure that stays unreadable is said once, and once more when it is back.
+    #[test]
+    fn an_unreadable_figure_is_said_once() {
+        let id = -4242; // no real station has this id, so no other test shares the key
+        let said: Vec<bool> = [true, true, true, false, false, true]
+            .into_iter()
+            .map(|failed| changed(id, "the limits", failed))
+            .collect();
+        assert_eq!(said, [true, false, false, true, false, true]);
+        assert!(changed(id, "the device count", true), "another figure of the same station is its own");
+        assert!(changed(id - 1, "the limits", true), "and the same figure of another station too");
+    }
+
+    /// A write that was done is "done", one without its row a 404, one that failed a
+    /// 500, and every write handler answers through `written`: none swallows a failure.
+    #[test]
+    fn a_write_that_failed_is_never_done() {
+        assert!(written("x", 1, Ok(true)).is_none());
+        assert_eq!(written("x", 1, Ok(false)).map(|r| r.status()), Some(StatusCode::NOT_FOUND));
+        assert_eq!(
+            written("x", 1, Err(anyhow::anyhow!("disk full"))).map(|r| r.status()),
+            Some(StatusCode::INTERNAL_SERVER_ERROR)
+        );
+        let src = include_str!("admin_api.rs").replace('\r', "");
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert!(!body.contains("let _ = store."), "a write whose result is dropped");
+        assert!(!body.contains("let _ = written("), "an answer of written that is dropped");
+        // Every read of the registry, up to the end of its statement: no lenient default.
+        let reads = [
+            ".list()", ".station_limits(", ".station_month_bytes(", ".count_enabled_devices(", ".count()",
+            ".device_count()", ".list_devices(", ".station_month_history(", ".device_admit_info(", ".admin_password_hash()",
+        ];
+        for read in reads {
+            for (at, _) in body.match_indices(read) {
+                let rest = &body[at..];
+                let end = [rest.find(';'), rest.find("
+}")].into_iter().flatten().min().unwrap();
+                let statement = &rest[..end];
+                assert!(!statement.contains(".unwrap_or"), "a read whose error would show as what is there: {statement}");
+            }
+        }
+        assert_eq!(body.matches("match read_answer(\"").count(), 5, "five reads answer through read_answer");
+        assert!(!body.contains("let _ = read_answer("), "an answer of read_answer that is dropped");
+        assert!(!body.contains("read_failed("), "one way to answer a read");
+        assert!(body.contains("    if changed(id, what, failed) {\n"), "a figure and a read are said through changed");
+        assert_eq!(body.matches("if changed(id, what, failed) {").count(), 2, "in known() and in read_answer()");
+        assert!(body.contains("    forget_gone(&facts.iter().map(|(r, _)| r.id).collect::<Vec<_>>());"), "the list forgets removed stations");
+        // A password that cannot be read answers and nothing else: it is no failed attempt.
+        let login = &body[body.find("async fn login(").unwrap()..];
+        let login = &login[..login.find("\n}\n").unwrap()];
+        assert!(login.contains("    let hash = match read_answer(\"the dashboard password\", 0, read) {\n        Ok(hash) => hash,\n        Err(answer) => return answer,\n    };"));
+        assert_eq!(login.matches("record_fail(").count(), 1, "one failed attempt: a wrong password");
+        assert!(body.contains("dto.push(station_dto(r, figures, connected_now));"), "the page gets its stations from station_dto");
+        assert!(!body.contains(".unwrap_or(false)"), "a write whose failure reads as \"no such row\"");
+        for write in ["set_station_limits(", "set_label(", "set_enabled(", "rename_device(", "set_device_enabled(", ".remove(id)", ".remove_device(id)", ".rotate_secret("] {
+            assert!(body.contains(write), "{write} is still written");
+        }
+        assert_eq!(body.matches("written(\"").count(), 8, "eight writes answer through written");
+    }
+
+    /// A body over the bound is refused before the password is looked at; one under it
+    /// reaches the login, also the second time on a fresh connection.
+    #[tokio::test]
+    async fn a_request_over_the_bound_is_refused() {
+        let app = router(AppState {
+            store: Arc::new(Mutex::new(Store::open(":memory:").expect("a store"))),
+            rooms: crate::Rooms::default(),
+            sessions: Arc::new(Mutex::new(HashMap::new())),
+            limiter: Arc::new(Mutex::new(LoginLimiter::default())),
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let addr = listener.local_addr().expect("an address");
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let status = |size: usize| async move {
+            let mut body = r#"{"password":""#.to_string();
+            body.push_str(&"x".repeat(size - body.len() - 2));
+            body.push_str(r#""}"#);
+            let mut sock = tokio::net::TcpStream::connect(addr).await.expect("connect");
+            let head = format!("POST /admin/api/login HTTP/1.1
+Host: x
+Content-Type: application/json
+Content-Length: {}
+
+", body.len());
+            sock.write_all(head.as_bytes()).await.expect("head");
+            // The answer may come before the whole body is taken.
+            let _ = sock.write_all(body.as_bytes()).await;
+            let mut answer = [0u8; 12];
+            sock.read_exact(&mut answer).await.expect("an answer");
+            String::from_utf8_lossy(&answer[9..]).into_owned()
+        };
+        for _ in 0..2 {
+            assert_eq!(status(MAX_REQUEST_BYTES + 1).await, "413");
+            assert_ne!(status(MAX_REQUEST_BYTES).await, "413");
+        }
+    }
+}

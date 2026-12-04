@@ -2,7 +2,7 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::{SinkExt, StreamExt};
-use log::{debug, info, warn};
+use log::{debug, error, info, warn};
 use std::collections::HashMap;
 use std::env;
 use std::net::SocketAddr;
@@ -11,11 +11,12 @@ use std::sync::Arc;
 use std::time::Instant;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{mpsc, Mutex, Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{interval, timeout, Duration};
 use tokio_tungstenite::tungstenite::handshake::server::{Request as HsRequest, Response as HsResponse};
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{accept_hdr_async, connect_async};
+use tokio_tungstenite::{accept_hdr_async_with_config, connect_async};
 
 mod chat_ticket;
 
@@ -30,7 +31,37 @@ mod store;
 
 const DEFAULT_LISTEN: &str = "0.0.0.0:18080";
 const DEFAULT_DB: &str = "stations.db";
+/// How long a new connection has for the WebSocket handshake, and again for the
+/// hello after it.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+/// Connections that are still before an accepted hello: past this many, a new one is
+/// closed at once. A connection leaves the count when its hello is judged, so the
+/// stations and clients that are in do not take room from the next one.
+const MAX_PENDING_HELLOS: usize = 64;
+/// The largest WebSocket message, and frame, the relay reads from anyone. Every
+/// binary frame our peers send is a TLT1 frame, whose length field is a u16, so the
+/// largest real one is eight header bytes plus `u16::MAX` (a test sends it through);
+/// tungstenite's own default is 64 MiB, which a peer without a key could make the
+/// relay buffer per connection.
+const WS_MAX_MESSAGE: usize = 256 * 1024;
+
+/// What a connection may do before its hello is accepted. One value for the
+/// relay ([`GATE`]); the tests pass a smaller one.
+#[derive(Clone, Copy)]
+struct Gate {
+    max_pending: usize,
+    wait: Duration,
+}
+
+const GATE: Gate = Gate { max_pending: MAX_PENDING_HELLOS, wait: HELLO_TIMEOUT };
+
+fn ws_config() -> WebSocketConfig {
+    let mut config = WebSocketConfig::default();
+    config.max_message_size = Some(WS_MAX_MESSAGE);
+    config.max_frame_size = Some(WS_MAX_MESSAGE);
+    config
+}
+
 /// Relay-side keepalive: ping each peer this often and reap it if no frame/pong
 /// arrives within PEER_DEAD_TIMEOUT. Reaping frees the peer's client_id slot so a
 /// half-open (abruptly dropped) connection cannot occupy a room forever.
@@ -111,9 +142,68 @@ struct Hello {
 /// use (a handful of devices per station).
 const MAX_CLIENTS: usize = 8;
 
+/// Messages waiting for one peer. A peer that reads at all keeps this near empty; at
+/// the busiest stream it is about five seconds of traffic.
+const PEER_QUEUE: usize = 1024;
+
+/// The queue to one peer, bounded. A peer that keeps sending but stops reading (stuck,
+/// or on purpose with a valid key) would otherwise make the relay hold everything
+/// meant for it, and its own traffic keeps it clear of the keepalive. When the queue is
+/// full nothing is dropped quietly: the peer's own task is woken and ends the
+/// connection, and the peer comes back with an empty queue.
+#[derive(Clone)]
+struct PeerTx {
+    tx: mpsc::Sender<Message>,
+    overflow: Arc<Notify>,
+}
+
+impl PeerTx {
+    /// `Err` only when the peer is gone; a full queue wakes the peer's task instead.
+    fn send(&self, message: Message) -> std::result::Result<(), ()> {
+        match self.deliver(message) {
+            Delivery::Gone => Err(()),
+            Delivery::Queued | Delivery::Full => Ok(()),
+        }
+    }
+
+    /// What became of one message: for a caller that has to know whether it really
+    /// went into the queue (the byte count charged to a device and a station).
+    fn deliver(&self, message: Message) -> Delivery {
+        match self.tx.try_send(message) {
+            Ok(()) => Delivery::Queued,
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                self.overflow.notify_one();
+                Delivery::Full
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => Delivery::Gone,
+        }
+    }
+
+    fn same_channel(&self, other: &PeerTx) -> bool {
+        self.tx.same_channel(&other.tx)
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Delivery {
+    Queued,
+    /// Dropped; the peer's task was woken and ends the connection.
+    Full,
+    Gone,
+}
+
+fn peer_channel_of(capacity: usize) -> (PeerTx, mpsc::Receiver<Message>) {
+    let (tx, rx) = mpsc::channel(capacity);
+    (PeerTx { tx, overflow: Arc::new(Notify::new()) }, rx)
+}
+
+fn peer_channel() -> (PeerTx, mpsc::Receiver<Message>) {
+    peer_channel_of(PEER_QUEUE)
+}
+
 #[derive(Clone)]
 struct Peer {
-    tx: mpsc::UnboundedSender<Message>,
+    tx: PeerTx,
     /// The client's per-install id, if it sent one (used for replace-on-reconnect).
     instance: Option<String>,
     /// Lock-free running total of relayed bytes attributed to this peer (uplink for a
@@ -211,7 +301,7 @@ struct UdpSession {
     /// learned (`udp-seen <ip:port>`). Only for a `proto=quic` connection: the
     /// address is what the other side has to punch to. `None` for a
     /// classic one, which never sees the line.
-    seen_tx: Option<mpsc::UnboundedSender<Message>>,
+    seen_tx: Option<PeerTx>,
 }
 
 /// How long a connection may go without its first UDP before the log says so.
@@ -459,21 +549,67 @@ enum AuthOutcome {
 /// Open the station registry if one is present. Migration-safe: with no DB file
 /// (and no `THETISLINK_RELAY_DB`), returns `None` so the relay behaves exactly as
 /// before (legacy global-token auth; no new file created).
-fn open_store() -> StationStore {
+fn open_store() -> Result<StationStore> {
     let path = env::var("THETISLINK_RELAY_DB").unwrap_or_else(|_| DEFAULT_DB.to_string());
-    if !std::path::Path::new(&path).exists() {
-        return None;
+    open_store_at(&path)
+}
+
+/// A file that is there and does not open is an error, not a fallback: with the
+/// legacy token instead of the registry a station with its own secret is shut out
+/// and a disabled one may come in again. The relay stops, as the chat does, and the
+/// container restarts where somebody sees it.
+fn open_store_at(path: &str) -> Result<StationStore> {
+    // try_exists and not exists: exists() reads an error (no permission to look) as
+    // "no file", and that is the shared token again.
+    if !std::path::Path::new(path)
+        .try_exists()
+        .with_context(|| format!("cannot open station registry {path}"))?
+    {
+        return Ok(None);
     }
-    match store::Store::open(&path) {
-        Ok(s) => {
-            info!("station registry loaded from {path}");
-            Some(Arc::new(std::sync::Mutex::new(s)))
-        }
-        Err(err) => {
-            warn!("failed to open station registry {path}: {err:#}; using legacy token auth");
-            None
-        }
+    let s = store::Store::open(path).with_context(|| format!("cannot open station registry {path}"))?;
+    let stations = s.count().with_context(|| format!("cannot count the stations in {path}"))?;
+    if let Some(loss) = s.loss() {
+        warn!("station registry {path}: {loss}");
     }
+    if stations == 0 {
+        warn!("station registry loaded from {path} with 0 stations: the shared token decides until a station is added");
+    } else {
+        info!("station registry loaded from {path} with {stations} station(s)");
+    }
+    Ok(Some(Arc::new(std::sync::Mutex::new(s))))
+}
+
+/// What the connect gate decides a client device on, after the station secret:
+/// whether the device is known and enabled, the station's three limits, its bytes this
+/// month, and (for a new device only) how many devices it has enabled. Any error is
+/// returned, never read as "unknown", "no limit" or zero.
+/// Named fields: three limits of one type side by side in a tuple can change places
+/// without the compiler or a test noticing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AdmissionFacts {
+    /// `Some(enabled)` for a known device, `None` for a new one.
+    existing: Option<bool>,
+    max_devices: Option<i64>,
+    max_clients: Option<i64>,
+    max_monthly_bytes: Option<i64>,
+    /// Bytes of the station this month.
+    used: i64,
+    /// Enabled devices of the station; read for a new device only, else 0.
+    enabled_count: i64,
+}
+
+fn admission_facts(store: &store::Store, st_id: i64, inst: &str, ym: &str) -> Result<AdmissionFacts> {
+    let existing = store.device_enabled(st_id, inst).context("device lookup")?;
+    let (max_devices, max_clients, max_monthly_bytes) = store.station_limits(st_id).context("station limits")?;
+    let used = store.station_month_bytes(st_id, ym).context("month usage")?;
+    // Only needed for a brand-new device (the max_devices cap).
+    let enabled_count = if existing.is_none() {
+        store.count_enabled_devices(st_id).context("enabled devices")?
+    } else {
+        0
+    };
+    Ok(AdmissionFacts { existing, max_devices, max_clients, max_monthly_bytes, used, enabled_count })
 }
 
 /// Decide how to admit a hello. Registry mode applies only when a store exists and
@@ -483,10 +619,23 @@ fn open_store() -> StationStore {
 fn authorize(store: &StationStore, hello: &Hello, required_token: &Option<String>) -> AuthOutcome {
     if let Some(store) = store {
         let guard = store.lock().unwrap_or_else(|e| e.into_inner());
-        if guard.count().unwrap_or(0) > 0 {
+        // A registry that cannot be counted is not an empty one: it refuses, as a
+        // failed lookup does, instead of letting the shared token in.
+        let stations = match guard.count() {
+            Ok(n) => n,
+            Err(err) => {
+                warn!("station registry cannot be counted: {err:#}; hello refused");
+                return AuthOutcome::Reject;
+            }
+        };
+        if stations > 0 {
             return match guard.authenticate(&hello.token) {
                 Ok(Some(id)) => AuthOutcome::Registry(id),
-                _ => AuthOutcome::Reject,
+                Ok(None) => AuthOutcome::Reject,
+                Err(err) => {
+                    warn!("station registry lookup failed: {err:#}; hello refused");
+                    AuthOutcome::Reject
+                }
             };
         }
     }
@@ -525,7 +674,7 @@ fn run_set_admin_password(db: String, password: String) -> Result<()> {
     if password.trim().len() < 8 {
         anyhow::bail!("choose a password of at least 8 characters");
     }
-    let store = store::Store::open(&db)?;
+    let store = open_registry_cli(&db)?;
     let hash = store::hash_password(&password)?;
     store.set_admin_password_hash(&hash, unix_now())?;
     println!("Admin password set (db {db}). The dashboard login is now enabled.");
@@ -540,12 +689,23 @@ fn unix_now() -> i64 {
         .unwrap_or(0)
 }
 
+/// The registry for a command on the command line. What open() had to create is said
+/// here too, on stderr: these commands repair the schema as the relay does, and the
+/// relay started after them has nothing left to say (a log filter does not hide it).
+fn open_registry_cli(db: &str) -> Result<store::Store> {
+    let store = store::Store::open(db)?;
+    if let Some(loss) = store.loss() {
+        eprintln!("WARNING: station registry {db}: {loss}");
+    }
+    Ok(store)
+}
+
 /// Run a station-registry admin command against the SQLite store. Synchronous
 /// (rusqlite); does not touch the live relay auth path.
 fn run_station_cmd(cmd: StationCmd) -> Result<()> {
     match cmd {
         StationCmd::Add { db, label, owner } => {
-            let store = store::Store::open(&db)?;
+            let store = open_registry_cli(&db)?;
             let secret = store::generate_secret();
             let id = store.add(&label, &owner, &secret, unix_now())?;
             println!("Station added: id={id} label={label}");
@@ -553,7 +713,7 @@ fn run_station_cmd(cmd: StationCmd) -> Result<()> {
             println!("  {secret}");
         }
         StationCmd::List { db } => {
-            let store = store::Store::open(&db)?;
+            let store = open_registry_cli(&db)?;
             let rows = store.list()?;
             if rows.is_empty() {
                 println!("No stations registered in {db}.");
@@ -566,7 +726,7 @@ fn run_station_cmd(cmd: StationCmd) -> Result<()> {
             }
         }
         StationCmd::SetEnabled { db, id, enabled } => {
-            let store = store::Store::open(&db)?;
+            let store = open_registry_cli(&db)?;
             if store.set_enabled(id, enabled)? {
                 println!("Station {id} {}.", if enabled { "enabled" } else { "disabled" });
             } else {
@@ -574,7 +734,7 @@ fn run_station_cmd(cmd: StationCmd) -> Result<()> {
             }
         }
         StationCmd::Remove { db, id } => {
-            let store = store::Store::open(&db)?;
+            let store = open_registry_cli(&db)?;
             if store.remove(id)? {
                 println!("Station {id} removed.");
             } else {
@@ -592,7 +752,14 @@ async fn serve(listen: &str) -> Result<()> {
     let required_token = env::var("THETISLINK_RELAY_TOKEN").ok();
 
     info!("ThetisLink relay listening on {listen}");
-    let store = open_store();
+    // As the chat: a log line with its level and time, then stop.
+    let store = match open_store() {
+        Ok(store) => store,
+        Err(err) => {
+            error!("{err:#}; the relay stops");
+            return Err(err);
+        }
+    };
     if store.is_some() {
         info!("station registry auth enabled (empty registry falls back to token)");
     } else if required_token.is_some() {
@@ -670,15 +837,41 @@ async fn accept_loop(
     rooms: Rooms,
     udp_tokens: UdpTokens,
 ) -> Result<()> {
+    accept_loop_gated(listener, required_token, store, rooms, udp_tokens, GATE).await
+}
+
+async fn accept_loop_gated(
+    listener: TcpListener,
+    required_token: Option<String>,
+    store: StationStore,
+    rooms: Rooms,
+    udp_tokens: UdpTokens,
+    gate: Gate,
+) -> Result<()> {
+    let pending = Arc::new(Semaphore::new(gate.max_pending));
+    let mut closed: u64 = 0;
     loop {
         let (stream, addr) = listener.accept().await?;
+        // Taken before the handshake and given back once the hello is judged.
+        let Ok(permit) = Arc::clone(&pending).try_acquire_owned() else {
+            closed += 1;
+            // The 1st, 2nd, 4th, 8th ...: seen if it ever happens, and a flood does
+            // not fill the log.
+            if closed.is_power_of_two() {
+                warn!(
+                    "connection {addr} closed: {} connections are still before their hello ({closed} closed so far)",
+                    gate.max_pending
+                );
+            }
+            continue;
+        };
         let rooms = Arc::clone(&rooms);
         let required_token = required_token.clone();
         let store = store.clone();
         let udp_tokens = Arc::clone(&udp_tokens);
         tokio::spawn(async move {
             if let Err(err) =
-                handle_connection(stream, addr, rooms, required_token, store, udp_tokens).await
+                handle_connection(stream, addr, rooms, required_token, store, udp_tokens, permit, gate.wait).await
             {
                 warn!("connection {addr}: {err:#}");
             }
@@ -686,6 +879,7 @@ async fn accept_loop(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_connection(
     stream: TcpStream,
     addr: SocketAddr,
@@ -693,6 +887,8 @@ async fn handle_connection(
     required_token: Option<String>,
     store: StationStore,
     udp_tokens: UdpTokens,
+    pending: OwnedSemaphorePermit,
+    wait: Duration,
 ) -> Result<()> {
     // Disable Nagle so forwarded frames are not batched: this relay reads from one
     // peer and writes to the other, and Nagle on that write path adds latency/jitter.
@@ -702,14 +898,20 @@ async fn handle_connection(
     // socket peer when the header is absent (direct connection / local test).
     let forwarded: Arc<std::sync::Mutex<Option<String>>> = Arc::new(std::sync::Mutex::new(None));
     let fwd = forwarded.clone();
-    let ws = accept_hdr_async(stream, move |req: &HsRequest, resp: HsResponse| {
-        if let Some(ip) = forwarded_ip(req.headers()) {
-            *fwd.lock().unwrap_or_else(|e| e.into_inner()) = Some(ip);
-        }
-        Ok(resp)
-    })
-    .await
-    .with_context(|| format!("websocket handshake from {addr}"))?;
+    let handshake = accept_hdr_async_with_config(
+        stream,
+        move |req: &HsRequest, resp: HsResponse| {
+            if let Some(ip) = forwarded_ip(req.headers()) {
+                *fwd.lock().unwrap_or_else(|e| e.into_inner()) = Some(ip);
+            }
+            Ok(resp)
+        },
+        Some(ws_config()),
+    );
+    let ws = timeout(wait, handshake)
+        .await
+        .map_err(|_| anyhow!("websocket handshake from {addr}: none within {wait:?}"))?
+        .with_context(|| format!("websocket handshake from {addr}"))?;
     let client_ip = forwarded
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -717,7 +919,10 @@ async fn handle_connection(
         .unwrap_or_else(|| addr.ip().to_string());
     let (mut ws_tx, mut ws_rx) = ws.split();
 
-    let hello = read_hello(&mut ws_rx).await?;
+    let hello = read_hello(&mut ws_rx, wait).await?;
+    // The hello is in and is judged right below: this connection no longer counts as
+    // one before its hello, whatever the judgement.
+    drop(pending);
     // `station_id` is Some only under registry auth; it keys device enrollment and
     // byte accounting (legacy token mode has no station row, so no device tracking).
     let (room_key, station_id) = match authorize(&store, &hello, &required_token) {
@@ -735,7 +940,7 @@ async fn handle_connection(
         AuthOutcome::Legacy => (room_key(&hello.station, &hello.token), None),
     };
 
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
+    let (out_tx, mut out_rx) = peer_channel();
     let role = hello.role;
     let hello_quic = hello.quic;
     let station = hello.station.clone();
@@ -758,8 +963,9 @@ async fn handle_connection(
     // downlink path can bump it too. Flushed to the DB once on disconnect (below).
     let bytes = Arc::new(AtomicU64::new(0));
 
-    // Device enrollment + admission (registry mode, clients with a stable install id
-    // only). A station is not a "device"; a legacy/no-id client is not gated. There is no
+    // Device enrollment + admission (registry mode). A station is not a "device"; a
+    // client without an install id is refused there, and in legacy mode (no registry
+    // station) nothing is gated. There is no
     // per-device approval gate: access rests on the station secret, capped by max_devices,
     // with the `enabled` flag as the manual blocklist. The device is upserted first so it
     // shows in the dashboard, then admission is refused if it is blocked or beyond the
@@ -776,18 +982,18 @@ async fn handle_connection(
             let ym = year_month(now);
             // Step 1 - gather facts (no insert yet). Never hold the std Mutex across
             // the awaits below.
-            let (existing, max_dev, max_cli, max_monthly, used, enabled_count) = {
+            // A fact that cannot be read refuses the device, as a failed enrolment does:
+            // read as its lenient value it would let a blocked device in or drop a limit.
+            let facts = {
                 let guard = store.lock().unwrap_or_else(|e| e.into_inner());
-                let existing = guard.device_enabled(st_id, inst).unwrap_or(None);
-                let (md, mc, mm) = guard.station_limits(st_id).unwrap_or((None, None, None));
-                let used = guard.station_month_bytes(st_id, &ym).unwrap_or(0);
-                // Only needed for a brand-new device (the max_devices cap).
-                let cnt = if existing.is_none() {
-                    guard.count_enabled_devices(st_id).unwrap_or(0)
-                } else {
-                    0
-                };
-                (existing, md, mc, mm, used, cnt)
+                admission_facts(&guard, st_id, inst, &ym)
+            };
+            let AdmissionFacts { existing, max_devices, max_clients, max_monthly_bytes, used, enabled_count } = match facts {
+                Ok(facts) => facts,
+                Err(err) => {
+                    let _ = ws_tx.send(Message::Text(format!("{LINE_ERR} device check failed").into())).await;
+                    bail!("device check failed station={st_id} inst={inst_label}: {err:#}");
+                }
             };
             // Step 2 - gate. Access rests on the station secret plus the limits, with
             // `enabled` as the manual block. A blocked device is refused; a genuinely new
@@ -797,7 +1003,7 @@ async fn handle_connection(
                 bail!("device blocked station={st_id} inst={inst_label}");
             }
             if existing.is_none() {
-                if let Some(md) = max_dev {
+                if let Some(md) = max_devices {
                     if enabled_count >= md {
                         let _ = ws_tx.send(Message::Text(format!("{LINE_ERR} too many devices").into())).await;
                         bail!("device cap reached station={st_id} count={enabled_count} cap={md}");
@@ -806,7 +1012,7 @@ async fn handle_connection(
             }
             // Monthly data cap (soft): refuse NEW connections once the station is at/over
             // its cap; sessions already running are left to finish.
-            if let Some(cap) = max_monthly {
+            if let Some(cap) = max_monthly_bytes {
                 if used >= cap {
                     let _ = ws_tx
                         .send(Message::Text(format!("{LINE_ERR} station data limit reached").into()))
@@ -815,7 +1021,7 @@ async fn handle_connection(
                 }
             }
             // Per-station concurrent cap (on top of the global room cap).
-            if let Some(mc) = max_cli {
+            if let Some(mc) = max_clients {
                 if mc > 0 {
                     client_cap = (mc as usize).min(MAX_CLIENTS);
                 }
@@ -832,6 +1038,12 @@ async fn handle_connection(
                     bail!("device enroll failed station={st_id} inst={inst_label}: {err:#}");
                 }
             }
+        }
+        // A client without an install id would pass the block, the monthly limit and
+        // the device cap: refused. Every desktop and app has sent one since 2026-08.
+        (Role::Client, Some(_), Some(st_id), None) => {
+            let _ = ws_tx.send(Message::Text(format!("{LINE_ERR} install id required (update the app)").into())).await;
+            bail!("client without install id refused station={st_id}");
         }
         _ => None,
     };
@@ -956,8 +1168,18 @@ async fn handle_connection(
         Duration::from_secs(chat_ticket::TICKET_TTL_SECS / 2),
     );
     udp_rotate.tick().await; // discard the immediate first tick
+    let overflow = Arc::clone(&out_tx.overflow);
     loop {
         tokio::select! {
+            // The queue to this peer is full: it sends but does not read. Ending the
+            // connection here also aborts the writer below, which may be stuck on it.
+            _ = overflow.notified() => {
+                warn!(
+                    "{addr} closed: {PEER_QUEUE} messages waiting for it, station={station} role={} id={client_id:?}",
+                    role.as_str()
+                );
+                break;
+            }
             maybe = ws_rx.next() => {
                 let message = match maybe {
                     Some(Ok(m)) => m,
@@ -1113,12 +1335,12 @@ pub(crate) async fn room_client_count(rooms: &Rooms, key: &str) -> usize {
         .unwrap_or(0)
 }
 
-async fn read_hello<S>(ws_rx: &mut S) -> Result<Hello>
+async fn read_hello<S>(ws_rx: &mut S, wait: Duration) -> Result<Hello>
 where
     S: StreamExt<Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>>
         + Unpin,
 {
-    let message = timeout(HELLO_TIMEOUT, ws_rx.next())
+    let message = timeout(wait, ws_rx.next())
         .await
         .context("waiting for relay hello")?
         .ok_or_else(|| anyhow!("client disconnected before hello"))??;
@@ -1133,7 +1355,7 @@ async fn register_peer(
     rooms: &Rooms,
     key: &str,
     role: Role,
-    tx: mpsc::UnboundedSender<Message>,
+    tx: PeerTx,
     instance: Option<String>,
     bytes: Arc<AtomicU64>,
     client_cap: usize,
@@ -1191,7 +1413,7 @@ async fn unregister_peer(
     key: &str,
     role: Role,
     client_id: Option<u8>,
-    tx: &mpsc::UnboundedSender<Message>,
+    tx: &PeerTx,
 ) {
     let mut rooms = rooms.lock().await;
     let remove_room = if let Some(room) = rooms.get_mut(key) {
@@ -1300,9 +1522,15 @@ async fn flush_active(rooms: &Rooms, store: &Arc<std::sync::Mutex<store::Store>>
         return;
     }
     let guard = store.lock().unwrap_or_else(|e| e.into_inner());
+    // The bytes are already taken (swap(0) above): a write that fails loses them, so
+    // it says so, as the flush on disconnect does.
     for (sid, inst, delta) in writes {
-        let _ = guard.add_device_bytes_by_install(sid, &inst, delta);
-        let _ = guard.add_station_month_bytes(sid, &ym, delta);
+        if let Err(err) = guard.add_device_bytes_by_install(sid, &inst, delta) {
+            warn!("periodic byte flush failed for station={sid} inst={inst}: {err:#}; {delta} bytes lost");
+        }
+        if let Err(err) = guard.add_station_month_bytes(sid, &ym, delta) {
+            warn!("periodic monthly usage flush failed for station={sid}: {err:#}; {delta} bytes lost");
+        }
     }
 }
 
@@ -1344,7 +1572,9 @@ async fn route_message(
     }
     match role {
         Role::Client => {
-            // Uplink counts against this client's own counter (lock-free, no DB).
+            // Uplink counts against this client's own counter (lock-free, no DB): what
+            // the relay received from it, so before the forward and also when the
+            // station's queue is full. The downlink below counts what was queued.
             self_bytes.fetch_add(msg_len(&message), Ordering::Relaxed);
             // client -> station: stamp the tunnel frame with this client's assigned
             // id so the station can demultiplex it into the right session.
@@ -1381,9 +1611,14 @@ async fn route_message(
                 };
                 match target {
                     Some((tx, dst_bytes)) => {
-                        dst_bytes.fetch_add(len, Ordering::Relaxed);
-                        if tx.send(message).is_err() {
-                            debug!("client {target_id} already disconnected");
+                        // Charged only for what really went into its queue: a message
+                        // dropped on a full queue was never forwarded.
+                        match tx.deliver(message) {
+                            Delivery::Queued => {
+                                dst_bytes.fetch_add(len, Ordering::Relaxed);
+                            }
+                            Delivery::Full => {}
+                            Delivery::Gone => debug!("client {target_id} already disconnected"),
                         }
                     }
                     None => debug!("dropping station frame for client {target_id}: not connected"),
@@ -1391,7 +1626,7 @@ async fn route_message(
             }
             // Status/heartbeat/probe -> broadcast to every client in the room.
             _ => {
-                let targets: Vec<mpsc::UnboundedSender<Message>> = {
+                let targets: Vec<PeerTx> = {
                     let rooms = rooms.lock().await;
                     rooms
                         .get(key)
@@ -1640,7 +1875,8 @@ async fn connect_client(
     instance: Option<String>,
     name: Option<String>,
 ) -> Result<()> {
-    let (ws, _) = connect_async(url)
+    // Reads with the relay's own limit, as every station and client does.
+    let (ws, _) = tokio_tungstenite::connect_async_with_config(url, Some(ws_config()), false)
         .await
         .with_context(|| format!("connecting to relay {url}"))?;
     let (mut write, mut read) = ws.split();
@@ -1741,7 +1977,9 @@ fn parse_hello(text: &str) -> Result<Hello> {
     }
 
     let station = station.ok_or_else(|| anyhow!("hello missing station"))?;
-    if station.is_empty() || station.len() > 64 || station.contains('\0') {
+    // The name goes into log lines as it is, so no control character (NUL included):
+    // a hello is read before any key is checked.
+    if station.is_empty() || station.len() > 64 || station.chars().any(char::is_control) {
         bail!("invalid station name");
     }
 
@@ -1749,7 +1987,9 @@ fn parse_hello(text: &str) -> Result<Hello> {
         station,
         role: role.ok_or_else(|| anyhow!("hello missing role"))?,
         token: token.ok_or_else(|| anyhow!("hello missing token"))?,
-        instance: instance.filter(|s| !s.is_empty() && s.len() <= 128),
+        // An install id with a control character is dropped like an empty one: it goes
+        // into log lines (shortened, but as it came).
+        instance: instance.filter(|s| !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control)),
         name,
         quic,
     })
@@ -2007,7 +2247,7 @@ mod udp_lease_tests {
         let rooms: Rooms = Arc::new(Mutex::new(HashMap::new()));
         let mut last = 0;
         for _ in 0..3 {
-            let (tx, _rx) = mpsc::unbounded_channel();
+            let (tx, _rx) = peer_channel();
             let bytes = Arc::new(AtomicU64::new(0));
             let (reg, conn) =
                 register_peer(&rooms, "db:9", Role::Client, tx, Some("same".into()), bytes, MAX_CLIENTS).await;
@@ -2138,13 +2378,13 @@ mod auth_tests {
     async fn same_instance_reclaims_slot_new_instance_gets_new_slot() {
         let rooms = Rooms::default();
         let key = "room";
-        let (tx1, _rx1) = mpsc::unbounded_channel();
+        let (tx1, _rx1) = peer_channel();
         let id1 = match register_peer(&rooms, key, Role::Client, tx1, Some("dev-A".to_string()), zero(), MAX_CLIENTS).await.0 {
             Registration::Client(id) => id,
             _ => panic!("expected Client"),
         };
         // Same install id reconnects -> same slot, still one client (no pile-up).
-        let (tx2, _rx2) = mpsc::unbounded_channel();
+        let (tx2, _rx2) = peer_channel();
         let id2 = match register_peer(&rooms, key, Role::Client, tx2, Some("dev-A".to_string()), zero(), MAX_CLIENTS).await.0 {
             Registration::Client(id) => id,
             _ => panic!("expected Client"),
@@ -2152,14 +2392,14 @@ mod auth_tests {
         assert_eq!(id1, id2);
         assert_eq!(room_client_count(&rooms, key).await, 1);
         // A different install id -> a genuinely new slot.
-        let (tx3, _rx3) = mpsc::unbounded_channel();
+        let (tx3, _rx3) = peer_channel();
         assert!(matches!(
             register_peer(&rooms, key, Role::Client, tx3, Some("dev-B".to_string()), zero(), MAX_CLIENTS).await.0,
             Registration::Client(_)
         ));
         assert_eq!(room_client_count(&rooms, key).await, 2);
         // A client with no instance always allocates a new slot (legacy).
-        let (tx4, _rx4) = mpsc::unbounded_channel();
+        let (tx4, _rx4) = peer_channel();
         assert!(matches!(
             register_peer(&rooms, key, Role::Client, tx4, None, zero(), MAX_CLIENTS).await.0,
             Registration::Client(_)
@@ -2172,10 +2412,10 @@ mod auth_tests {
         let rooms = Rooms::default();
         let key = "room";
         // One station, one client.
-        let (stx, mut _srx) = mpsc::unbounded_channel();
+        let (stx, mut _srx) = peer_channel();
         register_peer(&rooms, key, Role::Station, stx, None, zero(), MAX_CLIENTS).await.0;
         let client_bytes = zero();
-        let (ctx, mut _crx) = mpsc::unbounded_channel();
+        let (ctx, mut _crx) = peer_channel();
         let cid = match register_peer(&rooms, key, Role::Client, ctx, Some("dev".into()), client_bytes.clone(), MAX_CLIENTS).await.0 {
             Registration::Client(id) => id,
             _ => panic!("expected Client"),
@@ -2194,6 +2434,27 @@ mod auth_tests {
         assert_eq!(station_bytes.load(Ordering::Relaxed), 0);
     }
 
+    /// A frame dropped on a full queue was never forwarded, so it is not charged to
+    /// the client (whose bytes count against the station's monthly limit).
+    #[tokio::test]
+    async fn a_frame_dropped_on_a_full_queue_is_not_charged() {
+        let rooms = Rooms::default();
+        let key = "room";
+        let (stx, _srx) = peer_channel();
+        register_peer(&rooms, key, Role::Station, stx, None, zero(), MAX_CLIENTS).await.0;
+        let client_bytes = zero();
+        let (ctx, _crx) = peer_channel_of(1);
+        let cid = match register_peer(&rooms, key, Role::Client, ctx, Some("dev".into()), client_bytes.clone(), MAX_CLIENTS).await.0 {
+            Registration::Client(id) => id,
+            _ => panic!("expected Client"),
+        };
+        let frame = tlt1_frame(cid, b"hello");
+        route_message(&rooms, key, Role::Station, None, &zero(), Message::Binary(frame.clone().into())).await;
+        assert_eq!(client_bytes.load(Ordering::Relaxed), 13, "the frame that fitted");
+        route_message(&rooms, key, Role::Station, None, &zero(), Message::Binary(frame.into())).await;
+        assert_eq!(client_bytes.load(Ordering::Relaxed), 13, "a dropped frame was charged");
+    }
+
     /// A peer cannot pass the relay's own lines to the other side: every one of
     /// them is dropped in both directions, and a peer frame still goes through
     /// (a station could set its clients' token, chat ticket or
@@ -2202,9 +2463,9 @@ mod auth_tests {
     async fn a_peer_cannot_pose_as_the_relay() {
         let rooms = Rooms::default();
         let key = "room";
-        let (stx, mut srx) = mpsc::unbounded_channel();
+        let (stx, mut srx) = peer_channel();
         register_peer(&rooms, key, Role::Station, stx, None, zero(), MAX_CLIENTS).await.0;
-        let (ctx, mut crx) = mpsc::unbounded_channel();
+        let (ctx, mut crx) = peer_channel();
         let cid = match register_peer(&rooms, key, Role::Client, ctx, Some("dev".into()), zero(), MAX_CLIENTS).await.0 {
             Registration::Client(id) => id,
             _ => panic!("expected Client"),
@@ -2226,9 +2487,9 @@ mod auth_tests {
     #[tokio::test]
     async fn live_install_ids_sees_station_and_clients_of_the_right_room() {
         let rooms = Rooms::default();
-        let (stx, _srx) = mpsc::unbounded_channel();
+        let (stx, _srx) = peer_channel();
         register_peer(&rooms, "db:7", Role::Station, stx, Some("srv-dev".into()), zero(), MAX_CLIENTS).await.0;
-        let (ctx, _crx) = mpsc::unbounded_channel();
+        let (ctx, _crx) = peer_channel();
         register_peer(&rooms, "db:7", Role::Client, ctx, Some("cli-dev".into()), zero(), MAX_CLIENTS).await.0;
 
         let live = live_install_ids(&rooms, 7).await;
@@ -2243,7 +2504,7 @@ mod auth_tests {
     async fn kick_device_closes_only_matching_peer() {
         let rooms = Rooms::default();
         let key = "db:7"; // station_id 7 -> kick_device builds this same key
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = peer_channel();
         match register_peer(&rooms, key, Role::Client, tx, Some("a-dev".into()), zero(), MAX_CLIENTS).await.0 {
             Registration::Client(_) => {}
             _ => panic!("expected Client"),
@@ -2261,20 +2522,20 @@ mod auth_tests {
         let key = "room";
         // Cap of 2: two distinct devices fit.
         for i in 0..2 {
-            let (tx, _rx) = mpsc::unbounded_channel();
+            let (tx, _rx) = peer_channel();
             assert!(matches!(
                 register_peer(&rooms, key, Role::Client, tx, Some(format!("dev-{i}")), zero(), 2).await.0,
                 Registration::Client(_)
             ));
         }
         // A third distinct device is refused at the cap.
-        let (tx, _rx) = mpsc::unbounded_channel();
+        let (tx, _rx) = peer_channel();
         assert!(matches!(
             register_peer(&rooms, key, Role::Client, tx, Some("dev-x".into()), zero(), 2).await.0,
             Registration::Full
         ));
         // A reconnect of an existing device still reclaims its own slot at the cap.
-        let (tx, _rx) = mpsc::unbounded_channel();
+        let (tx, _rx) = peer_channel();
         assert!(matches!(
             register_peer(&rooms, key, Role::Client, tx, Some("dev-0".into()), zero(), 2).await.0,
             Registration::Client(_)
@@ -2335,7 +2596,7 @@ mod auth_tests {
         let station_tok = [0xaau8; 32];
         let client_tok = [0xbbu8; 32];
         let client_bytes = Arc::new(AtomicU64::new(0));
-        let (seen_tx, mut seen_rx) = mpsc::unbounded_channel::<Message>();
+        let (seen_tx, mut seen_rx) = peer_channel();
         let tokens = UdpTokens::default();
         {
             let mut t = tokens.lock().unwrap();
@@ -2466,6 +2727,306 @@ mod auth_tests {
         assert_eq!(sanitize_name("a\"b\\c\u{7}d").as_deref(), Some("abcd"));
         assert_eq!(sanitize_name(&"x".repeat(100)).unwrap().chars().count(), 40);
     }
+
+    /// No file: the legacy token, as before the registry. A file that does not open:
+    /// an error, never the legacy token. A registry that opens, twice on one file.
+    #[test]
+    fn a_registry_that_does_not_open_stops_the_relay() {
+        let dir = std::env::temp_dir().join(format!("tl-relay-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = dir.join("missing.db");
+        let garbage = dir.join("garbage.db");
+        let good = dir.join("good.db");
+        std::fs::write(&garbage, b"this is not a database, and it is long enough to have a header").unwrap();
+        let _ = std::fs::remove_file(&good);
+        store::Store::open(good.to_str().unwrap()).unwrap();
+
+        let none = matches!(open_store_at(missing.to_str().unwrap()), Ok(None));
+        let bad = open_store_at(garbage.to_str().unwrap()).err().map(|e| format!("{e:#}"));
+        let first = open_store_at(good.to_str().unwrap());
+        let second = open_store_at(good.to_str().unwrap());
+        let both = matches!(first, Ok(Some(_))) && matches!(second, Ok(Some(_)));
+        drop((first, second));
+        let created = missing.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(none, "no file is the legacy token");
+        let bad = bad.expect("a file that does not open is an error");
+        assert!(bad.contains("cannot open station registry"), "{bad}");
+        assert!(both, "a registry opens, and opens again on the same file");
+        assert!(!created, "no file is created where there was none");
+    }
+
+    /// A registry whose stations cannot be counted refuses every hello, the shared
+    /// token included: it is not an empty registry.
+    #[test]
+    fn a_registry_that_cannot_be_counted_refuses() {
+        let dir = std::env::temp_dir().join(format!("tl-relay-count-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stations.db");
+        let _ = std::fs::remove_file(&path);
+        let store = open_store_at_after_create(&path);
+        let required = Some("shared".to_string());
+        let before = matches!(authorize(&store, &hello("shared"), &required), AuthOutcome::Legacy);
+        rusqlite::Connection::open(&path).unwrap().execute_batch("DROP TABLE stations").unwrap();
+        let shared = matches!(authorize(&store, &hello("shared"), &required), AuthOutcome::Reject);
+        let open = matches!(authorize(&store, &hello("anything"), &None), AuthOutcome::Reject);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(before, "an empty registry lets the shared token in, as before");
+        assert!(shared, "a registry that cannot be counted refuses the shared token");
+        assert!(open, "and refuses without a required token too");
+    }
+
+    /// The facts the connect gate decides a device on: read when the tables are there,
+    /// an error (and so a refusal) when one cannot be read, never "unknown" or zero.
+    #[test]
+    fn a_fact_the_gate_cannot_read_refuses_the_device() {
+        let dir = std::env::temp_dir().join(format!("tl-relay-gate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stations.db");
+        let mut outcomes = Vec::new();
+        // One damage per read, so each of the four has to fail on its own.
+        for broken in [
+            None,
+            Some("ALTER TABLE devices RENAME COLUMN install_id TO gone"), // the device lookup
+            Some("ALTER TABLE stations RENAME COLUMN max_devices TO gone"), // the limits
+            Some("DROP TABLE station_usage"),                             // the month's bytes
+            Some("ALTER TABLE devices RENAME COLUMN enabled TO gone"),    // lookup and count
+            // Only the count: another device's `enabled` overflows, and the lookup of
+            // this (new) device never reads that row.
+            Some(
+                "ALTER TABLE devices RENAME TO devices_real;
+                 CREATE VIEW devices AS SELECT id, station_id, install_id,
+                     CASE WHEN install_id = 'inst-z' THEN abs(-9223372036854775808) ELSE enabled END AS enabled
+                     FROM devices_real;",
+            ),
+        ] {
+            let _ = std::fs::remove_file(&path);
+            let s = store::Store::open(path.to_str().unwrap()).unwrap();
+            let id = s.add("st", "", "secret", 1).unwrap();
+            s.enroll_seen(id, "inst-z", None, "d", None, 1).unwrap();
+            if let Some(sql) = broken {
+                rusqlite::Connection::open(&path).unwrap().execute_batch(sql).unwrap();
+            }
+            let first = admission_facts(&s, id, "inst-a", "2026-12").map_err(|e| format!("{e:#}"));
+            let second = admission_facts(&s, id, "inst-a", "2026-12").map_err(|e| format!("{e:#}"));
+            outcomes.push((broken, first, second));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let src = include_str!("main.rs").replace('\r', "");
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert_eq!(body.matches("admission_facts(&guard, st_id, inst, &ym)").count(), 1, "the gate reads its facts in one place");
+        assert!(
+            body.contains("bail!(\"device check failed station={st_id} inst={inst_label}: {err:#}\");"),
+            "and a fact it cannot read refuses"
+        );
+        assert!(
+            body.contains("(Role::Client, Some(_), Some(st_id), None) => {")
+                && body.contains("bail!(\"client without install id refused station={st_id}\");"),
+            "a client without an install id is refused in registry mode"
+        );
+        for (broken, first, second) in outcomes {
+            match broken {
+                None => {
+                    let new = AdmissionFacts {
+                        existing: None,
+                        max_devices: None,
+                        max_clients: None,
+                        max_monthly_bytes: None,
+                        used: 0,
+                        enabled_count: 1,
+                    };
+                    assert_eq!(first, Ok(new), "a new device on a station without limits, with one other device");
+                    assert_eq!(second, first, "the same the second time");
+                }
+                Some(sql) => {
+                    assert!(first.is_err(), "after {sql}: an error, not a lenient value: {first:?}");
+                    assert!(second.is_err(), "and again: {second:?}");
+                }
+            }
+        }
+    }
+
+    /// Every field of the facts from its own column: limits 2, 3 and 4000, 500 bytes
+    /// this month, one known enabled device and one blocked device.
+    #[test]
+    fn the_gate_reads_each_fact_from_its_own_place() {
+        let s = store::Store::open(":memory:").unwrap();
+        let id = s.add("st", "", "secret", 1).unwrap();
+        assert!(s.set_station_limits(id, Some(2), Some(3), Some(4000)).unwrap());
+        s.add_station_month_bytes(id, "2026-12", 500).unwrap();
+        s.enroll_seen(id, "inst-known", None, "d", None, 1).unwrap();
+        let (blocked, _) = s.enroll_seen(id, "inst-blocked", None, "a", None, 1).unwrap();
+        assert!(s.set_device_enabled(blocked, false).unwrap());
+
+        let new = admission_facts(&s, id, "inst-new", "2026-12").unwrap();
+        let known = admission_facts(&s, id, "inst-known", "2026-12").unwrap();
+        let off = admission_facts(&s, id, "inst-blocked", "2026-12").unwrap();
+        let limits = |existing, enabled_count| AdmissionFacts {
+            existing,
+            max_devices: Some(2),
+            max_clients: Some(3),
+            max_monthly_bytes: Some(4000),
+            used: 500,
+            enabled_count,
+        };
+        assert_eq!(new, limits(None, 1), "a new device: the count of enabled devices is read");
+        assert_eq!(known, limits(Some(true), 0), "a known device: no count");
+        assert_eq!(off, limits(Some(false), 0), "a blocked device");
+    }
+
+    /// A lookup that fails refuses, the shared token too: never the legacy path.
+    #[test]
+    fn a_registry_lookup_that_fails_refuses() {
+        let dir = std::env::temp_dir().join(format!("tl-relay-lookup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stations.db");
+        let _ = std::fs::remove_file(&path);
+        let store = open_store_at_after_create(&path);
+        store.as_ref().unwrap().lock().unwrap().add("st", "", "own-secret", 1).unwrap();
+        let required = Some("shared".to_string());
+        let before = matches!(authorize(&store, &hello("own-secret"), &required), AuthOutcome::Registry(_));
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch("ALTER TABLE stations RENAME COLUMN secret_hash TO gone")
+            .unwrap();
+        let shared = matches!(authorize(&store, &hello("shared"), &required), AuthOutcome::Reject);
+        let any = matches!(authorize(&store, &hello("anything"), &None), AuthOutcome::Reject);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(before, "the station's own secret lets it in");
+        assert!(shared, "a lookup that fails refuses the shared token");
+        assert!(any, "and anything else without a required token");
+    }
+
+    /// What open() had to create in a registry that held tables is said: a new file is
+    /// not a loss, a registry with everything is not either, a table or a column that
+    /// came back empty is.
+    #[test]
+    fn open_says_what_it_had_to_create() {
+        let dir = std::env::temp_dir().join(format!("tl-relay-created-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stations.db");
+        let p = path.to_str().unwrap();
+        let _ = std::fs::remove_file(&path);
+        let mut seen = Vec::new();
+        seen.push(store::Store::open(p).unwrap().created().to_vec());
+        seen.push(store::Store::open(p).unwrap().created().to_vec());
+        rusqlite::Connection::open(&path).unwrap().execute_batch("DROP TABLE devices").unwrap();
+        seen.push(store::Store::open(p).unwrap().created().to_vec());
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch("ALTER TABLE stations RENAME COLUMN max_devices TO gone; DROP TABLE station_usage")
+            .unwrap();
+        seen.push(store::Store::open(p).unwrap().created().to_vec());
+        seen.push(store::Store::open(p).unwrap().created().to_vec());
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch("DROP TABLE stations; DROP TABLE devices; DROP TABLE admin; DROP TABLE station_usage")
+            .unwrap();
+        seen.push(store::Store::open(p).unwrap().created().to_vec());
+        let empty = dir.join("empty.db");
+        std::fs::write(&empty, b"").unwrap();
+        seen.push(store::Store::open(empty.to_str().unwrap()).unwrap().created().to_vec());
+        // A view with a table's name: CREATE TABLE IF NOT EXISTS does nothing, so
+        // nothing came back, twice.
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch("ALTER TABLE devices RENAME TO devices_real; CREATE VIEW devices AS SELECT * FROM devices_real")
+            .unwrap();
+        seen.push(store::Store::open(p).unwrap().created().to_vec());
+        seen.push(store::Store::open(p).unwrap().created().to_vec());
+        // What the sentence says, for a new file and for a registry that lost something.
+        let new_file = dir.join("new.db");
+        let loss_new = store::Store::open(new_file.to_str().unwrap()).unwrap().loss();
+        rusqlite::Connection::open(&new_file).unwrap().execute_batch("DROP TABLE admin").unwrap();
+        let loss_damaged = store::Store::open(new_file.to_str().unwrap()).unwrap().loss();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let none: Vec<String> = Vec::new();
+        assert_eq!(seen[0], none, "a new file");
+        assert_eq!(seen[1], none, "the same registry again");
+        assert_eq!(seen[2], vec!["devices".to_string()], "a table that came back");
+        assert_eq!(
+            seen[3],
+            vec!["station_usage".to_string(), "stations.max_devices".to_string()],
+            "a table and a column that came back"
+        );
+        assert_eq!(seen[4], none, "and the next open has everything");
+        assert_eq!(
+            seen[5],
+            ["stations", "devices", "admin", "station_usage"].map(String::from).to_vec(),
+            "a file with content and no table at all lost everything"
+        );
+        assert_eq!(seen[6], none, "an empty file is a new registry");
+        assert_eq!(seen[7], none, "a view is not a table that came back");
+        assert_eq!(seen[8], none, "and the second time neither");
+        assert_eq!(loss_new, None, "a new file says nothing");
+        let loss = loss_damaged.expect("a registry that lost a table says so");
+        for words in ["admin had to be created again", "before the limits", "what it held is gone", "the dashboard password"] {
+            assert!(loss.contains(words), "{words}: {loss}");
+        }
+    }
+
+    fn open_store_at_after_create(path: &std::path::Path) -> StationStore {
+        store::Store::open(path.to_str().unwrap()).unwrap();
+        open_store_at(path.to_str().unwrap()).unwrap()
+    }
+
+    /// The test above drives open_store_at; that serve stops on its error hangs on
+    /// this one match in serve.
+    #[test]
+    fn serve_stops_when_the_registry_does_not_open() {
+        let src = include_str!("main.rs").replace('\r', "");
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        // One function, from its signature to the closing brace on column 0.
+        let item = |start: &str| {
+            let from = &body[body.find(start).unwrap_or_else(|| panic!("{start} is gone"))..];
+            &from[..from.find("\n}\n").expect("the end of the function") + 3]
+        };
+        let serve = item("async fn serve(");
+        let open_store = item("fn open_store() -> Result<StationStore> {");
+        let open_store_at = item("fn open_store_at(path: &str) -> Result<StationStore> {");
+        assert_eq!(body.matches("open_store()").count(), 2, "the function and the one place that calls it");
+        assert!(open_store.ends_with("    open_store_at(&path)\n}\n"), "open_store hands on what open_store_at says");
+        assert!(
+            open_store_at.contains(".try_exists()\n        .with_context(|| format!(\"cannot open station registry {path}\"))?\n    {"),
+            "an error while looking is not \"no file\""
+        );
+        assert!(!open_store_at.contains(".exists()"), "exists() reads an error as \"no file\"");
+        assert!(
+            open_store_at.contains("let stations = s.count().with_context(|| format!(\"cannot count the stations in {path}\"))?;"),
+            "a count that fails stops the relay"
+        );
+        assert!(
+            open_store_at.contains("if let Some(loss) = s.loss() {\n        warn!(\"station registry {path}: {loss}\");\n    }"),
+            "what open() had to create is said when the relay starts"
+        );
+        let cli = item("fn open_registry_cli(db: &str) -> Result<store::Store> {");
+        assert!(
+            cli.contains("if let Some(loss) = store.loss() {\n        eprintln!(\"WARNING: station registry {db}: {loss}\");\n    }"),
+            "and when a command opens it"
+        );
+        assert_eq!(
+            body.matches("store::Store::open(").count(),
+            2,
+            "the registry is opened by open_store_at and open_registry_cli only"
+        );
+        // The periodic byte flush says what it loses.
+        assert!(body.contains("warn!(\"periodic byte flush failed for station={sid} inst={inst}: {err:#}; {delta} bytes lost\");"));
+        assert!(body.contains("warn!(\"periodic monthly usage flush failed for station={sid}: {err:#}; {delta} bytes lost\");"));
+        assert!(!body.contains("let _ = guard.add_"), "a byte write whose failure is dropped");
+        assert!(
+            serve.contains(
+                "let store = match open_store() {\n        Ok(store) => store,\n        Err(err) => {\n            error!(\"{err:#}; the relay stops\");\n            return Err(err);\n        }\n    };"
+            ),
+            "serve returns the error of open_store"
+        );
+    }
 }
 
 fn print_help() {
@@ -2477,4 +3038,384 @@ fn print_help() {
          Station registry:\n  thetislink-relay station add --label PA3GHM [--owner name] [--db PATH]\n  thetislink-relay station list\n  thetislink-relay station disable <id>\n  thetislink-relay station enable <id>\n  thetislink-relay station rm <id>\n\n\
          Environment:\n  THETISLINK_RELAY_TOKEN   Optional required token for server mode\n  THETISLINK_RELAY_LISTEN  Optional listen address for server mode\n  THETISLINK_RELAY_DB      Path to the station registry db (default stations.db)"
     );
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+
+    async fn relay(gate: Gate) -> String {
+        relay_with_rooms(gate, Rooms::default()).await
+    }
+
+    async fn relay_with_rooms(gate: Gate, rooms: Rooms) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(accept_loop_gated(
+            listener,
+            Some("secret".to_string()),
+            None,
+            rooms,
+            UdpTokens::default(),
+            gate,
+        ));
+        format!("ws://{addr}")
+    }
+
+    /// A full queue is no error for the sender and loses nothing quietly: it wakes the
+    /// peer's task. A closed one is an error.
+    #[tokio::test]
+    async fn a_full_peer_queue_wakes_the_peer_and_a_closed_one_is_an_error() {
+        let (tx, rx) = peer_channel_of(2);
+        assert!(tx.send(Message::Text("1".into())).is_ok());
+        assert!(tx.send(Message::Text("2".into())).is_ok());
+        assert!(tx.send(Message::Text("3".into())).is_ok(), "a full queue is not the peer being gone");
+        timeout(Duration::from_millis(200), tx.overflow.notified())
+            .await
+            .expect("a full queue did not wake the peer");
+        drop(rx);
+        assert!(tx.send(Message::Text("4".into())).is_err(), "a closed queue was taken for a live one");
+    }
+
+    /// A client that stays connected but stops reading, while the station keeps
+    /// sending to it, is closed once its queue is full; before this the relay held
+    /// everything for it.
+    #[tokio::test]
+    async fn a_client_that_stops_reading_is_closed_when_its_queue_is_full() {
+        let rooms = Rooms::default();
+        let url = relay_with_rooms(GATE, rooms.clone()).await;
+        let key = room_key("gate", "secret");
+        let (mut station_tx, _station_rx) = join(&url, "station").await;
+        let (_client_tx, client_rx) = join(&url, "client").await;
+        assert_eq!(room_client_count(&rooms, &key).await, 1);
+
+        // From here on nothing reads client_rx. A little over the TCP buffers plus the
+        // queue, in frames of 60 kB.
+        let frame = tlt1_frame(0, &vec![0x5a; 60_000]);
+        for _ in 0..PEER_QUEUE + 400 {
+            station_tx.send(Message::Binary(frame.clone().into())).await.unwrap();
+            if room_client_count(&rooms, &key).await == 0 {
+                break;
+            }
+        }
+        let gone = timeout(Duration::from_secs(10), async {
+            while room_client_count(&rooms, &key).await != 0 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        assert!(gone.is_ok(), "a client that does not read was kept while its queue overflowed");
+        drop(client_rx);
+    }
+
+    async fn join(url: &str, role: &str) -> (
+        futures_util::stream::SplitSink<
+            tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
+            Message,
+        >,
+        futures_util::stream::SplitStream<
+            tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
+        >,
+    ) {
+        let (ws, _) = connect_async(url).await.unwrap();
+        let (mut tx, mut rx) = ws.split();
+        tx.send(Message::Text(format!("TLR1 station=gate role={role} token=secret").into())).await.unwrap();
+        expect_ok_ready(&mut rx).await.unwrap();
+        (tx, rx)
+    }
+
+    /// A hello of exactly `len` bytes, valid but for its size (an unknown field is
+    /// ignored by `parse_hello`).
+    fn padded_hello(len: usize) -> String {
+        let mut hello = "TLR1 station=gate role=station token=secret pad=".to_string();
+        let fill = len - hello.len();
+        hello.push_str(&"x".repeat(fill));
+        hello
+    }
+
+    /// The default of tungstenite is 64 MiB, and a connection without a key reaches
+    /// the relay's reader before anything else. A hello that is valid but one byte over
+    /// the limit ends the connection unanswered; the same hello at the limit is let in,
+    /// so it is the size that decides and not the content.
+    #[tokio::test]
+    async fn a_first_message_over_the_limit_ends_the_connection() {
+        let url = relay(GATE).await;
+
+        let (ws, _) = connect_async(&url).await.unwrap();
+        let (mut tx, mut rx) = ws.split();
+        tx.send(Message::Text(padded_hello(WS_MAX_MESSAGE).into())).await.unwrap();
+        expect_ok_ready(&mut rx).await.expect("a valid hello at the limit was not let in");
+
+        // One byte over the limit, and a fixed 1 MiB that does not move with the
+        // constant: the limit lies between the largest real frame and 1 MiB.
+        for len in [WS_MAX_MESSAGE + 1, 1024 * 1024] {
+            let (ws, _) = connect_async(&url).await.unwrap();
+            let (mut tx, mut rx) = ws.split();
+            let _ = tx.send(Message::Text(padded_hello(len).into())).await;
+            let next = timeout(Duration::from_secs(5), rx.next()).await.expect("the relay answered nothing and kept the connection");
+            assert!(
+                !matches!(next, Some(Ok(Message::Text(_)))),
+                "a hello of {len} bytes was answered: {next:?}"
+            );
+        }
+    }
+
+    /// The frame limit is the one that bounds what is reserved before a frame is read;
+    /// the message limit bounds the pieces of a fragmented message. Both, and equal.
+    /// The write buffer is left as tungstenite has it: its own check panics on every
+    /// connection when the most it may hold is below what it writes at once.
+    #[test]
+    fn frames_and_messages_are_limited_alike() {
+        let config = ws_config();
+        assert_eq!(config.max_frame_size, Some(WS_MAX_MESSAGE));
+        assert_eq!(config.max_message_size, Some(WS_MAX_MESSAGE));
+        assert!(config.max_write_buffer_size > config.write_buffer_size);
+    }
+
+    /// A connection that finishes the handshake and then sends no hello holds its
+    /// place only until `wait`, the second clock.
+    #[tokio::test]
+    async fn a_connection_silent_after_the_handshake_gives_its_place_back() {
+        let url = relay(Gate { max_pending: 1, wait: Duration::from_millis(300) }).await;
+        let (silent, _) = connect_async(&url).await.unwrap();
+        assert!(
+            timeout(Duration::from_secs(2), connect_async(&url)).await.unwrap().is_err(),
+            "a second connection was let in while the first had not sent its hello"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let (_station_tx, _station_rx) = join(&url, "station").await;
+        drop(silent);
+    }
+
+    /// An install id goes into log lines after the key; one with a control character
+    /// is dropped like an empty one, and the hello itself still counts.
+    #[test]
+    fn an_install_id_with_a_control_character_is_dropped() {
+        let ok = parse_hello("TLR1 station=s role=client token=t instance=a123").unwrap();
+        assert_eq!(ok.instance.as_deref(), Some("a123"));
+        // ESC is an ASCII control; U+009B is a C1 control, which an ASCII-only check
+        // would let through.
+        for bad in ["a\u{1b}[2J", "a\u{9b}2J"] {
+            let hello = parse_hello(&format!("TLR1 station=s role=client token=t instance={bad}")).unwrap();
+            assert!(hello.instance.is_none(), "install id {bad:?} was kept");
+        }
+    }
+
+    /// Every refusal the relay sends has a sentence in the clients' list (`reject_reason`
+    /// in sdr-remote-relay); one without falls back to the raw wire text there.
+    #[test]
+    fn every_refusal_has_a_sentence_in_the_clients() {
+        let src = include_str!("main.rs").replace('\r', "");
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        let clients = include_str!("../../sdr-remote-relay/src/lib.rs").replace('\r', "");
+        let list = &clients[clients.find("fn reject_reason(").unwrap()..];
+        let list = &list[..list.find("\n}\n").unwrap()];
+        let mut sent: Vec<&str> = body
+            .split("format!(\"{LINE_ERR} ")
+            .skip(1)
+            .map(|rest| &rest[..rest.find('"').unwrap()])
+            .collect();
+        sent.sort();
+        sent.dedup();
+        assert!(sent.len() >= 7, "the refusals were found: {sent:?}");
+        for code in sent {
+            assert!(list.contains(&format!("\"ERR {code}\" =>")), "ERR {code} has no sentence in reject_reason");
+        }
+    }
+
+    /// The relay and the chat are built on their own on the VPS, from a lock of their
+    /// own: the workspace lock pruned to the crate, every version and checksum as in the workspace,
+    /// and a Docker build that refuses anything else. Fails when the workspace lock
+    /// moved and these did not: copy the crate (Cargo.toml and src) with the workspace
+    /// Cargo.lock to a directory outside the workspace, run `cargo metadata --offline`
+    /// there, and take the Cargo.lock it leaves.
+    #[test]
+    fn the_relay_and_the_chat_build_from_the_workspace_versions() {
+        fn packages(lock: &str) -> Vec<(String, String, Option<String>, Option<String>)> {
+            let lock = lock.replace('\r', "");
+            lock.split("[[package]]").skip(1).map(|block| {
+                let field = |key: &str| {
+                    block.lines().find_map(|l| l.strip_prefix(&format!("{key} = \"")).map(|v| v.trim_end_matches('"').to_string()))
+                };
+                (field("name").expect("name"), field("version").expect("version"), field("source"), field("checksum"))
+            }).collect()
+        }
+        let workspace = packages(include_str!("../../Cargo.lock"));
+        for (crate_name, lock, manifest, dockerfile) in [
+            ("thetislink-relay", include_str!("../Cargo.lock"), include_str!("../Cargo.toml"), include_str!("../Dockerfile")),
+            (
+                "thetislink-chat",
+                include_str!("../../thetislink-chat/Cargo.lock"),
+                include_str!("../../thetislink-chat/Cargo.toml"),
+                include_str!("../../thetislink-chat/Dockerfile"),
+            ),
+        ] {
+            let own = packages(lock);
+            assert!(own.len() > 20, "{crate_name}: a lock with {} packages", own.len());
+            for p in &own {
+                assert!(workspace.contains(p), "{crate_name}: {} {} (checksum {}) is not the workspace's version and checksum", p.0, p.1, p.3.as_deref().unwrap_or("none"));
+            }
+            // Every direct dependency is in it, so --locked has nothing to resolve.
+            let deps = manifest.replace('\r', "");
+            let deps = &deps[deps.find("[dependencies]").expect("[dependencies]")..];
+            for line in deps.lines().skip(1).take_while(|l| !l.starts_with('[')) {
+                let Some((name, _)) = line.split_once('=') else { continue };
+                let name = name.trim();
+                if name.is_empty() || name.starts_with('#') {
+                    continue;
+                }
+                assert!(own.iter().any(|p| p.0 == name), "{crate_name}: {name} is not in its lock");
+            }
+            let dockerfile = dockerfile.replace('\r', "");
+            assert!(dockerfile.contains("COPY Cargo.toml Cargo.lock ./"), "{crate_name}: the image does not get the lock");
+            assert!(dockerfile.contains("RUN cargo build --release --locked"), "{crate_name}: the image may resolve again");
+        }
+    }
+
+    /// The guide names every file the images are built from: what the Dockerfiles of the
+    /// relay and Caddy copy from this directory and what the one of the chat copies from
+    /// its own, plus the files listed here that no Dockerfile copies. Whoever uploads by
+    /// its list and misses one gets a build that stops, or stale code.
+    #[test]
+    fn the_deploy_guide_names_every_file_the_images_need() {
+        let guide = include_str!("../DEPLOY-wss.md").replace('\r', "");
+        let start = guide.find("## 2. VPS prerequisites").expect("the list of files");
+        let section = &guide[start..start + guide[start..].find("## 3.").expect("the section after it")];
+        let (list, chat) = section.split_once("- Only when the chat service runs too").expect("the files of the chat");
+        assert!(chat.contains("`thetislink-chat/`") && chat.contains("`Dockerfile`"), "DEPLOY-wss.md does not say where the chat is built from");
+        let mut copied = 0;
+        for line in include_str!("../../thetislink-chat/Dockerfile").lines().filter(|l| l.starts_with("COPY ") && !l.contains("--from=")) {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            for file in &words[1..words.len() - 1] {
+                let named = if *file == "src" { "`src/`".to_string() } else { format!("`{file}`") };
+                assert!(chat.contains(&named), "DEPLOY-wss.md does not name {file} among the files of the chat");
+                copied += 1;
+            }
+        }
+        assert!(copied >= 3, "the Dockerfile of the chat copies {copied} files; read again what this test reads");
+        let mut needed: Vec<String> = ["Dockerfile", "Dockerfile.caddy", ".dockerignore", "docker-compose.yml", ".env"].map(String::from).to_vec();
+        for dockerfile in [include_str!("../Dockerfile"), include_str!("../Dockerfile.caddy")] {
+            for line in dockerfile.lines().filter(|l| l.starts_with("COPY ") && !l.contains("--from=")) {
+                let words: Vec<&str> = line.split_whitespace().collect();
+                needed.extend(words[1..words.len() - 1].iter().map(|w| w.to_string()));
+            }
+        }
+        for file in ["Cargo.toml", "Cargo.lock", "src", "Caddyfile"] {
+            assert!(needed.iter().any(|n| n == file), "the Dockerfiles no longer copy {file}; read again what this test reads");
+        }
+        for file in needed {
+            let named = if file == "src" { "`src/`".to_string() } else { format!("`{file}`") };
+            assert!(list.contains(&named), "DEPLOY-wss.md does not name {file} among the files to upload");
+        }
+    }
+
+    /// One Caddyfile for every relay: the edge is chosen by THETISLINK_EDGE, which the
+    /// compose passes on with "open" as default. What the deployment rests on is held
+    /// here, because nothing else in the suite reads these files: both edges, the
+    /// import that picks one, the WebSocket match and the abort, and that none of the
+    /// directives is used that the judgements about this Caddy rest on.
+    #[test]
+    fn the_caddyfile_carries_both_edges_and_no_body_limit() {
+        let caddy: String = include_str!("../Caddyfile").replace('\r', "");
+        let compose: String = include_str!("../docker-compose.yml").replace('\r', "");
+        let block = |name: &str| -> String {
+            let start = caddy.find(&format!("\n({name}) {{\n")).unwrap_or_else(|| panic!("no snippet ({name})"));
+            let body = &caddy[start + 1..];
+            body[..body.find("\n}\n").expect("snippet not closed")].to_string()
+        };
+        let open = block("edge-open");
+        assert!(open.contains("reverse_proxy thetislink-relay:18080") && !open.contains("abort"));
+        let ws = block("edge-websocket-only");
+        for needle in ["header Connection *Upgrade*", "header Upgrade    websocket", "handle @ws {", "reverse_proxy thetislink-relay:18080", "abort"] {
+            assert!(ws.contains(needle), "edge-websocket-only lacks {needle:?}");
+        }
+        // Once, and as the last line of the site block: anywhere else (inside the
+        // /admin* block, say) the tunnel would have no route and Caddy would still start.
+        assert_eq!(caddy.matches("import edge-{$THETISLINK_EDGE:open}").count(), 1);
+        assert!(caddy.ends_with("  import edge-{$THETISLINK_EDGE:open}\n}\n"), "the edge is not imported at the end of the site block");
+        assert!(caddy.contains("  handle /chat* {\n    reverse_proxy thetislink-chat:18082\n  }"));
+        assert!(caddy.contains("  handle /admin* {\n    reverse_proxy thetislink-relay:18081\n  }"));
+        for line in caddy.lines().map(str::trim_start).filter(|l| !l.starts_with('#')) {
+            for word in line.split_whitespace() {
+                assert!(!["request_body", "encode", "tracing", "metrics"].contains(&word), "{word}: read GO-2026-6859 and the judgements about this Caddy first");
+            }
+        }
+        assert!(compose.contains("THETISLINK_EDGE: ${THETISLINK_EDGE:-open}"), "the compose does not pass THETISLINK_EDGE to Caddy");
+        assert_eq!(compose.matches("    build:\n").count(), 3);
+        assert_eq!(compose.matches("\n      pull: true\n").count(), 3, "a build that keeps the base it has misses a base that was built again");
+    }
+
+    /// No image takes whatever is newest that day: a version of the compiler, the base
+    /// and Caddy, the same in the relay and the chat, and one day for the packages.
+    #[test]
+    fn the_images_name_their_versions() {
+        let files = [include_str!("../Dockerfile"), include_str!("../../thetislink-chat/Dockerfile"), include_str!("../Dockerfile.caddy")];
+        let lines = |start: &str, n: usize| -> Vec<String> {
+            files[n].lines().filter(|l| l.starts_with(start)).map(str::to_string).collect()
+        };
+        assert_eq!(lines("FROM ", 0), lines("FROM ", 1), "the relay and the chat are built on other images");
+        for n in 0..files.len() {
+            for from in lines("FROM ", n) {
+                let (_, tag) = from.split_whitespace().nth(1).and_then(|i| i.split_once(':')).expect("an image with a tag");
+                let version = tag.split('-').any(|part| part.len() == 8 && part.bytes().all(|b| b.is_ascii_digit())) || tag.split('-').next().is_some_and(|v| v.matches('.').count() == 2);
+                assert!(version, "{from}: not a version");
+            }
+            let day = lines("ARG PACKAGES_AS_OF=", n);
+            assert_eq!(day.len(), 1);
+            assert_eq!(day, lines("ARG PACKAGES_AS_OF=", 0), "the images take their packages of other days");
+            assert!(files[n].lines().any(|l| l.starts_with("RUN echo \"packages as of $PACKAGES_AS_OF\" && ap") && l.contains(" upgrade")));
+        }
+    }
+
+    /// The station name is logged as it came, so a control character in it refuses
+    /// the hello, as a NUL already did.
+    #[test]
+    fn a_station_name_with_a_control_character_is_refused() {
+        assert!(parse_hello("TLR1 station=ok role=station token=t").is_ok());
+        // U+009B is a control (C1 CSI) and not whitespace; whitespace already ends the
+        // field in `split_whitespace`.
+        for bad in ["a\u{1b}[31mb", "a\u{7}b", "a\u{0}b", "a\u{9b}31mb"] {
+            assert!(
+                parse_hello(&format!("TLR1 station={bad} role=station token=t")).is_err(),
+                "station {bad:?} was let in"
+            );
+        }
+    }
+
+    /// The largest frame a peer really sends, a TLT1 frame with a full u16 payload,
+    /// still goes through, in both directions.
+    #[tokio::test]
+    async fn the_largest_real_frame_still_goes_through() {
+        let url = relay(GATE).await;
+        let (mut station_tx, mut station_rx) = join(&url, "station").await;
+        let (mut client_tx, mut client_rx) = join(&url, "client").await;
+        let big = tlt1_frame(0, &vec![0x5a; u16::MAX as usize]);
+        assert!(big.len() <= WS_MAX_MESSAGE);
+        station_tx.send(Message::Binary(big.clone().into())).await.unwrap();
+        expect_binary(&mut client_rx, &big).await.unwrap();
+        client_tx.send(Message::Binary(big.clone().into())).await.unwrap();
+        expect_binary(&mut station_rx, &big).await.unwrap();
+    }
+
+    /// Past `max_pending` connections before their hello, the next one is closed; a
+    /// silent one gives its place back after `wait`, and a connection that is in
+    /// does not hold one.
+    #[tokio::test]
+    async fn connections_before_their_hello_are_capped_and_give_their_place_back() {
+        let url = relay(Gate { max_pending: 1, wait: Duration::from_millis(300) }).await;
+        let addr = url.trim_start_matches("ws://").to_string();
+
+        let silent = TcpStream::connect(&addr).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            timeout(Duration::from_secs(2), connect_async(&url)).await.unwrap().is_err(),
+            "a second connection was let in while the first was still before its hello"
+        );
+
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let (_station_tx, _station_rx) = join(&url, "station").await;
+        // The station is in, so its place is free again for the next one.
+        let (_client_tx, _client_rx) = join(&url, "client").await;
+        drop(silent);
+    }
 }

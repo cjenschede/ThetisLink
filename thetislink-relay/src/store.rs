@@ -50,18 +50,32 @@ pub struct DeviceRow {
 
 pub struct Store {
     conn: Connection,
+    /// What open() had to create in a registry file that already had content: a table
+    /// ("devices") or a column ("stations.max_devices"). Empty for a new or empty file
+    /// and for a registry that had everything. See `loss()`.
+    created: Vec<String>,
 }
+
+/// The tables open() creates, in the order of its CREATE statements.
+const TABLES: [&str; 4] = ["stations", "devices", "admin", "station_usage"];
+/// The columns added to `stations` after it was first created.
+const ADDED_COLUMNS: [(&str, &str); 2] = [("max_devices", "INTEGER"), ("max_monthly_bytes", "INTEGER")];
 
 impl Store {
     /// Open (creating if needed) the station registry at `path`. Use `":memory:"`
     /// for tests. WAL mode so the admin dashboard can write while the relay reads.
     pub fn open(path: &str) -> Result<Self> {
+        // A file with content that has no table at all lost everything; only a new or
+        // empty file (or ":memory:") creates its tables without a loss.
+        let had_content = std::fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false);
         let conn = Connection::open(path)
             .with_context(|| format!("opening station registry {path}"))?;
         // WAL + busy_timeout: the admin dashboard writes while the relay reads
-        // (security note). No-op / harmless on an in-memory db.
-        let _ = conn.pragma_update(None, "journal_mode", "WAL");
+        // (security note). An in-memory db answers "memory", which is no error.
+        conn.pragma_update(None, "journal_mode", "WAL")
+            .with_context(|| format!("WAL mode for {path}"))?;
         let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
+        let had = table_names(&conn).context("reading the tables")?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS stations (
                 id           INTEGER PRIMARY KEY,
@@ -112,16 +126,42 @@ impl Store {
             );",
         )
         .context("creating tables")?;
-        // Additive migrations for DBs created before the usage caps (ignore 'duplicate column'
-        // on a fresh DB where the column may already exist). max_devices = cap on
+        let mut created: Vec<String> =
+            TABLES.iter().filter(|t| !had.iter().any(|h| h == *t)).map(|t| t.to_string()).collect();
+        // Additive migrations for DBs created before the usage caps. max_devices = cap on
         // enrolled (enabled) devices; max_monthly_bytes = monthly data cap (NULL = no limit).
-        for stmt in [
-            "ALTER TABLE stations ADD COLUMN max_devices INTEGER",
-            "ALTER TABLE stations ADD COLUMN max_monthly_bytes INTEGER",
-        ] {
-            let _ = conn.execute(stmt, []);
+        // A column is added only when it is not there, and a failure is an error.
+        let columns = column_names(&conn, "stations").context("reading the columns of stations")?;
+        for (column, kind) in ADDED_COLUMNS {
+            if !columns.iter().any(|c| c == column) {
+                conn.execute(&format!("ALTER TABLE stations ADD COLUMN {column} {kind}"), [])
+                    .with_context(|| format!("adding stations.{column}"))?;
+                if had.iter().any(|h| h == "stations") {
+                    created.push(format!("stations.{column}"));
+                }
+            }
         }
-        Ok(Self { conn })
+        if !had_content {
+            created.clear();
+        }
+        Ok(Self { conn, created })
+    }
+
+    /// What open() had to create in a registry file that already had content (see the field).
+    pub fn created(&self) -> &[String] {
+        &self.created
+    }
+
+    /// The one sentence about what open() had to create, for the relay's log and for the
+    /// commands on the command line alike; `None` when it created nothing.
+    pub fn loss(&self) -> Option<String> {
+        (!self.created.is_empty()).then(|| {
+            format!(
+                "{} had to be created again: a registry from before the limits gets them now, otherwise what it held is gone \
+                 (a block, a limit, a month's usage or the dashboard password starts empty)",
+                self.created.join(", ")
+            )
+        })
     }
 
     /// Number of registered stations (enabled or not). Drives the auth-mode
@@ -511,6 +551,44 @@ impl Store {
         let _ = std::fs::remove_file(&tmp);
         Ok(bytes)
     }
+}
+
+#[cfg(test)]
+mod tables_tests {
+    /// TABLES is a second list of what open() creates: it says the same as the CREATE
+    /// statements, in their order, and ADDED_COLUMNS the same as the columns open() adds.
+    #[test]
+    fn tables_name_what_open_creates() {
+        let src = include_str!("store.rs").replace('\r', "");
+        let open = &src[src.find("    pub fn open(path: &str)").unwrap()..];
+        let open = &open[..open.find("\n    }\n").unwrap()];
+        let created: Vec<&str> = open
+            .split("CREATE TABLE IF NOT EXISTS ")
+            .skip(1)
+            .map(|rest| rest.split_whitespace().next().unwrap())
+            .collect();
+        assert_eq!(created, super::TABLES.to_vec());
+        let s = super::Store::open(":memory:").unwrap();
+        let columns = super::column_names(&s.conn, "stations").unwrap();
+        for (column, _) in super::ADDED_COLUMNS {
+            assert!(columns.iter().any(|c| c == column), "{column} is added");
+        }
+    }
+}
+
+/// The names of the tables in the database.
+fn table_names(conn: &Connection) -> Result<Vec<String>> {
+    // A view with a table's name blocks its CREATE TABLE IF NOT EXISTS as a table would.
+    let mut stmt = conn.prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")?;
+    let names = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(names)
+}
+
+/// The names of the columns of `table`.
+fn column_names(conn: &Connection, table: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?;
+    let names = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(names)
 }
 
 /// SHA-256 of the secret, hex-encoded. Adequate for high-entropy machine secrets:

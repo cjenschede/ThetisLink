@@ -430,8 +430,9 @@ pub struct SdrRemoteApp {
     smeter_peak: f32,
     smeter_peak_time: Instant,
     power_on: bool,
-    power_press_start: Option<Instant>,
-    shutdown_sent: bool,
+    /// The Power button's press, from going down on it until it ends (also
+    /// while the screen is not drawn; then it ends without sending).
+    power_press: Option<thetis_screen::PowerPress>,
     /// The TUNE button with its PA bypass (2.13.3 build 4): what it shows,
     /// the waits, and whether the PA goes back.
     thetis_tune_button: sdr_remote_logic::tune_button::TuneButton,
@@ -480,11 +481,12 @@ pub struct SdrRemoteApp {
     /// told otherwise, which is what an older server implies.
     dx_cluster_available: bool,
     /// hpsdr-rs behind the server, not Thetis (`RadioState::radio_is_hpsdr_rs`,
-    /// copied every frame): the tab is named after it, and what it does not
-    /// take is greyed out (`sdr_remote_logic::radio_software`).
+    /// copied every frame): what it does not take is greyed out
+    /// (`sdr_remote_logic::radio_software`); the name comes from the field below.
     radio_is_hpsdr_rs: bool,
     /// The software the screens name (`RadioState::radio_name_is_hpsdr_rs`,
-    /// the last one seen while the link was up).
+    /// the last one seen while the link was up); also what the autostart line
+    /// and the long hold of Power ask `takes` with.
     radio_name_is_hpsdr_rs: bool,
     /// The server reads the AGC gain as signed dB
     /// (`RadioState::server_signed_agc_gain`): the sliders go below 0 only then.

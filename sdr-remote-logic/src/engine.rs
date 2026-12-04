@@ -903,8 +903,7 @@ impl ClientEngine {
         // The server's report, arriving in numbered parts. Empty between
         // transfers; the deadline turns a transfer that stalled into a stated
         // failure instead of a wait with no end.
-        let mut server_report_parts: Vec<Option<Vec<u8>>> = Vec::new();
-        let mut server_report_deadline: Option<Instant> = None;
+        let mut server_report = crate::server_report::ServerReport::default();
         // The server the last report was asked of. Connecting to another one
         // drops what that one sent: a form kept open keeps a log it holds
         // across a link that comes back, but not across another server.
@@ -1718,8 +1717,7 @@ impl ClientEngine {
                             if server_report_from.as_deref().is_some_and(|from| from != addr) {
                                 state.server_report = None;
                                 state.server_report_failed = None;
-                                server_report_parts = Vec::new();
-                                server_report_deadline = None;
+                                server_report.forget();
                                 server_report_from = None;
                             }
                             server_addr = Some(addr);
@@ -2050,8 +2048,8 @@ impl ClientEngine {
                             if !yaesu_wanted { st_yaesu.reset(); }
                         }
                         // Locally update power state immediately so UI reflects the
-                        // change even if the server is unreachable (e.g. after ZZBY shutdown).
-                        // Note: value=2 is shutdown (ZZBY), NOT power on.
+                        // change even if the server is unreachable (e.g. after a shutdown).
+                        // Note: value=2 is shutdown (`shutdown_ex`), NOT power on.
                         // Suppress server power broadcasts briefly to prevent stale
                         // power_on=true from overriding our local state.
                         if id == ControlId::PowerOnOff {
@@ -2829,19 +2827,14 @@ impl ClientEngine {
                     }
                     Command::SetYaesuMenu(menu_key, p2_value) => {
                         if let Some(ref addr) = server_addr {
-                            // Send menu data as YaesuMemoryData packet with "SETMENU:" prefix
+                            // Menu data as a YaesuMemoryData packet with "SETMENU:" prefix
                             let text = format!("SETMENU:{}:{}", menu_key, p2_value);
-                            let text_bytes = text.as_bytes();
-                            let mut send_buf = Vec::with_capacity(6 + text_bytes.len());
-                            let header = sdr_remote_core::protocol::Header::new(
-                                sdr_remote_core::protocol::PacketType::YaesuMemoryData,
-                                sdr_remote_core::protocol::Flags::NONE);
-                            let mut hdr_buf = [0u8; 4];
-                            header.serialize(&mut hdr_buf);
-                            send_buf.extend_from_slice(&hdr_buf);
-                            send_buf.extend_from_slice(&(text_bytes.len() as u16).to_be_bytes());
-                            send_buf.extend_from_slice(text_bytes);
-                            let _ = send_tx!(&send_buf, addr.as_str());
+                            match sdr_remote_core::protocol::text_packet(sdr_remote_core::protocol::PacketType::YaesuMemoryData, &text) {
+                                Some(packet) => {
+                                    let _ = send_tx!(&packet, addr.as_str());
+                                }
+                                None => warn!("A menu of {} bytes does not fit one packet: not sent", text.len()),
+                            }
                         }
                     }
                     Command::RequestServerReport => {
@@ -2851,17 +2844,14 @@ impl ClientEngine {
                         // would otherwise be sent (after a Disconnect).
                         state.server_report = None;
                         state.server_report_failed = None;
-                        server_report_parts = Vec::new();
-                        // And an earlier ask's deadline: it would otherwise
+                        // And an earlier ask's parts and deadline: it would otherwise
                         // fire later and report a transfer this ask never made.
-                        server_report_deadline = None;
+                        server_report.forget();
                         if let Some(ref addr) = server_addr {
                             server_report_from = Some(addr.clone());
-                            // Nothing has arrived yet, so nothing knows how many
-                            // parts to expect; the deadline is set here so a
-                            // request that is never answered at all still ends.
-                            server_report_deadline =
-                                Some(Instant::now() + Duration::from_secs(20));
+                            // The wait starts here, so a request that is never
+                            // answered at all still ends.
+                            server_report.ask(Instant::now());
                             let header = sdr_remote_core::protocol::Header::new(
                                 sdr_remote_core::protocol::PacketType::ServerReportRequest,
                                 sdr_remote_core::protocol::Flags::NONE);
@@ -2872,37 +2862,26 @@ impl ClientEngine {
                     }
                     Command::WriteYaesuMemories(tab_text) => {
                         if let Some(ref addr) = server_addr {
-                            // Send tab data as YaesuMemoryData packet
-                            let text_bytes = tab_text.as_bytes();
-                            let mut send_buf = Vec::with_capacity(6 + text_bytes.len());
-                            let header = sdr_remote_core::protocol::Header::new(
-                                sdr_remote_core::protocol::PacketType::YaesuMemoryData,
-                                sdr_remote_core::protocol::Flags::NONE);
-                            let mut hdr_buf = [0u8; 4];
-                            header.serialize(&mut hdr_buf);
-                            send_buf.extend_from_slice(&hdr_buf);
-                            send_buf.extend_from_slice(&(text_bytes.len() as u16).to_be_bytes());
-                            send_buf.extend_from_slice(text_bytes);
-                            let _ = send_tx!(&send_buf, addr.as_str());
-                            // Then trigger the write
-                            let _ = send_control!(ControlId::YaesuWriteMemories, 0, addr.as_str());
+                            // The list, and then the order to write it: never the order alone.
+                            match sdr_remote_core::protocol::text_packet(sdr_remote_core::protocol::PacketType::YaesuMemoryData, &tab_text) {
+                                Some(packet) => {
+                                    let _ = send_tx!(&packet, addr.as_str());
+                                    let _ = send_control!(ControlId::YaesuWriteMemories, 0, addr.as_str());
+                                }
+                                None => warn!("A memory list of {} bytes does not fit one packet: nothing is written to the radio", tab_text.len()),
+                            }
                         }
                     }
                     Command::WriteYaesu2Memories(tab_text) => {
-                        // Same for radio 2: YaesuMemoryData2 packet + Yaesu2WriteMemories trigger.
                         if let Some(ref addr) = server_addr {
-                            let text_bytes = tab_text.as_bytes();
-                            let mut send_buf = Vec::with_capacity(6 + text_bytes.len());
-                            let header = sdr_remote_core::protocol::Header::new(
-                                sdr_remote_core::protocol::PacketType::YaesuMemoryData2,
-                                sdr_remote_core::protocol::Flags::NONE);
-                            let mut hdr_buf = [0u8; 4];
-                            header.serialize(&mut hdr_buf);
-                            send_buf.extend_from_slice(&hdr_buf);
-                            send_buf.extend_from_slice(&(text_bytes.len() as u16).to_be_bytes());
-                            send_buf.extend_from_slice(text_bytes);
-                            let _ = send_tx!(&send_buf, addr.as_str());
-                            let _ = send_control!(ControlId::Yaesu2WriteMemories, 0, addr.as_str());
+                            // Same for radio 2.
+                            match sdr_remote_core::protocol::text_packet(sdr_remote_core::protocol::PacketType::YaesuMemoryData2, &tab_text) {
+                                Some(packet) => {
+                                    let _ = send_tx!(&packet, addr.as_str());
+                                    let _ = send_control!(ControlId::Yaesu2WriteMemories, 0, addr.as_str());
+                                }
+                                None => warn!("A memory list of {} bytes does not fit one packet: nothing is written to the radio", tab_text.len()),
+                            }
                         }
                     }
                     Command::SetYaesuMode(mode) => {
@@ -4671,33 +4650,13 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             }
                         }
                         Ok(Packet::ServerReportPart(part, parts, bytes)) => {
-                            // Collected by number, so a gap is a fact rather
-                            // than a shorter report. Only when every part is in
-                            // does anything become visible to the UI.
-                            if parts == 0 || parts as usize > 4096 {
-                                // Nonsense: refuse rather than allocate on it.
-                                continue;
-                            }
-                            if server_report_parts.len() != parts as usize {
-                                server_report_parts = vec![None; parts as usize];
-                                server_report_deadline =
-                                    Some(Instant::now() + Duration::from_secs(20));
-                            }
-                            if let Some(slot) = server_report_parts.get_mut(part as usize) {
-                                *slot = Some(bytes);
-                            }
-                            let have = server_report_parts.iter().filter(|p| p.is_some()).count();
-                            if have == parts as usize {
-                                let mut all = Vec::new();
-                                for p in server_report_parts.iter().flatten() {
-                                    all.extend_from_slice(p);
-                                }
+                            // Only when every part is in does anything become
+                            // visible to the UI.
+                            if let Some(all) = server_report.take(part, parts, bytes, Instant::now()) {
                                 info!("Server report received: {} bytes in {} parts", all.len(), parts);
                                 state.server_report =
                                     Some(String::from_utf8_lossy(&all).to_string());
                                 state.server_report_failed = None;
-                                server_report_parts = Vec::new();
-                                server_report_deadline = None;
                             }
                         }
                         Ok(Packet::ServerReportRequest) => {}
@@ -6265,17 +6224,10 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                     // Silence would leave the tickbox waiting for ever and, worse,
                     // invite a second attempt that quietly reuses whatever
                     // arrived the first time.
-                    if let Some(t) = server_report_deadline {
-                        if Instant::now() >= t {
-                            let parts = server_report_parts.len() as u16;
-                            let have =
-                                server_report_parts.iter().filter(|p| p.is_some()).count() as u16;
-                            warn!("Server report incomplete: {} of {} parts", have, parts);
-                            state.server_report_failed = Some((have, parts));
-                            state.server_report = None;
-                            server_report_parts = Vec::new();
-                            server_report_deadline = None;
-                        }
+                    if let Some((have, parts)) = server_report.overdue(Instant::now()) {
+                        warn!("Server report incomplete: {} of {} parts", have, parts);
+                        state.server_report_failed = Some((have, parts));
+                        state.server_report = None;
                     }
                     if let Some(clear_at) = yaesu2_menu_data_clear_at {
                         if Instant::now() >= clear_at {

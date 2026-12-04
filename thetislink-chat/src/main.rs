@@ -29,6 +29,7 @@ use std::time::Duration;
 use log::{error, info, warn};
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 
 /// The chat's own protocol version, deliberately not ThetisLink's `VERSION`.
 ///
@@ -48,8 +49,12 @@ const PKG_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// process can enforce by itself.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Largest request this server will read.
-///
+/// Connections served at once. Each may hold up to the largest request (8 MiB) for up
+/// to `REQUEST_TIMEOUT`, and nobody has shown a ticket yet when it is accepted; past
+/// this many the next connection is closed at once. A handful of stations and
+/// clients ask far less than this at the same moment.
+const MAX_CONNECTIONS: usize = 32;
+
 #[tokio::main]
 async fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
@@ -181,17 +186,51 @@ async fn main() {
     };
     info!("listening on {}", listen);
 
+    accept_capped(listener, CAP, move |stream, _peer| serve(stream, Arc::clone(&app))).await
+}
+
+/// How many connections are served at once, and for how long each. One value for the
+/// chat ([`CAP`]); the tests pass a smaller one.
+#[derive(Clone, Copy)]
+struct Cap {
+    max: usize,
+    wait: Duration,
+}
+
+const CAP: Cap = Cap { max: MAX_CONNECTIONS, wait: REQUEST_TIMEOUT };
+
+/// Accept connections and hand each to `handle`, with at most `cap.max` of them being
+/// handled at once and each for at most `cap.wait` (a slow or silent peer must not
+/// outlive its usefulness); past `cap.max` a new connection is closed without a byte.
+/// Closing is logged at the 1st, 2nd, 4th, 8th ... time: seen if it ever happens, and
+/// a flood does not fill the log.
+async fn accept_capped<H, F>(listener: TcpListener, cap: Cap, handle: H) -> !
+where
+    H: Fn(TcpStream, SocketAddr) -> F,
+    F: std::future::Future<Output = std::io::Result<()>> + Send + 'static,
+{
+    let max = cap.max;
+    let open = Arc::new(Semaphore::new(max));
+    let mut closed: u64 = 0;
     loop {
         match listener.accept().await {
             Ok((stream, peer)) => {
-                let app = Arc::clone(&app);
+                let Ok(permit) = Arc::clone(&open).try_acquire_owned() else {
+                    closed += 1;
+                    if closed.is_power_of_two() {
+                        warn!("{}: closed, {} connections are being served ({} closed so far)", peer, max, closed);
+                    }
+                    continue;
+                };
+                let served = handle(stream, peer);
+                let wait = cap.wait;
                 tokio::spawn(async move {
-                    // A slow or silent peer must not outlive its usefulness.
-                    match tokio::time::timeout(REQUEST_TIMEOUT, serve(stream, app)).await {
+                    match tokio::time::timeout(wait, served).await {
                         Ok(Err(e)) => warn!("{}: {}", peer, e),
                         Err(_) => warn!("{}: request timed out", peer),
                         Ok(Ok(())) => {}
                     }
+                    drop(permit);
                 });
             }
             // An accept error is not a reason to stop listening: one refused
@@ -262,5 +301,76 @@ fn keys_from_env() -> Vec<Vec<u8>> {
             .map(|s| s.as_bytes().to_vec())
             .collect(),
         Err(_) => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod cap_tests {
+    use super::*;
+    use tokio::io::AsyncReadExt;
+
+    /// A read that ends within two seconds: the bytes, or none when the other side
+    /// closed.
+    async fn answer(stream: &mut TcpStream) -> Vec<u8> {
+        let mut got = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(2), stream.read_to_end(&mut got))
+            .await
+            .expect("the connection was neither answered nor closed");
+        got
+    }
+
+    /// A served connection: wait for one byte, then answer "ok" and close.
+    async fn echo_ok(mut stream: TcpStream) -> std::io::Result<()> {
+        let mut byte = [0u8; 1];
+        if stream.read(&mut byte).await? == 1 {
+            stream.write_all(b"ok").await?;
+        }
+        Ok(())
+    }
+
+    async fn chat(cap: Cap) -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { accept_capped(listener, cap, |stream: TcpStream, _| echo_ok(stream)).await });
+        addr
+    }
+
+    /// Past `max` connections being served, the next one is closed without a byte;
+    /// one that is done gives its place back to the next.
+    #[tokio::test]
+    async fn past_the_cap_a_connection_is_closed_and_a_finished_one_gives_its_place_back() {
+        let addr = chat(Cap { max: 1, wait: Duration::from_secs(5) }).await;
+
+        let mut first = TcpStream::connect(addr).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let mut second = TcpStream::connect(addr).await.unwrap();
+        let _ = second.write_all(b"x").await;
+        assert!(answer(&mut second).await.is_empty(), "a second connection was served while the first held the only place");
+
+        first.write_all(b"x").await.unwrap();
+        assert_eq!(answer(&mut first).await, b"ok");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        let mut third = TcpStream::connect(addr).await.unwrap();
+        third.write_all(b"x").await.unwrap();
+        assert_eq!(answer(&mut third).await, b"ok", "the place of a finished connection did not come back");
+    }
+
+    /// A connection that says nothing holds its place only until `wait`: the clock is
+    /// part of the cap, not of what main hands it.
+    #[tokio::test]
+    async fn a_silent_connection_gives_its_place_back_after_the_wait() {
+        let addr = chat(Cap { max: 1, wait: Duration::from_millis(300) }).await;
+
+        let _silent = TcpStream::connect(addr).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let mut second = TcpStream::connect(addr).await.unwrap();
+        let _ = second.write_all(b"x").await;
+        assert!(answer(&mut second).await.is_empty(), "served while the silent one held the only place");
+
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let mut third = TcpStream::connect(addr).await.unwrap();
+        third.write_all(b"x").await.unwrap();
+        assert_eq!(answer(&mut third).await, b"ok", "the silent connection kept its place past the wait");
     }
 }

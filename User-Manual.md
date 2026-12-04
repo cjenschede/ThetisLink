@@ -1,4 +1,4 @@
-﻿# ThetisLink v2.14.2: Gebruikershandleiding
+﻿# ThetisLink v2.14.3: Gebruikershandleiding
 
 ## Inhoudsopgave
 
@@ -52,8 +52,9 @@ Optioneel is er de **PA3GHM Thetis fork** met ThetisLink-specifieke uitbreidinge
 HPSDR-radio's van een andere maker, op Windows, op Linux en op een Raspberry Pi. Die ondersteuning is nog in ontwikkeling,
 net als hpsdr-rs zelf. De server
 herkent hpsdr-rs aan de regel waarmee het zich meldt, en elk scherm noemt de radiosoftware dan bij zijn naam: het
-radiotabblad heet *hpsdr* en "Thetis automatisch starten" heet naar de software. Wat hpsdr-rs niet aanneemt (aan/uit,
-automatisch starten, APF, auto-AGC, diversity en VFO-sync) is grijs en stuurt niets. Bij zenden vult de server eerst 130 ms voordat hij de eerste
+radiotabblad heet *hpsdr* en "Thetis automatisch starten" heet naar de software. Aan/uit werkt sinds v2.14.3 met een hpsdr-rs van na 0.16.0;
+vasthouden sluit hpsdr-rs niet af. Wat hpsdr-rs verder niet aanneemt (automatisch starten, APF, auto-AGC, diversity en
+VFO-sync) is grijs en stuurt niets. Bij zenden vult de server eerst 130 ms voordat hij de eerste
 audiovraag van een over beantwoordt, zodat een laat pakketje uit die voorraad komt in plaats van een gat te geven; dat
 kost 130 ms aan het begin van elke over. De server beantwoordt een audiovraag alleen zolang een ThetisLink-client de PTT
 heeft, dus wie hpsdr-rs zelf laat zenden houdt zijn eigen microfoon.
@@ -66,7 +67,7 @@ ThetisLink wordt gedistribueerd als een zip bestand met de volgende inhoud (de t
 |---------|-------------|
 | `ThetisLink-Server.exe` | Server executable (Windows) |
 | `ThetisLink-Client.exe` | Desktop client executable |
-| `ThetisLink-2.14.2.apk` | Android client app |
+| `ThetisLink-2.14.3.apk` | Android client app |
 | `Installatie.md`, `Installatie.pdf` | Installatiehandleiding (Nederlands) |
 | `User-Manual.md`, `User-Manual.pdf` | Gebruikershandleiding (Nederlands, dit document) |
 | `Technische-Referentie.md`, `Technische-Referentie.pdf` | Technische referentie (Nederlands) |
@@ -321,9 +322,9 @@ In het `.env`-bestand op de VPS staan het relaytoken (de stationsleutel), de dom
 
 ## Chat en probleem melden (v2.9.0)
 
-Draai je via de relay, dan zit er een knop **Chat** in de server-GUI en in de desktop-client, en een tabblad **Chat** in de Android-app. Daarachter zitten twee dingen die los van elkaar werken: een gespreksruimte voor gebruikers van dezelfde relay, en een knop **Probleem melden** die rechtstreeks naar de beheerder gaat.
+Er zit een knop **Chat** in de server-GUI en in de desktop-client, en een tabblad **Chat** in de Android-app; de chat zelf werkt alleen via een relay. Daarachter zitten twee dingen die los van elkaar werken: een gespreksruimte voor gebruikers van dezelfde relay, en een knop **Probleem melden** die rechtstreeks naar de beheerder gaat.
 
-Zonder relay is er niets te zien: de chat hangt aan je relay-verbinding en gebruikt hetzelfde kaartje. **De relay moet ook aan staan, niet alleen ingevuld**: een adres blijft in je instellingen staan nadat je de relay uitzet, en zonder verbinding is er geen kaartje en dus geen chat. Die ingang wordt daarom pas getoond als de relay in gebruik is; een knop die nergens toe leidt is vervelender dan geen knop. Heb je wél een relay maar draait daar geen chat op (bijvoorbeeld je eigen relay) dan blijft de ingang staan en zegt het scherm erachter waarom het leeg is. Ligt de chat plat, dan blijft **al het andere gewoon werken**: audio, PTT, spectrum, de radio. Het venster zegt dan waarom het stil is, en dat is opzet: de chat is het minst belangrijke onderdeel van ThetisLink en mag nooit iets anders ophouden.
+Zonder relay is er geen chat: de chat hangt aan je relay-verbinding en gebruikt hetzelfde kaartje. **De relay moet ook aan staan, niet alleen ingevuld**: een adres blijft in je instellingen staan nadat je de relay uitzet, en zonder verbinding is er geen kaartje en dus geen chat. Is er geen relay in gebruik, dan legt het venster achter de knop uit wat de chat is en hoe je er een bereikt. Heb je wél een relay maar draait daar geen chat op (bijvoorbeeld je eigen relay) dan zegt het scherm erachter waarom het leeg is. Ligt de chat plat, dan blijft **al het andere gewoon werken**: audio, PTT, spectrum, de radio. Het venster zegt dan waarom het stil is, en dat is opzet: de chat is het minst belangrijke onderdeel van ThetisLink en mag nooit iets anders ophouden.
 
 ### Meedoen, of niet
 
@@ -531,7 +532,7 @@ De SWR-waarde wordt door Thetis broadcast via TCI tijdens elke TX-burst en is re
 
 ### Thetis starten vanaf de client
 
-Bovenaan het **Thetis-tabblad** staat de power-knop: kort drukken schakelt Thetis aan of uit, 2 seconden vasthouden sluit Thetis op de server-PC af. Draait Thetis nog niet, dan start de server hem op (het pad naar `Thetis.exe` stel je in de server-GUI in).
+Bovenaan het **Thetis-tabblad** staat de power-knop: kort drukken schakelt Thetis aan of uit, 2 seconden vasthouden sluit Thetis op de server-PC af. Draait Thetis nog niet, dan start de server hem op (het pad naar `Thetis.exe` stel je in de server-GUI in). Met hpsdr-rs (sinds v2.14.3) schakelt de knop de radio van hpsdr-rs aan of uit: vasthouden sluit niets af, en ook na lang vasthouden schakelt het loslaten. Zolang hpsdr-rs verbonden is, start de server geen Thetis.
 
 Daarnaast staat **Thetis automatisch starten**. Staat dat vinkje aan, dan doet de client dat startsein zelf, **één keer per keer dat je de client opstart**, en alleen als de server meldt dat Thetis niet draait. Schakel je Thetis daarna bewust uit, dan blijft die uit: ook als de verbinding tussendoor wegvalt en terugkomt. Standaard staat het vinkje uit.
 
@@ -1510,6 +1511,7 @@ Als het spectrum (lijn) en de waterval niet synchroon lopen bij het pannen, hers
 
 | Versie | Hoogtepunten |
 |---|---|
+| **2.14.3** | **Aan/uit met hpsdr-rs, een stevigere relay, en de beveiligingsupdates van de afhankelijkheden.** Aan/uit werkt met hpsdr-rs, en afsluiten is een eigen bediening (**Shutdown**) die hpsdr-rs niet aanneemt. Een lang probleemrapport van de server komt heel aan. De relay en de chat stellen grenzen voordat een station zich aanmeldt, en de relay stopt als zijn stationsregister niet opent. Afhankelijkheden met een gepubliceerde kwetsbaarheid zijn bijgewerkt (zie Security in de changelog). Een programma van 2.14.3 praat met een van 2.14.2, 2.14.1, 2.14.0, 2.13.1 en 2.13.2. |
 | **2.14.2** | **hpsdr-rs bij zijn eigen naam, de live buffers, de tuners vanaf een client, en de chatteller per station.** De server herkent hpsdr-rs, elk scherm noemt het hpsdr, wat het niet aanneemt is grijs, en zenden erdoor hapert niet meer aan het begin van een over (130 ms voorraad). De zend- en ontvangstbuffers live op de desktop en de telefoon. De JC-4s/JC-3s-tuners met live spanning en vijf instellingen vanaf een client. De server zet het ontvangstniveau van elke Yaesu, met een knop die het niveau afstemt. De chatteller per station, op elke client hetzelfde en meteen na het starten. De telefoon stuurt bij een melding ook de log van de server mee, en elke client vraagt eerst als die ontbreekt. Op Windows vindt de server een COM-poort met een nieuw nummer terug. Werkt in beide richtingen met 2.14.1, 2.14.0, 2.13.1 en 2.13.2; stock Thetis v2.10.3.15 volstaat, de fork PA3GHM TL2-18 blijft gelden. |
 | **2.14.1** | **ThetisLink voor Linux als download, voor een pc en voor een Raspberry Pi.** De server en de desktopclient komen als kant-en-klaar pakket voor x86_64 en voor 64-bit ARM (glibc 2.35 of nieuwer), naast de ZIP; geen bouwgereedschap nodig. Een SPE-versterker aan een Linux-server gaat aan. Niets veranderd op de draad; werkt met 2.14.0, 2.13.1 en 2.13.2. |
 | **2.14.0** | **Een TUNE die met zijn client uitgaat, het volume op de schaal van Thetis, en ThetisLink op Linux.** Een TUNE die je vanaf een client start, gaat uit als die client weggaat; de TUNE-knop toont op desktop en telefoon wat Thetis doet. Het volume is de stand van Thetis: 50 % in de client is 50 in Thetis, en elk scherm volgt ook 0 %. Op de telefoon gaat een schuif na het loslaten terug naar wat de radio of de PA vasthoudt. Een Yaesu die na de server aangaat, hapert niet meer. De server en de desktopclient zijn op Linux te bouwen; de server werkt daar samen met hpsdr-rs, beide nog in ontwikkeling (zie de installatiehandleiding). Werkt met 2.13.1 en 2.13.2 in beide richtingen. |

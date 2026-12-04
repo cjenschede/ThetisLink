@@ -1,10 +1,16 @@
-FROM rust:1-bookworm AS build
+FROM rust:1.93.1-bookworm AS build
 WORKDIR /src
-COPY Cargo.toml ./Cargo.toml
+# The lock is the workspace's, pruned to this crate, so the image is built from the
+# versions that were updated and audited there; --locked refuses to build otherwise.
+COPY Cargo.toml Cargo.lock ./
 COPY src ./src
-RUN cargo build --release
+RUN cargo build --release --locked
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-20261123-slim
+# The base is not rebuilt for every package that is repaired. Set this to today to get
+# the repaired packages at the next build (a build reuses the layer otherwise).
+ARG PACKAGES_AS_OF=2026-12-01
+RUN echo "packages as of $PACKAGES_AS_OF" && apt-get update && apt-get -y upgrade && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/target/release/thetislink-chat /usr/local/bin/thetislink-chat
 EXPOSE 18082
 ENTRYPOINT ["thetislink-chat"]

@@ -1,4 +1,4 @@
-# ThetisLink v2.14.2: User Manual
+# ThetisLink v2.14.3: User Manual
 
 ## Table of Contents
 
@@ -52,8 +52,9 @@ Optionally there is the **PA3GHM Thetis fork** with ThetisLink-specific extensio
 radios by another author, on Windows, on Linux and on a Raspberry Pi. That support is still in development, as
 hpsdr-rs itself is. The server
 recognises hpsdr-rs by the line it announces itself with, and every screen then names the radio software as it is: the
-radio tab is called *hpsdr* and "Start Thetis automatically" is named after the software. What hpsdr-rs does not take
-(power on/off, starting it automatically, APF, auto AGC, diversity and VFO sync) is greyed and sends nothing. When transmitting, the server first fills
+radio tab is called *hpsdr* and "Start Thetis automatically" is named after the software. Power on/off works since v2.14.3 with an hpsdr-rs
+newer than 0.16.0; holding it does not shut hpsdr-rs down. What else hpsdr-rs does not take (starting it automatically,
+APF, auto AGC, diversity and VFO sync) is greyed and sends nothing. When transmitting, the server first fills
 130 ms before it answers the first audio request of an over, so a late packet comes out of that reserve instead of
 making a gap; that costs 130 ms at the start of every over. The server answers an audio request only while a ThetisLink
 client holds the PTT, so whoever keys hpsdr-rs on its own keeps its own microphone.
@@ -66,7 +67,7 @@ ThetisLink is distributed as a zip file with the following contents (the two Lin
 |---------|-------------|
 | `ThetisLink-Server.exe` | Server executable (Windows) |
 | `ThetisLink-Client.exe` | Desktop client executable |
-| `ThetisLink-2.14.2.apk` | Android client app |
+| `ThetisLink-2.14.3.apk` | Android client app |
 | `Installatie.md`, `Installatie.pdf` | Installation guide (Dutch) |
 | `User-Manual.md`, `User-Manual.pdf` | User manual (Dutch) |
 | `Technische-Referentie.md`, `Technische-Referentie.pdf` | Technical reference (Dutch) |
@@ -320,9 +321,9 @@ The `.env` file on the VPS holds the relay token (the station key), the domain n
 
 ## Chat and reporting a problem (v2.9.0)
 
-If you run through the relay, there is a **Chat** button in the server GUI and in the desktop client, and a **Chat** tab in the Android app. Behind it are two things that work independently: a room for users of the same relay, and a **Report a problem** button that goes straight to the administrator.
+There is a **Chat** button in the server GUI and in the desktop client, and a **Chat** tab in the Android app; the chat itself works only through a relay. Behind it are two things that work independently: a room for users of the same relay, and a **Report a problem** button that goes straight to the administrator.
 
-Without a relay there is nothing to see: the chat hangs off your relay connection and uses the same ticket. **The relay has to be switched on, not merely filled in**: an address stays in your settings after you turn the relay off, and without a connection there is no ticket and so no chat. The entrance therefore only appears once the relay is in use; a control that leads nowhere is worse than no control. If you do have a relay but no chat runs on it (your own relay, say) the entrance stays and the screen behind it tells you why it is empty. If the chat is down, **everything else carries on**: audio, PTT, spectrum, the radio. The window then says why it is quiet, and that is deliberate: the chat is the least important part of ThetisLink and must never hold anything else up.
+Without a relay there is no chat: the chat hangs off your relay connection and uses the same ticket. **The relay has to be switched on, not merely filled in**: an address stays in your settings after you turn the relay off, and without a connection there is no ticket and so no chat. Without a relay in use, the window behind the button explains what the chat is and how to reach one. If you do have a relay but no chat runs on it (your own relay, say) the screen behind it tells you why it is empty. If the chat is down, **everything else carries on**: audio, PTT, spectrum, the radio. The window then says why it is quiet, and that is deliberate: the chat is the least important part of ThetisLink and must never hold anything else up.
 
 ### Joining, or not
 
@@ -530,7 +531,7 @@ The SWR value is broadcast by Thetis over TCI during every TX burst and is visib
 
 ### Starting Thetis from the client
 
-The **Thetis tab** opens with the power button: a short press switches Thetis on or off, holding it for 2 seconds shuts Thetis down on the server PC. If Thetis is not running yet, the server launches it (set the path to `Thetis.exe` in the server GUI).
+The **Thetis tab** opens with the power button: a short press switches Thetis on or off, holding it for 2 seconds shuts Thetis down on the server PC. If Thetis is not running yet, the server launches it (set the path to `Thetis.exe` in the server GUI). With hpsdr-rs (since v2.14.3) the button switches the hpsdr-rs radio on or off: holding shuts nothing down, and even after a long hold the release switches. While hpsdr-rs is connected, the server launches no Thetis.
 
 Next to it sits **Start Thetis automatically**. With that box ticked the client sends that launch itself, **once per client start**, and only when the server reports Thetis is not running. If you deliberately power Thetis off afterwards it stays off: also when the connection drops and returns. The box is off by default.
 
@@ -1498,6 +1499,7 @@ If the spectrum (line) and the waterfall are not in sync when panning, restart t
 
 | Version | Highlights |
 |---|---|
+| **2.14.3** | **Power with hpsdr-rs, a sturdier relay, and the security updates of the dependencies.** Power on/off works with hpsdr-rs, and shutting the program down is a control of its own (**Shutdown**) that hpsdr-rs does not take. A long problem report from the server arrives whole. The relay and the chat set limits before a station signs in, and the relay stops when its station registry does not open. Dependencies with a published security advisory are updated (see Security in the changelog). A program of 2.14.3 talks to one of 2.14.2, 2.14.1, 2.14.0, 2.13.1 and 2.13.2. |
 | **2.14.2** | **hpsdr-rs by its own name, the live buffers, the tuners from a client, and the chat count per station.** The server recognises hpsdr-rs, every screen calls it hpsdr, what it does not take is greyed, and transmitting through it no longer stutters at the start of an over (130 ms of reserve). The transmit and receive buffers live on the desktop and the phone. The JC-4s/JC-3s tuners with live voltage and five settings from a client. The server sets each Yaesu's receive level, with a button that sets the level. The chat count per station, the same on every client and right after the start. The phone sends the server's log with a report too, and every client asks first when it is missing. On Windows the server finds a COM port with a new number again. Works with 2.14.1, 2.14.0, 2.13.1 and 2.13.2 in both directions; stock Thetis v2.10.3.15 suffices, the fork PA3GHM TL2-18 still applies. |
 | **2.14.1** | **ThetisLink for Linux as a download, for a PC and for a Raspberry Pi.** The server and the desktop client come as a ready package for x86_64 and for 64-bit ARM (glibc 2.35 or newer), beside the ZIP; no build tools needed. An SPE amplifier on a Linux server switches on. Nothing changed on the wire; works with 2.14.0, 2.13.1 and 2.13.2. |
 | **2.14.0** | **A TUNE that goes off with its client, the volume on Thetis's own scale, and ThetisLink on Linux.** A TUNE you start from a client goes off when that client leaves; the TUNE button shows on desktop and phone what Thetis does. The volume is Thetis's own setting: 50 % in the client is 50 in Thetis, and 0 % is followed on every screen. On the phone a slider goes back after you let go to what the radio or PA holds. A Yaesu switched on after the server no longer stutters. The server and the desktop client build on Linux; there the server works together with hpsdr-rs, both still in development (see the installation guide). Works with 2.13.1 and 2.13.2 in both directions. |

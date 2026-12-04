@@ -14,7 +14,8 @@ use tokio::sync::mpsc;
 use std::time::{Duration, Instant};
 use tokio::net::UdpSocket;
 use tokio::sync::watch;
-use tokio_tungstenite::connect_async;
+use tokio_tungstenite::connect_async_with_config;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::MaybeTlsStream;
 
@@ -1816,7 +1817,7 @@ async fn run_connection(
             return Err(format!("relay address not resolvable here: {e}"));
         }
     }
-    let (ws, _) = match connect_async(config.url.as_str()).await {
+    let (ws, _) = match connect_async_with_config(config.url.as_str(), Some(ws_config()), false).await {
         Ok(v) => v,
         Err(e) => {
             if let tokio_tungstenite::tungstenite::Error::Io(io) = &e {
@@ -3318,6 +3319,20 @@ fn parse_binary_probe(data: &[u8]) -> Option<(u8, u64)> {
     Some((kind, seq))
 }
 
+/// The largest WebSocket message, and frame, read from the relay. The relay sends
+/// nothing larger than what a peer sent it (a TLT1 frame, at most eight header bytes
+/// plus `u16::MAX`, see [`encode_tlt1`]) or a line of its own; tungstenite's default
+/// is 64 MiB. The relay reads with the same limit, under the same name (a test holds
+/// the two together).
+const WS_MAX_MESSAGE: usize = 256 * 1024;
+
+fn ws_config() -> WebSocketConfig {
+    let mut config = WebSocketConfig::default();
+    config.max_message_size = Some(WS_MAX_MESSAGE);
+    config.max_frame_size = Some(WS_MAX_MESSAGE);
+    config
+}
+
 /// Wrap TL-frame bytes in a TLT1 tunnel frame (payload is clamped to u16).
 fn encode_tlt1(client_id: u8, payload: &[u8]) -> Vec<u8> {
     let len = payload.len().min(u16::MAX as usize);
@@ -3528,6 +3543,7 @@ fn reject_reason(err: &str) -> String {
         "ERR device pending approval" => "this device is waiting for administrator approval",
         "ERR unauthorized" => "invalid key or no access to this station",
         "ERR device check failed" => "could not verify this device, please try again",
+        "ERR install id required (update the app)" => "this app sends no device id; update it to connect through this relay",
         other => return format!("relay rejected connection: {other}"),
     };
     format!("Relay rejected: {reason}")
@@ -4832,6 +4848,7 @@ mod tests").unwrap()];
         assert!(reject_reason("ERR station data limit reached").contains("monthly data limit"));
         assert!(reject_reason("ERR device blocked").contains("blocked"));
         assert!(reject_reason("ERR unauthorized").contains("invalid key"));
+        assert!(reject_reason("ERR install id required (update the app)").contains("update it"));
         // Unknown code falls back to the raw text.
         assert!(reject_reason("ERR something new").contains("something new"));
     }
@@ -5531,6 +5548,29 @@ mod quic_mode {
             assert!(relay.contains(line), "the relay on the VPS no longer says: {line}");
         }
         assert_eq!((&TLU1_MAGIC, TLU1_VERSION, TLU1_TOKEN_LEN, TLU1_HEADER_LEN), (b"TLU1", 1, 32, 43));
+    }
+
+    /// Both ends of the wss link read with one limit: the relay on the VPS (its own
+    /// crate, which does not depend on this one) and every station and client here.
+    /// Above the largest real frame, and the connection really uses it.
+    #[test]
+    fn the_message_limit_matches_the_relay_on_the_vps() {
+        let relay = include_str!("../../thetislink-relay/src/main.rs");
+        assert!(relay.contains("const WS_MAX_MESSAGE: usize = 256 * 1024;"), "the relay on the VPS reads with another limit");
+        // And its own --connect mode reads with it as well.
+        assert_eq!(
+            relay.matches(concat!("tokio_tungstenite::connect_async_with_config(url, ", "Some(ws_config()), false)")).count(),
+            1,
+            "the relay's client mode connects without the limit"
+        );
+        assert_eq!(WS_MAX_MESSAGE, 256 * 1024);
+        assert!(encode_tlt1(0, &vec![0; u16::MAX as usize + 10]).len() <= WS_MAX_MESSAGE);
+        let config = ws_config();
+        assert_eq!((config.max_message_size, config.max_frame_size), (Some(WS_MAX_MESSAGE), Some(WS_MAX_MESSAGE)));
+        assert!(config.max_write_buffer_size > config.write_buffer_size);
+        let lib = include_str!("lib.rs");
+        assert_eq!(lib.matches(concat!("connect_async_with_config(config.url.as_str(), ", "Some(ws_config()), false)")).count(), 1);
+        assert_eq!(lib.matches(concat!("connect_async", "(")).count(), 0, "a connection to the relay without the limit");
     }
 
     /// The monitor's grant follows its sessions: there while one stands, gone

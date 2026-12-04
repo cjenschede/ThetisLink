@@ -5871,6 +5871,7 @@ data class BridgeRadioState (
     var `thetisConfigured`: kotlin.Boolean,
     var `thetisStarting`: kotlin.Boolean,
     var `radioTakesPower`: kotlin.Boolean,
+    var `radioTakesShutdown`: kotlin.Boolean,
     var `radioTakesThetisAutostart`: kotlin.Boolean,
     var `radioTakesDiversity`: kotlin.Boolean,
     var `radioSoftwareName`: kotlin.String,
@@ -6105,6 +6106,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
@@ -6328,6 +6330,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.allocationSize(value.`thetisConfigured`) +
             FfiConverterBoolean.allocationSize(value.`thetisStarting`) +
             FfiConverterBoolean.allocationSize(value.`radioTakesPower`) +
+            FfiConverterBoolean.allocationSize(value.`radioTakesShutdown`) +
             FfiConverterBoolean.allocationSize(value.`radioTakesThetisAutostart`) +
             FfiConverterBoolean.allocationSize(value.`radioTakesDiversity`) +
             FfiConverterString.allocationSize(value.`radioSoftwareName`) +
@@ -6552,6 +6555,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.write(value.`thetisConfigured`, buf)
             FfiConverterBoolean.write(value.`thetisStarting`, buf)
             FfiConverterBoolean.write(value.`radioTakesPower`, buf)
+            FfiConverterBoolean.write(value.`radioTakesShutdown`, buf)
             FfiConverterBoolean.write(value.`radioTakesThetisAutostart`, buf)
             FfiConverterBoolean.write(value.`radioTakesDiversity`, buf)
             FfiConverterString.write(value.`radioSoftwareName`, buf)

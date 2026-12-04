@@ -701,10 +701,7 @@ impl SdrRemoteApp {
                             );
                     }
                 } else {
-                    let down = ui.input(|i| {
-                        i.pointer.primary_down()
-                            && response.rect.contains(i.pointer.interact_pos().unwrap_or(egui::Pos2::ZERO))
-                    });
+                    let down = super::helpers::primary_down_on(ui, &response);
                     self.yaesu_latches[0] = self.yaesu_latches[0].hold(
                         sdr_remote_logic::ptt_intent::PttSource::Mouse,
                         down,
@@ -816,10 +813,7 @@ impl SdrRemoteApp {
                             );
                     }
                 } else {
-                    let down = ui.input(|i| {
-                        i.pointer.primary_down()
-                            && response.rect.contains(i.pointer.interact_pos().unwrap_or(egui::Pos2::ZERO))
-                    });
+                    let down = super::helpers::primary_down_on(ui, &response);
                     self.yaesu_latches[1] = self.yaesu_latches[1].hold(
                         sdr_remote_logic::ptt_intent::PttSource::Mouse,
                         down,

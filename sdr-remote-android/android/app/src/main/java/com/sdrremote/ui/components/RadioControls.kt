@@ -72,6 +72,8 @@ fun RadioControls(
     powerOn: Boolean,
     thetisStarting: Boolean,
     radioTakesPower: Boolean,
+    // The long hold on Power that shuts the program down.
+    radioTakesShutdown: Boolean,
     radioTakesThetisAutostart: Boolean,
     // The radio software's name for the autostart line ("hpsdr" or "Thetis").
     radioSoftwareName: String = "Thetis",
@@ -108,6 +110,7 @@ fun RadioControls(
     val currentPowerOn by rememberUpdatedState(powerOn)
     val currentThetisStarting by rememberUpdatedState(thetisStarting)
     val currentTakesPower by rememberUpdatedState(radioTakesPower)
+    val currentTakesShutdown by rememberUpdatedState(radioTakesShutdown)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         // Power, NR, ANF row
@@ -115,50 +118,57 @@ fun RadioControls(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Power toggle with long-press shutdown (2s hold = ZZBY)
+            // Power toggle with long-press shutdown (2s hold = shutdown_ex)
             var holdingPower by remember { mutableStateOf(false) }
             var shuttingDown by remember { mutableStateOf(false) }
             var shutdownSent by remember { mutableStateOf(false) }
             var holdStartMs by remember { mutableLongStateOf(0L) }
+            // Whether this press's hold shuts down, decided when it starts: a
+            // flag that changes mid-press neither starts nor stops a shutdown.
+            var holdTakesShutdown by remember { mutableStateOf(false) }
 
-            // Timer: when holding 2s, trigger shutdown (ZZBY).
-            // Works in both power on and power off state; ZZBY when already off is harmless,
-            // and this prevents long-press on red from accidentally toggling power on.
+            // Timer: when holding 2s, trigger the shutdown.
+            // Where the shutdown is taken it works in both power on and power off
+            // state (a shutdown when already off is harmless), and a long press
+            // on red does not toggle power on. Where it is not taken, a hold
+            // sends nothing and its release is a click.
             // Keyed on radioTakesPower too: a press that began before the button
             // went grey (the flag comes with the first heartbeat after
             // connecting) loses its gesture loop, so holdingPower would stay
-            // true and this timer would still send the shutdown.
+            // true and this timer would still send the shutdown. Today both
+            // programs take Power; the gate stays for one that does not.
             LaunchedEffect(holdingPower, radioTakesPower) {
                 if (!radioTakesPower) {
                     holdingPower = false
                     shuttingDown = false
-                } else if (holdingPower) {
+                } else if (holdingPower && holdTakesShutdown) {
                     delay(2000L)
                     shuttingDown = true
                     if (!shutdownSent) {
                         shutdownSent = true
-                        onControl(CONTROL_POWER, 2) // value 2 = shutdown (ZZBY)
+                        onControl(CONTROL_POWER, 2) // value 2 = shutdown (shutdown_ex)
                     }
                 }
             }
 
+            val holdShown = holdingPower && holdTakesShutdown
             val powerColor = when {
-                shuttingDown && holdingPower -> Color(0xFF960000)
-                holdingPower -> Color(0xFFB48200)
+                shuttingDown && holdShown -> Color(0xFF960000)
+                holdShown -> Color(0xFFB48200)
                 thetisStarting -> Color(0xFFB48200)
                 powerOn -> Color(0xFF009600)
                 else -> Color(0xFF960000)
             }
             val powerText = when {
-                shuttingDown && holdingPower -> stringResource(R.string.radio_power_shutdown)
-                holdingPower -> stringResource(R.string.radio_power_hold)
+                shuttingDown && holdShown -> stringResource(R.string.radio_power_shutdown)
+                holdShown -> stringResource(R.string.radio_power_hold)
                 thetisStarting -> stringResource(R.string.radio_power_starting)
                 powerOn -> stringResource(R.string.radio_power_on)
                 else -> stringResource(R.string.radio_power_off)
             }
 
             // Greyed out, and deaf to presses, when the radio software behind
-            // the server does not take it (hpsdr-rs: no START/STOP/shutdown).
+            // the server does not take it (today both do).
             Button(
                 onClick = { }, // handled by pointerInput
                 enabled = radioTakesPower,
@@ -167,6 +177,7 @@ fun RadioControls(
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         holdStartMs = System.currentTimeMillis()
+                        holdTakesShutdown = currentTakesShutdown
                         holdingPower = true
                         shuttingDown = false
                         shutdownSent = false
@@ -180,8 +191,10 @@ fun RadioControls(
                         val holdMs = System.currentTimeMillis() - holdStartMs
                         holdingPower = false
                         shuttingDown = false
-                        // Short click (<1.5s) = toggle power, long hold = ignore
-                        if (currentTakesPower && !wasShutdown && holdMs < 1500 && !currentThetisStarting) {
+                        // Short click (<1.5s) = toggle power, long hold = ignore;
+                        // without the shutdown (as decided at the start) every
+                        // release is a click.
+                        if (currentTakesPower && !wasShutdown && (holdMs < 1500 || !holdTakesShutdown) && !currentThetisStarting) {
                             val newVal = if (currentPowerOn) 0 else 1
                             onControl(CONTROL_POWER, newVal)
                         }

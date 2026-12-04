@@ -345,8 +345,7 @@ mod server_report_tests {
         for what in [
             "state.server_report = None;",
             "state.server_report_failed = None;",
-            "server_report_parts = Vec::new();",
-            "server_report_deadline = None;",
+            "server_report.forget();",
         ] {
             let at = arm.find(what).unwrap_or(usize::MAX);
             assert!(at < addr, "{what} before, not inside, the address gate");
@@ -356,16 +355,29 @@ mod server_report_tests {
         let other = connect.find("server_report_from.as_deref().is_some_and(|from| from != addr)").expect("another server");
         let taken = connect.find("server_addr = Some(addr);").expect("the address taken");
         assert!(other < taken, "dropped before the new address is taken");
-        // And what it drops: all five, between the test and the new address.
+        // And what it drops: all four, between the test and the new address.
         let block = &connect[other..taken];
         for what in [
             "state.server_report = None;",
             "state.server_report_failed = None;",
-            "server_report_parts = Vec::new();",
-            "server_report_deadline = None;",
+            "server_report.forget();",
             "server_report_from = None;",
         ] {
             assert!(block.contains(what), "another server drops {what}");
+        }
+        // The parts come in, and the wait ends, in the one place that knows how.
+        for what in ["server_report.ask(Instant::now());", "server_report.take(part, parts, bytes, Instant::now())", "server_report.overdue(Instant::now())"] {
+            assert_eq!(engine.matches(what).count(), 1, "{what}");
+        }
+        // The order to write a list only after the list was sent.
+        for (list, order) in [("PacketType::YaesuMemoryData, &tab_text", "ControlId::YaesuWriteMemories, 0"), ("PacketType::YaesuMemoryData2, &tab_text", "ControlId::Yaesu2WriteMemories, 0")] {
+            let from = engine.find(list).expect(list);
+            let arm = &engine[from..];
+            let sent = arm.find("send_tx!(&packet").expect("sent");
+            let ordered = arm.find(order).expect(order);
+            let refused = arm.find("None => warn!").expect("refused");
+            assert!(sent < ordered && ordered < refused, "{order} inside the arm that sent the list");
+            assert_eq!(engine.matches(order).count(), 1, "{order}");
         }
     }
 }

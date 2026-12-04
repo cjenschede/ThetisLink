@@ -6,6 +6,26 @@
 
 use super::*;
 
+/// One press of the Power button, from the button going down on it until it
+/// ends. Everything that belongs to one press is here.
+#[derive(Clone, Copy)]
+pub(super) struct PowerPress {
+    start: Instant,
+    /// Whether its long hold shuts the program down, decided when the press
+    /// starts: a flag that changes mid-press neither starts nor stops it.
+    shutdown_taken: bool,
+    /// Its long hold sent the shutdown; its release then sends nothing.
+    shutdown_sent: bool,
+    /// The last frame that drew the button while it was held. A press the
+    /// screen did not see throughout (another tab, the link gone, a frame that
+    /// hung) ends without sending.
+    drawn: Instant,
+}
+
+/// Longer than this between two frames that drew the held button, and the
+/// press was not seen throughout. While held, every frame asks for the next.
+const POWER_PRESS_GAP: std::time::Duration = std::time::Duration::from_millis(500);
+
 impl SdrRemoteApp {
     /// Tell the engine the "Start Thetis automatically" option when it
     /// changes. The engine decides and launches, once per client run, on the
@@ -71,23 +91,33 @@ impl SdrRemoteApp {
         use sdr_remote_logic::radio_software::{takes, RadioControl};
         let hpsdr = self.radio_is_hpsdr_rs;
         let not_taken = rust_i18n::t!("screen_not_in_hpsdr").to_string();
-        // A press that began before the button went grey (the flag comes with
-        // the first heartbeat after connecting) ends here: neither its release
-        // nor its long hold may still send.
-        if !takes(hpsdr, RadioControl::Power) {
-            self.power_press_start = None;
+        // A press ends here, and neither its release nor its long hold may
+        // still send, when it began before the button went grey (the flag
+        // comes with the first heartbeat after connecting; today both programs
+        // take Power, the gate stays for one that does not), or when the
+        // screen was not drawn throughout it: a hold left frozen on another
+        // tab must not shut down or switch when the screen comes back.
+        if let Some(press) = self.power_press {
+            if !takes(hpsdr, RadioControl::Power) || press.drawn.elapsed() > POWER_PRESS_GAP {
+                self.power_press = None;
+            }
         }
 
-        // Power toggle: click = on/off, long press (2s) = shutdown Thetis (ZZBY)
+        // Power toggle: click = on/off, long press (2 s) = shutdown (`shutdown_ex`).
+        // Where the press began with software that does not take the shutdown,
+        // a hold shows nothing and its release is a plain press.
         const SHUTDOWN_HOLD_SECS: f32 = 2.0;
-        let hold_progress = self.power_press_start
-            .map(|t| t.elapsed().as_secs_f32() / SHUTDOWN_HOLD_SECS)
+        let hold_progress = self.power_press
+            .filter(|press| press.shutdown_taken)
+            .map(|press| press.start.elapsed().as_secs_f32() / SHUTDOWN_HOLD_SECS)
             .unwrap_or(0.0);
         let shutting_down = hold_progress >= 1.0;
 
-        if shutting_down && !self.shutdown_sent {
-            self.shutdown_sent = true;
-            let _ = self.cmd_tx.send(Command::SetControl(ControlId::PowerOnOff, 2));
+        if let Some(press) = self.power_press.as_mut().filter(|_| shutting_down) {
+            if !press.shutdown_sent {
+                press.shutdown_sent = true;
+                let _ = self.cmd_tx.send(Command::SetControl(ControlId::PowerOnOff, 2));
+            }
         }
 
         let (power_color, power_label) = if shutting_down {
@@ -111,21 +141,33 @@ impl SdrRemoteApp {
             let power_taken = takes(hpsdr, RadioControl::Power);
             let response = ui.add_enabled(power_taken, btn).on_disabled_hover_text(&not_taken);
 
-            let pointer_held_on_btn = power_taken && ui.input(|i| {
-                i.pointer.primary_down()
-                    && response.rect.contains(i.pointer.interact_pos().unwrap_or(Pos2::ZERO))
-            });
+            let pointer_held_on_btn = power_taken && super::helpers::primary_down_on(ui, &response);
+            let went_down = ui.input(|i| i.pointer.primary_pressed());
 
             if pointer_held_on_btn {
-                if self.power_press_start.is_none() {
-                    self.power_press_start = Some(Instant::now());
-                    self.shutdown_sent = false;
+                let now = Instant::now();
+                match &mut self.power_press {
+                    Some(press) => press.drawn = now,
+                    // A press starts only in the frame the button goes down on
+                    // it. One that ended while the button stayed down (slid
+                    // off, or not seen throughout) does not start again by
+                    // itself: back on the button and released, it sends nothing.
+                    None if went_down => {
+                        // The software the screen names, which stays while
+                        // the link is gone: no shutdown offered to an hpsdr-rs
+                        // station whose link dropped.
+                        self.power_press = Some(PowerPress {
+                            start: now,
+                            shutdown_taken: takes(self.radio_name_is_hpsdr_rs, RadioControl::Shutdown),
+                            shutdown_sent: false,
+                            drawn: now,
+                        });
+                    }
+                    None => {}
                 }
                 ui.ctx().request_repaint();
-            } else if self.power_press_start.is_some() {
-                let was_short = !self.shutdown_sent;
-                self.power_press_start = None;
-                if was_short && !self.thetis_starting {
+            } else if let Some(press) = self.power_press.take() {
+                if !press.shutdown_sent && !self.thetis_starting {
                     let new_val = !self.power_on;
                     let _ = self.cmd_tx.send(Command::SetControl(ControlId::PowerOnOff, new_val as u16));
                 }

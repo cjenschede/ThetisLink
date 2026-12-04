@@ -118,6 +118,7 @@ data class SdrUiState(
     /** What the radio software behind the server takes (the bridge's
      *  `radio_takes_*`, from one source with the desktop); false greys it out. */
     val radioTakesPower: Boolean = true,
+    val radioTakesShutdown: Boolean = true,
     val radioTakesThetisAutostart: Boolean = true,
     val radioTakesDiversity: Boolean = true,
     /** The radio software's name ("hpsdr" or "Thetis"), from the bridge: one

@@ -31,17 +31,9 @@ impl ServerApp {
         // reach one, the button is the way in rather than a dead end: somebody
         // curious enough to click gets the answer, and the relay gets found by
         // the people who would benefit from it.
-        let unread = self.chat.unread();
-        let label = if unread > 0 {
-            format!("{} ({})", rust_i18n::t!("srv_chat"), unread)
-        } else {
-            rust_i18n::t!("srv_chat").to_string()
-        };
-        if ui
-            .small_button(label)
-            .on_hover_text(rust_i18n::t!("srv_chat_hover").to_string())
-            .clicked()
-        {
+        // The same button as on the desktop: label, unread count, selected look
+        // and hover text all come from the chat crate.
+        if self.chat.button(ui, self.show_chat_window) {
             self.show_chat_window = !self.show_chat_window;
         }
     }

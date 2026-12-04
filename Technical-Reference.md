@@ -1,10 +1,10 @@
-# ThetisLink v2.14.2: Technical Reference
+# ThetisLink v2.14.3: Technical Reference
 
 ## 1. Overview
 
 ThetisLink is a system for remote operation of a Thetis SDR receiver (whatever radio Thetis drives, reached over TCI and never addressed directly) and of up to two Yaesu transceivers (FT-991A / FTX-1) connected straight to the server, over a network connection. What a radio offers is what Thetis offers for it: RX2 and diversity need a second receiver, and the spectrum width follows the sample rate that radio can deliver. It provides bidirectional real-time audio streaming, PTT control, DDC spectrum/waterfall display, full RX2/VFO-B support, diversity, Yaesu memory channel management and radio settings editor over one encrypted QUIC connection with Opus codec.
 
-**Version:** v2.14.2 (shared version number in `sdr-remote-core::VERSION`)
+**Version:** v2.14.3 (shared version number in `sdr-remote-core::VERSION`)
 **Development language:** Rust + Kotlin (Android UI)
 **Target platform:** Windows 10/11 and Android 8+ (arm64); macOS (Intel/Apple Silicon) from source, experimental; Linux x86_64 and aarch64 (server and desktop client) as a package since v2.14.1, in development
 **Design priority:** latency > bandwidth > features
@@ -26,9 +26,20 @@ All extensions are behind the **"ThetisLink extensions"** checkbox in Setup → 
 The default IQ sample rate is 384 kHz. With ThetisLink extensions the user can choose from: 48, 96, 192, 384, 768 or **1536 kHz**, selectable per receiver via the DDC sample rate dropdown in the client.
 
 **Repos:**
-- ThetisLink: [cjenschede/ThetisLink](https://github.com/cjenschede/ThetisLink) (public release repo, tag `v2.14.2`)
+- ThetisLink: [cjenschede/ThetisLink](https://github.com/cjenschede/ThetisLink) (public release repo, tag `v2.14.3`)
 - Thetis fork: [cjenschede/Thetis](https://github.com/cjenschede/Thetis) (branch `thetislink-tl2`)
 - Original Thetis: [ramdor/Thetis](https://github.com/ramdor/Thetis)
+
+### v2.14.3 highlights
+
+**Power with hpsdr-rs.** `start;`/`stop;` also go to hpsdr-rs (newer than 0.16.0); shutting down is a control of
+its own, Shutdown, sent only to radio software that takes it. On the desktop a held button counts only on its clickable part. **The
+server's report in parts**: `ServerReportPart`, each part on a QUIC stream of its own, paced, one report at a time per server; the
+packet format is that of 2.14.2. **The relay**: limits before a hello (256 KiB per WebSocket message, 64 connections
+waiting, a clock on the handshake), a station name with a control character refused; a station registry that does not
+open stops the relay; a client without an install id is refused in registry mode; the dashboard names what it cannot read.
+**The chat** at most 32 connections at once. Relay and chat with a `Cargo.lock` of their own and SQLite 3.54.1
+(`rusqlite` 0.41.1). A program of 2.14.3 talks to one of 2.14.2, 2.14.1, 2.14.0, 2.13.1 and 2.13.2.
 
 ### v2.14.2 highlights
 
@@ -1332,7 +1343,7 @@ The server now tracks a separate **state** address-set per slot alongside the au
 
 `ServerStateFlags` gained two bits for the radio software behind the server's TCI link. The server sets them in every `HeartbeatAck`; the client's engine (`sdr_remote_logic`) reads them, for desktop and phone alike.
 
-- `RADIO_IS_HPSDR_RS = 1 << 7`: the radio software on the current TCI link is hpsdr-rs, recognised by its `app_ex` line (see [hpsdr-rs as TCI source](#hpsdr-rs-as-tci-source-v2142)). The server reads it from the link's identity, which is cleared with the link. Clients then name the radio tab after hpsdr-rs and grey out what hpsdr-rs does not take: power on/off, starting Thetis automatically, APF, auto AGC, diversity and VFO sync (`sdr_remote_logic::radio_software`).
+- `RADIO_IS_HPSDR_RS = 1 << 7`: the radio software on the current TCI link is hpsdr-rs, recognised by its `app_ex` line (see [hpsdr-rs as TCI source](#hpsdr-rs-as-tci-source-v2142)). The server reads it from the link's identity, which is cleared with the link. Clients then name the radio tab after hpsdr-rs and grey out what hpsdr-rs does not take: starting Thetis automatically, APF, auto AGC, diversity and VFO sync (`sdr_remote_logic::radio_software`). Power on/off stays (since v2.14.3: `start;`/`stop;`, which hpsdr-rs takes after 0.16.0); its long hold sends no `shutdown_ex` (`RadioControl::Shutdown`). That one is asked with the name below (`RADIO_NAMED_HPSDR_RS`, bit 8), once when the press starts, so a link that drops or a flag that changes mid-press does not turn a hold into a shutdown. On the desktop a press starts only when the button goes down on it, and a press the screen did not see throughout (another tab, or more than 500 ms between two frames) ends without sending. Only the clickable part of the button counts, also for the PTT buttons you hold (`primary_down_on`): in the scrolled tab of the radio software (Thetis or hpsdr-rs) the drawn button lies partly under the tab row, and a press there is not a press of the button.
 - `RADIO_NAMED_HPSDR_RS = 1 << 8`: the radio software the server last saw on its TCI link in this run was hpsdr-rs. This is the name the screens show while the link is down, as the server's own screen does too. While the link is up the client takes the name from bit 7; while it is down it takes bit 8, and otherwise keeps the name it last saw in this session.
 
 Both bits are absent from an older server and with Thetis; the tab is then named Thetis.
@@ -2957,6 +2968,13 @@ the station, every client of that station as a client.
 - The relay pings each peer every `KEEPALIVE_INTERVAL` (5 s) and reaps it after
   `PEER_DEAD_TIMEOUT` (15 s) without a frame or pong, so a half-open TCP
   connection cannot occupy a slot forever.
+- Before its hello is accepted a connection has `HELLO_TIMEOUT` (10 s) for the
+  WebSocket handshake and again 10 s for the hello, and no more than
+  `MAX_PENDING_HELLOS` (64) connections can be at that stage at once; the next one
+  is closed. The relay reads no WebSocket message or frame larger than
+  `WS_MAX_MESSAGE` (256 KiB), before the hello or after it; the largest real one is
+  a TLT1 frame with a full u16 payload. A hello whose station name holds a control
+  character is refused: the name goes into log lines as it came.
 
 ### 30.2 One QUIC connection through the relay
 
@@ -3144,7 +3162,8 @@ which is the one thing on it that comes from outside.
 | retention | 90 days, or sooner at 200 000 messages |
 | report | 4 MB, 100 per station per day |
 | postbox | 200 MB total, uncollected reports expire after 30 days |
-| request | 8 MB at Caddy, 8 MB in the reader |
+| request | 8 MB at Caddy, 8 MB in the reader, 10 s from accept to answer |
+| connections | 32 served at once (`MAX_CONNECTIONS`); the next one is closed |
 
 The reader's limit must stay above the report limit, and a test says so: at
 64 kB it did not, and a report longer than that was silently trimmed and then

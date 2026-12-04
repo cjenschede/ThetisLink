@@ -183,11 +183,12 @@ fn memory_copy_has_channels(copy: Option<&str>) -> bool {
     copy.is_some_and(|text| text.lines().skip(1).any(|line| !line.trim().is_empty()))
 }
 
-/// Send one blob to a set of clients, chunked, and report who took EVERY chunk.
+/// Send one text to a set of clients and report who it went to.
 ///
-/// Only a complete send counts as delivered: ticking a client off on the intent
-/// would make a failed send permanent, because the tick-list would say "done" and
-/// nothing would ever offer it again.
+/// Only a send counts as delivered: ticking a client off on the intent would make a
+/// failed send permanent, because the tick-list would say "done" and nothing would ever
+/// offer it again. A text that fits no packet is the exception: it never will, so it is
+/// said in the log and ticked off.
 fn push_blob(
     socket: &crate::tracked_socket::TrackedSocket,
     packet_type: PacketType,
@@ -196,19 +197,13 @@ fn push_blob(
 ) -> std::collections::HashSet<std::net::SocketAddr> {
     let mut delivered: std::collections::HashSet<std::net::SocketAddr> =
         targets.iter().copied().collect();
-    // UDP max ~64KB per datagram; the client reassembles on packet type.
-    for chunk in text.as_bytes().chunks(60000) {
-        let mut send_buf = Vec::with_capacity(6 + chunk.len());
-        let header = Header::new(packet_type, Flags::NONE);
-        let mut hdr_buf = [0u8; 4];
-        header.serialize(&mut hdr_buf);
-        send_buf.extend_from_slice(&hdr_buf);
-        send_buf.extend_from_slice(&(chunk.len() as u16).to_be_bytes());
-        send_buf.extend_from_slice(chunk);
-        for addr in targets {
-            if socket.try_send_to(&send_buf, *addr).is_err() {
-                delivered.remove(addr);
-            }
+    let Some(packet) = sdr_remote_core::protocol::text_packet(packet_type, text) else {
+        warn!("{:?}: {} bytes do not fit one packet, so no client gets it", packet_type, text.len());
+        return delivered;
+    };
+    for addr in targets {
+        if socket.try_send_to(&packet, *addr).is_err() {
+            delivered.remove(addr);
         }
     }
     delivered
@@ -222,14 +217,13 @@ fn push_blob(
 /// to my own client" is exactly the reasoning that puts a relay host in
 /// somebody's report.
 ///
-/// Sent in numbered parts because this is UDP and a log does not fit in a
-/// datagram. Nothing is retransmitted and nothing is acknowledged: the parts
-/// carry their own numbering, so the client can see that a transfer was
-/// incomplete and ask again. A transfer that silently lost its middle would be
-/// worse than one that failed.
-/// How often one address may ask. Building the attachment reads a 200 kB log,
-/// cleans it line by line and puts a couple of hundred datagrams on the wire;
-/// asking for that in a loop is work the server does instead of carrying audio.
+/// Sent in numbered parts, each on a QUIC stream of its own (`report_packets`). The
+/// parts carry their numbering, so a client sees that a transfer was incomplete and can
+/// ask again. A transfer that silently lost its middle would be worse than one that
+/// failed.
+/// How often one address may ask. Building the attachment reads a log of up to a
+/// megabyte, cleans it line by line and puts it on the wire; asking for that in a loop
+/// is work the server does instead of carrying audio.
 ///
 /// Long enough to be a limit, short enough that a genuine retry after a lossy
 /// transfer does not mean waiting around.
@@ -279,8 +273,8 @@ fn send_own_report(
     let done = ReportInFlight;
 
     // The expensive half runs on its own thread: building the attachment reads
-    // a 200 kB log and cleans it line by line, and the send paces a couple of
-    // hundred datagrams with deliberate pauses. The loop this is called from is
+    // a log and cleans it line by line, and the send paces its parts with
+    // deliberate pauses. The loop this is called from is
     // the one that carries audio and PTT, and it must never wait on a file.
     // The busy flag above already limits this to one thread at a time; if the
     // spawn fails, dropping the closure drops the guard and clears the flag.
@@ -397,35 +391,77 @@ fn send_own_report_inner(
         }
     }
 
-    let bytes = text.as_bytes();
-    // Small enough to cross a normal path without IP fragmentation, tunnel
-    // overhead included. The existing blob push uses 60 kB, which is fine on a
-    // LAN and a lottery over the internet.
-    const PART: usize = 1100;
-    let parts = bytes.len().div_ceil(PART).max(1);
-    if parts > u16::MAX as usize {
+    static REPORTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let Some(packets) = report_packets(text.as_bytes(), REPORTS.fetch_add(1, Ordering::Relaxed)) else {
         warn!("client {} asked for the server report, which is too large to send", addr);
         return;
-    }
-    info!("client {}: sending the server report, {} bytes in {} parts", addr, bytes.len(), parts);
+    };
+    info!("client {}: sending the server report, {} bytes in {} parts", addr, text.len(), packets.len());
+    send_report_packets(socket, addr, &packets, REPORT_PAUSE);
+}
 
-    for (i, chunk) in bytes.chunks(PART).enumerate() {
+/// What one part of the report carries at most. A part larger than one datagram
+/// travels on a QUIC stream of its own, which arrives; a datagram that finds the small
+/// queue of the audio full pushes another one out, and nobody sends it again.
+const REPORT_PART: usize = 16 * 1024;
+
+/// Between two parts. A megabyte then takes some six seconds (about 1.3 Mbit/s), well
+/// inside the wait of a client (`SERVER_REPORT_WAIT`). Without it the parts come faster
+/// than quinn takes them, and those past `MAX_STREAMS_IN_FLIGHT` are dropped. On a line
+/// slower than that nothing is dropped: the report comes in late.
+const REPORT_PAUSE: Duration = Duration::from_millis(100);
+
+/// No two reports in a row have the same number of parts, once there are this many: the
+/// number is how a client tells the parts of this report from those of the one before,
+/// which may still be on their way (`ServerReport` in sdr-remote-logic).
+const REPORT_KINDS: usize = 8;
+
+/// The report as numbered packets, all of (nearly) one size, so that no short last part
+/// falls back into a datagram. `nth` counts the reports this server made. `None` when
+/// there would be more parts than a client takes.
+fn report_packets(bytes: &[u8], nth: usize) -> Option<Vec<Vec<u8>>> {
+    let mut parts = bytes.len().div_ceil(REPORT_PART).max(1);
+    // A short report is in long before anybody can ask again.
+    if parts >= REPORT_KINDS {
+        parts += (nth % REPORT_KINDS + REPORT_KINDS - parts % REPORT_KINDS) % REPORT_KINDS;
+    }
+    if parts > sdr_remote_core::diagnose::SERVER_REPORT_MAX_PARTS {
+        return None;
+    }
+    let packet = |part: usize, chunk: &[u8]| {
         let mut buf = Vec::with_capacity(10 + chunk.len());
         let header = Header::new(PacketType::ServerReportPart, Flags::NONE);
         let mut hdr = [0u8; 4];
         header.serialize(&mut hdr);
         buf.extend_from_slice(&hdr);
-        buf.extend_from_slice(&(i as u16).to_be_bytes());
+        buf.extend_from_slice(&(part as u16).to_be_bytes());
         buf.extend_from_slice(&(parts as u16).to_be_bytes());
         buf.extend_from_slice(&(chunk.len() as u16).to_be_bytes());
         buf.extend_from_slice(chunk);
-        let _ = socket.try_send_to(&buf, addr);
-        // A pause every so often. Two hundred datagrams sent back to back
-        // overrun a receive buffer, and the ones that get dropped are dropped
-        // for no reason at all: nobody is waiting on this in a hurry.
-        if i % 16 == 15 {
-            std::thread::sleep(std::time::Duration::from_millis(2));
+        buf
+    };
+    // Part n ends where n + 1 of `parts` equal pieces end.
+    let end = |n: usize| bytes.len() * n / parts;
+    Some((0..parts).map(|n| packet(n, &bytes[end(n)..end(n + 1)])).collect())
+}
+
+/// On the report's own thread: it sleeps. Stops when the client is gone: sending to its
+/// address says nothing, and as long as this runs no other client gets a report.
+fn send_report_packets(
+    socket: &crate::tracked_socket::TrackedSocket,
+    addr: std::net::SocketAddr,
+    packets: &[Vec<u8>],
+    pause: Duration,
+) {
+    for (i, packet) in packets.iter().enumerate() {
+        if i > 0 {
+            std::thread::sleep(pause);
         }
+        if socket.auth_channel(addr).is_err() {
+            info!("client {}: gone, {} of {} parts of the server report sent", addr, i, packets.len());
+            return;
+        }
+        let _ = socket.try_send_to(packet, addr);
     }
 }
 
@@ -8174,5 +8210,138 @@ mod radio_on_air_flag_tests {
         let built = src.find("SmeterPacket { level: smeter, flags }.serialize(&mut buf_avg);").expect("the packets");
         assert!(taken < ptt && ptt < bit && bit < built);
         assert_eq!(src.matches("Flags::RADIO_ON_AIR").count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod report_tests {
+    use super::*;
+
+    /// The parts put together again by their numbers, as a client does.
+    fn put_together(packets: &[Vec<u8>]) -> Vec<u8> {
+        let mut slots: Vec<Option<Vec<u8>>> = Vec::new();
+        for packet in packets {
+            let Ok(Packet::ServerReportPart(part, parts, bytes)) = Packet::deserialize(packet) else {
+                panic!("not a part of the report")
+            };
+            slots.resize(parts as usize, None);
+            slots[part as usize] = Some(bytes);
+        }
+        slots.into_iter().flat_map(|s| s.expect("every part")).collect()
+    }
+
+    fn report(len: usize) -> Vec<u8> {
+        (0..len).map(|i| b'a' + (i % 23) as u8).collect()
+    }
+
+    /// Whatever the length: it comes back whole, every packet fits what a client
+    /// receives, and with more than one part none is small enough for a datagram.
+    #[test]
+    fn the_report_travels_in_parts_that_take_a_stream() {
+        let most = sdr_remote_core::diagnose::SERVER_REPORT_MAX_PARTS;
+        for len in [0, 1, 1100, REPORT_PART - 1, REPORT_PART, REPORT_PART + 1, 2 * REPORT_PART + 3, 8 * REPORT_PART, 1_047_071, 3_145_728] {
+            let bytes = report(len);
+            let mut before = None;
+            for nth in 0..20 {
+                let packets = report_packets(&bytes, nth).expect("a report of this size");
+                assert_eq!(put_together(&packets), bytes, "{len}");
+                for packet in &packets {
+                    assert!(packet.len() <= MAX_PACKET_SIZE, "{len}: {} B", packet.len());
+                    assert!(packets.len() == 1 || packet.len() > 8_000, "{len}: a part of {} B may be a datagram", packet.len());
+                }
+                assert!(packets.len() < REPORT_KINDS || before != Some(packets.len()), "{len}: two in a row in {} parts", packets.len());
+                before = Some(packets.len());
+            }
+        }
+        assert!(report_packets(&report(most * REPORT_PART), 0).is_some());
+        assert!(report_packets(&report(most * REPORT_PART + 1), 0).is_none());
+        // A log that grows or shrinks between two reports does not bring the number back.
+        for grown in 0..80 {
+            let sizes = [1_000_000, 1_000_000 + grown * REPORT_PART / 7 - 40 * REPORT_PART / 7];
+            for nth in 0..8 {
+                let [a, b] = [0, 1].map(|k| report_packets(&report(sizes[k]), nth + k).unwrap().len());
+                assert_ne!(a, b, "{sizes:?}, report {nth}");
+            }
+        }
+        // The largest the server makes (a log, half a previous one, the settings and the
+        // lists) is sent in half the time a client waits, and no faster than is taken.
+        let largest = sdr_remote_core::diagnose::LOG_TAIL_BYTES as usize * 3 / 2;
+        assert!(REPORT_PAUSE * (largest / REPORT_PART) as u32 <= sdr_remote_core::diagnose::SERVER_REPORT_WAIT / 2);
+        assert!(REPORT_PAUSE >= Duration::from_millis(10), "what the test over a connection proves");
+    }
+
+    /// A report of a megabyte over a real connection, twice: every part arrives, and the
+    /// datagrams sent meanwhile lose nothing to it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_whole_report_arrives_beside_the_datagrams() {
+        let (server, link) =
+            sdr_remote_quic::QuicServer::start("127.0.0.1:0".parse().unwrap(), sdr_remote_quic::Congestion::Bbr).unwrap();
+        let quic_addr = server.local_addr().unwrap();
+        let sock = Arc::new(TrackedSocket::new(server, link));
+        let mut client = sdr_remote_quic::QuicClient::start(sdr_remote_quic::Congestion::Bbr).unwrap();
+        client.uplink_tx.send((quic_addr, b"hello".to_vec())).unwrap();
+        let mut buf = [0u8; 64];
+        let (_, from) = tokio::time::timeout(Duration::from_secs(5), sock.recv_from(&mut buf)).await.expect("in time").unwrap();
+        let bytes = report(1_047_071);
+        for run in 0..2 {
+            let (to, packets) = (sock.clone(), report_packets(&bytes, run).unwrap());
+            let parts = packets.len();
+            let sender = std::thread::spawn(move || send_report_packets(&to, from, &packets, Duration::from_millis(10)));
+            // The audio: one datagram every 5 ms, as long as the report takes.
+            let to = sock.clone();
+            let audio = tokio::spawn(async move {
+                for _ in 0..100 {
+                    let _ = to.try_send_to(&[0xAB; 200], from);
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            });
+            let (mut got, mut heard) = (Vec::new(), 0);
+            while got.len() < parts || heard < 100 {
+                let (_, packet) = tokio::time::timeout(Duration::from_secs(5), client.inbound_rx.recv())
+                    .await
+                    .unwrap_or_else(|_| panic!("run {run}: {} of {parts} parts and {heard} of 100 datagrams", got.len()))
+                    .unwrap();
+                if packet.len() == 200 {
+                    heard += 1;
+                } else {
+                    got.push(packet);
+                }
+            }
+            assert_eq!(put_together(&got), bytes, "run {run}");
+            sender.join().unwrap();
+            audio.await.unwrap();
+        }
+    }
+
+    /// The client leaves halfway: the sending stops, long before its pauses are over.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_sending_stops_when_the_client_is_gone() {
+        let (server, link) =
+            sdr_remote_quic::QuicServer::start("127.0.0.1:0".parse().unwrap(), sdr_remote_quic::Congestion::Bbr).unwrap();
+        let quic_addr = server.local_addr().unwrap();
+        let sock = Arc::new(TrackedSocket::new(server, link));
+        let client = sdr_remote_quic::QuicClient::start(sdr_remote_quic::Congestion::Bbr).unwrap();
+        client.uplink_tx.send((quic_addr, b"hello".to_vec())).unwrap();
+        let mut buf = [0u8; 64];
+        let (_, from) = tokio::time::timeout(Duration::from_secs(5), sock.recv_from(&mut buf)).await.expect("in time").unwrap();
+        let (to, packets) = (sock.clone(), report_packets(&report(1_047_071), 0).unwrap());
+        let started = std::time::Instant::now();
+        let sender = std::thread::spawn(move || send_report_packets(&to, from, &packets, Duration::from_millis(500)));
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert!(!sender.is_finished(), "as long as the client is there it goes on");
+        drop(client);
+        while !sender.is_finished() && started.elapsed() < Duration::from_secs(20) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(started.elapsed() < Duration::from_secs(10), "stopped after {:?} of {} s", started.elapsed(), 32);
+    }
+
+    /// The report is sent by these two and no other way. A text pin: the thread that
+    /// does it builds the attachment from the files of a running server.
+    #[test]
+    fn the_report_is_sent_that_way() {
+        let src = sdr_remote_core::source_text::production_code(include_str!("network.rs"));
+        assert_eq!(src.matches("PacketType::ServerReportPart, Flags::NONE").count(), 1);
+        assert_eq!(src.matches("send_report_packets(socket, addr, &packets, REPORT_PAUSE);").count(), 1);
     }
 }

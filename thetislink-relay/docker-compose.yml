@@ -3,6 +3,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      # The base of this version is built again when something in it is repaired; take
+      # that one, not the one this host still has.
+      pull: true
     image: thetislink-relay:dev
     container_name: thetislink-relay
     restart: unless-stopped
@@ -47,6 +50,7 @@ services:
     build:
       context: ../thetislink-chat
       dockerfile: Dockerfile
+      pull: true
     image: thetislink-chat:dev
     container_name: thetislink-chat
     restart: unless-stopped
@@ -81,11 +85,14 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.caddy
+      pull: true
     image: thetislink-caddy:dev
     container_name: thetislink-caddy
     restart: unless-stopped
     environment:
       RELAY_DOMAIN: ${RELAY_DOMAIN:?set RELAY_DOMAIN in .env (your DuckDNS subdomain)}
+      # Which edge the Caddyfile imports: open (default) or websocket-only.
+      THETISLINK_EDGE: ${THETISLINK_EDGE:-open}
     ports:
       - "443:443"
       # Port 80 intentionally NOT mapped: taken on this shared VPS. Caddy uses the

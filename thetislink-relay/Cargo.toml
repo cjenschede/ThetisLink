@@ -17,7 +17,7 @@ tokio = { version = "1", features = ["full"] }
 tokio-tungstenite = { version = "0.24", features = ["connect"] }
 # User auth: per-station key registry. rusqlite (MIT) bundles SQLite
 # (public domain); sha2 + rand (MIT/Apache-2.0); all GPL-2.0-or-later compatible.
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.41.1", features = ["bundled"] }
 sha2 = "0.10"
 rand = "0.8"
 # Dashboard: admin login password hashing (human password -> slow KDF).

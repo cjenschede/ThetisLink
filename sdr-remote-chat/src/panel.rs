@@ -59,6 +59,32 @@ fn clock(at: i64) -> String {
 }
 
 #[cfg(test)]
+mod button_tests {
+    /// One chat button for both programs, at the top where it is in sight on every
+    /// tab: the desktop draws it in its top bar, the server in its title row, both
+    /// through `ChatPanel::button`, and neither builds a chat button of its own.
+    #[test]
+    fn both_programs_draw_the_one_chat_button_at_the_top() {
+        let client = include_str!("../../sdr-remote-client/src/ui/update.rs").replace('\r', "");
+        // Built from parts, so the theme's own scan for panels does not take this
+        // test for one.
+        let bar = &client[client.find(concat!("TopBottom", "Panel::top(\"ptt_panel\")")).expect("the top bar")..];
+        let bar = &bar[..bar.find(concat!("TopBottom", "Panel::top(\"vol_rx2_panel\")")).expect("the panel after the top bar")];
+        assert!(bar.contains("if self.chat.button(ui, self.chat_open) {"), "the desktop's chat button is not in its top bar");
+        let server_row = include_str!("../../sdr-remote-server/src/ui/update.rs").replace('\r', "");
+        let running = &server_row[server_row.find("Mode::Running => {").expect("the running screen")..];
+        assert!(running[..running.find("});").unwrap()].contains("self.render_chat_button(ui);"), "the server's chat button is not in its title row");
+        let server = include_str!("../../sdr-remote-server/src/ui/chat_window.rs");
+        assert!(server.contains("if self.chat.button(ui, self.show_chat_window) {"));
+        // The labels of the old two buttons are gone from both programs.
+        let screen = include_str!("../../sdr-remote-client/src/ui/server_screen.rs");
+        for (src, key) in [(screen, "chat_window_button"), (screen, "chat_unread_hint"), (server, "srv_chat_hover")] {
+            assert!(!src.contains(key), "{key} is still drawn by hand");
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::drawable;
     use super::{ChatPanel, ConfirmWhy, ServerSide};
@@ -360,6 +386,27 @@ impl Default for ChatPanel {
 }
 
 impl ChatPanel {
+    /// The button that opens and closes this window, one for every program that has
+    /// it (the desktop and the server): "Chat", or "Chat (N)" with the unread count,
+    /// shown as selected while the window is open (the house rule for a toggle), and
+    /// a hover text that says what the chat is and how many messages are new. Returns
+    /// whether it was clicked; the host flips its own open flag and saves it.
+    pub fn button(&self, ui: &mut egui::Ui, open: bool) -> bool {
+        let unread = self.unread();
+        let label = if unread > 0 {
+            format!("{} ({unread})", rust_i18n::t!("chat_button"))
+        } else {
+            rust_i18n::t!("chat_button").to_string()
+        };
+        let mut hover = rust_i18n::t!("chat_button_hover").to_string();
+        if unread > 0 {
+            hover = format!("{}\n{hover}", rust_i18n::t!("chat_button_unread", count = unread));
+        }
+        ui.add(egui::Button::new(RichText::new(label).strong()).selected(open))
+            .on_hover_text(hover)
+            .clicked()
+    }
+
     /// Has the operator asked for the server's log since this was last called?
     ///
     /// Taken rather than read, so the host asks once per tick of the box.

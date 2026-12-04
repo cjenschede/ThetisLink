@@ -29,6 +29,12 @@
 /// still a quarter of what a report may weigh.
 pub const LOG_TAIL_BYTES: u64 = 1024 * 1024;
 
+/// How long a client waits for the server's report, from the ask and again from the
+/// first part. The server paces its parts to be done well within it.
+pub const SERVER_REPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+/// The most parts a client takes, and so the most a server makes.
+pub const SERVER_REPORT_MAX_PARTS: usize = 4096;
+
 /// Settings that never travel, whatever else says otherwise.
 ///
 /// Checked first and it wins outright. A name matching one of these is refused

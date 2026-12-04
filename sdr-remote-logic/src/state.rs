@@ -404,15 +404,17 @@ pub struct RadioState {
     /// old servers and the default config keep RX2/VRX2 visible.
     pub rx2_present: bool,
     /// The server's radio software is hpsdr-rs, not Thetis
-    /// (`ServerStateFlags::RADIO_IS_HPSDR_RS`): the radio tab is named after
-    /// it and what hpsdr-rs does not take is greyed out. Cleared in
+    /// (`ServerStateFlags::RADIO_IS_HPSDR_RS`): what hpsdr-rs does not take is
+    /// greyed out (the name comes from the field below). Cleared in
     /// `forget_session`, so a next server with Thetis shows Thetis again.
     pub radio_is_hpsdr_rs: bool,
     /// The radio software the screens name (build 19): the last one seen while
     /// the server's TCI link was up, in this session. Not the live flag above,
     /// which the server clears when the link goes: then every screen said
     /// "Thetis" exactly when someone looked because something was not
-    /// connected. Cleared in `forget_session`, like the flag.
+    /// connected. Cleared in `forget_session`, like the flag. Also what the
+    /// autostart line and the long hold of Power ask `radio_software::takes`
+    /// with, so their grey agrees with the name.
     pub radio_name_is_hpsdr_rs: bool,
     pub thetis_starting: bool,
     /// The server raised the alarm: the drive went up while a PA may be

@@ -58,8 +58,10 @@ cargo run -p thetislink-relay -- --connect ws://203.0.113.10:18080 --station tes
 Terminal 2:
 
 ```powershell
-cargo run -p thetislink-relay -- --connect ws://203.0.113.10:18080 --station test --role client --token test-token
+cargo run -p thetislink-relay -- --connect ws://203.0.113.10:18080 --station test --role client --token test-token --instance d-test-client
 ```
+
+A client gives an install id with `--instance`; a relay with a station registry refuses a client without one.
 
 Type in either terminal. The message should appear in the other terminal. The integrated TL server/client also exchange small `TLR2` heartbeat frames so their UIs can show that a peer is present.
 

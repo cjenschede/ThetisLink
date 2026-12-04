@@ -11,6 +11,21 @@ chat_as_name:
   nl: "Je verschijnt als %{name}"
   de: "Sie erscheinen als %{name}"
   fr: "Vous apparaissez comme %{name}"
+chat_button:
+  en: "Chat"
+  nl: "Chat"
+  de: "Chat"
+  fr: "Chat"
+chat_button_hover:
+  en: "Reach other ThetisLink users, and report a problem with your log and settings."
+  nl: "Andere ThetisLink-gebruikers bereiken, en een probleem melden met je log en instellingen."
+  de: "Andere ThetisLink-Nutzer erreichen und ein Problem mit Log und Einstellungen melden."
+  fr: "Joindre d'autres utilisateurs de ThetisLink et signaler un probleme avec votre journal et vos reglages."
+chat_button_unread:
+  en: "Unread: %{count}"
+  nl: "Ongelezen: %{count}"
+  de: "Ungelesen: %{count}"
+  fr: "Non lus : %{count}"
 chat_cancel:
   en: "Cancel"
   nl: "Annuleren"

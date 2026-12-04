@@ -3598,6 +3598,42 @@ mod cw_edges_tests {
     }
 }
 
+/// A packet that carries one text (a memory list, the EX settings, a menu to set): the
+/// header, the length, the text. `None` when it does not fit what the other side
+/// receives: such a packet is dropped there whole, and whatever is sent after it, like
+/// the order to write the list to the radio, would act on the text before it.
+pub fn text_packet(packet_type: PacketType, text: &str) -> Option<Vec<u8>> {
+    if 6 + text.len() > crate::MAX_PACKET_SIZE {
+        return None;
+    }
+    let mut buf = Vec::with_capacity(6 + text.len());
+    let mut hdr = [0u8; 4];
+    Header::new(packet_type, Flags::NONE).serialize(&mut hdr);
+    buf.extend_from_slice(&hdr);
+    buf.extend_from_slice(&(text.len() as u16).to_be_bytes());
+    buf.extend_from_slice(text.as_bytes());
+    Some(buf)
+}
+
+#[cfg(test)]
+mod text_packet_tests {
+    use super::*;
+
+    /// It reads back as it was, up to the last byte that fits; one byte more is refused.
+    #[test]
+    fn a_text_fits_whole_or_is_refused() {
+        for len in [0, 1, 2_717, crate::MAX_PACKET_SIZE - 6] {
+            let text = "x".repeat(len);
+            let packet = text_packet(PacketType::YaesuMemoryData, &text).expect("it fits");
+            assert!(packet.len() <= crate::MAX_PACKET_SIZE);
+            let Ok(Packet::YaesuMemoryData(back)) = Packet::deserialize(&packet) else { panic!("a list") };
+            assert_eq!(back, text);
+        }
+        assert!(text_packet(PacketType::YaesuMemoryData2, &"x".repeat(crate::MAX_PACKET_SIZE - 5)).is_none());
+        assert!(text_packet(PacketType::YaesuMemoryData2, &"x".repeat(70_000)).is_none());
+    }
+}
+
 pub enum Packet {
     Audio(AudioPacket),
     Heartbeat(Heartbeat),

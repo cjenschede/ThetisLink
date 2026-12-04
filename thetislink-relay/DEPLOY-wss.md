@@ -17,12 +17,16 @@ The relay itself keeps running plain `ws` internally; Caddy terminates TLS in fr
 - Port **443** reachable from the internet (firewall open). Port 80 is not needed.
 - Docker + Docker Compose.
 - The `thetislink-relay/` directory on the VPS with the current files:
-  the WHOLE `src/` (`main.rs`, `store.rs`, `admin_api.rs`; upload the directory, not
-  hand-picked files, or a rebuild silently uses stale code), `Cargo.toml`, `Dockerfile`,
-  `Dockerfile.caddy`, `docker-compose.yml`, `Caddyfile`, `.env`. (The Caddyfile is baked
+  the WHOLE `src/` (upload the directory, not hand-picked files, or a rebuild silently
+  uses stale code), `Cargo.toml`, `Cargo.lock` (the build is `--locked` and refuses to
+  start without it), `Dockerfile`, `Dockerfile.caddy`, `.dockerignore`,
+  `docker-compose.yml`, `Caddyfile`, `.env`. (The Caddyfile is baked
   into a small Caddy image via `Dockerfile.caddy` (not bind-mounted) so single-file
   mount quirks can't bite.) Easiest: upload `release/thetislink-relay-source.tar.gz` and
   `tar xzf` it over the directory so every source file is guaranteed current.
+- Only when the chat service runs too (`COMPOSE_PROFILES=chat`): the `thetislink-chat/`
+  directory beside it, with the whole `src/`, `Cargo.toml`, `Cargo.lock` and `Dockerfile`.
+  The compose builds it from there; the relay archive does not carry it.
 
 ## 3. Configure
 
@@ -40,6 +44,16 @@ docker compose logs -f
 ```
 Watch the Caddy log: it should obtain a certificate for your domain within ~30s
 ("certificate obtained successfully"). The relay logs "listening on 0.0.0.0:18080".
+
+**Optional: only WebSocket at the edge.** With `THETISLINK_EDGE=websocket-only` in `.env`,
+Caddy passes only a WebSocket upgrade on to the relay and closes every other request
+(`/.env`, `/phpinfo.php`, a bare `GET /`) itself, so internet scanners never reach the
+relay. `/chat` and `/admin` are not affected. Unset (or `open`) sends everything that is
+not `/chat` or `/admin` to the relay. Rebuild Caddy after changing it:
+`docker compose up -d --build caddy`. Any other value stops Caddy from starting, and
+with it every route (Caddy carries all TLS): `docker compose logs caddy` then says
+`File to import not found: edge-...`. Correct or remove the line in `.env` and run the
+same command again.
 
 ## 5. Point the clients at wss://
 

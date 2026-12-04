@@ -14,6 +14,60 @@ hardware notes, see `Technical-Reference.md` and `User-Manual-EN.md`
 
 ---
 
+## [2.14.3] 2026-12-04 (Power with hpsdr-rs, a sturdier relay, and the security updates of the dependencies)
+
+> **Who this release changes things for.** **Anyone who runs hpsdr-rs**: Power on/off now works with it, and shutting the
+> program down is a control of its own that hpsdr-rs does not take. **Anyone who sends a problem report**: a long report
+> from the server now arrives whole. **Anyone who hosts a relay**: the relay and the chat set limits before a station signs
+> in, the relay stops instead of going on without its station registry, and the dashboard says what it cannot read.
+> **Everyone**: dependencies with a published security advisory are updated (see Security below), and
+> [SECURITY.md](https://github.com/cjenschede/ThetisLink/security/policy) says how to report a vulnerability.
+>
+> **Works with 2.14.2, 2.14.1, 2.14.0, 2.13.1 and 2.13.2, in both directions.** A server's report goes out in the same
+> parts an older client already reads, and every client since 2.7.0 sends the install id a relay with a registry asks for.
+>
+> **Thetis.** Unchanged: stock Thetis v2.10.3.15 suffices, and the fork **PA3GHM TL2-18** still applies.
+>
+> **Going back to 2.14.2 works.** This release saves no new settings.
+
+### hpsdr-rs
+- **Power** switches hpsdr-rs on and off (an hpsdr-rs newer than 0.16.0). This is in the 2.14.3 desktop client and app; a
+  server of 2.14.2 already passes it on.
+- Shutting the program down by holding Power is a control of its own, **Shutdown**. hpsdr-rs does not take it, so the long
+  hold shuts nothing down there, and letting go still switches Power. Whether a long hold shuts down is decided once, when
+  the press starts.
+
+### Problem reports
+- The server's report travels in parts, each on a QUIC stream of its own, paced, so a long report no longer gets lost on the
+  way to the client. Two reports cannot mix on a slow line, and the sending stops when the client is gone.
+
+### Relay and chat (for whoever hosts one)
+- Limits before a station signs in: at most 256 KiB per WebSocket message, at most 64 connections waiting, and a time limit
+  on the handshake. A station name with a control character is refused. The chat serves at most 32 connections at once.
+- A station registry that does not open stops the relay instead of falling back to the shared token, and the start line
+  names the number of stations. A client without an install id is refused when the relay runs with a registry.
+- The dashboard says what it cannot read (a figure as unknown per station, an error instead of an empty list), never
+  answers a failed write as done, and does not let you edit limits it cannot read.
+- One Caddyfile for every relay, with the edge chosen by `THETISLINK_EDGE`. The relay and the chat have a lock file of
+  their own, with the same versions as the rest of ThetisLink.
+- SQLite 3.54.1 in the relay and the chat.
+
+### Other
+- The **Chat** button sits at the top on the desktop and on the server.
+- On the desktop a held button (Power, and the three PTT buttons in hold mode) counts only while the pointer is on its
+  clickable part, and a Power press that ended while the screen did not see it sends nothing on release.
+
+### Security
+- Dependencies that had a published security advisory (RustSec) in 2.14.2, updated or removed in this release:
+  - `cookie` updated from 0.18.1 to 0.18.3: RUSTSEC-2026-0594 (Private cookie nonces can repeat in processes that fork).
+  - `libsqlite3-sys` updated from 0.30.1 to 0.39.1: RUSTSEC-2026-0459 (`libsqlite3-sys` via C SQLite CVE-2026-119375).
+  - `quinn-proto` updated from 0.11.14 to 0.11.19: RUSTSEC-2026-0185 (Remote memory exhaustion in quinn-proto from unbounded out-of-order stream reassembly); RUSTSEC-2026-0338 (Remote peer can panic quinn-proto with zero-length STREAM frames during unordered reads); RUSTSEC-2026-0339 (Unbounded growth of pending connection ID retirements in quinn-proto); RUSTSEC-2026-0340 (Peer minimum ACK delay can panic quinn-proto when ACK_FREQUENCY transmission is enabled); RUSTSEC-2026-0342 (Zero-length DATAGRAM frames bypass the receive buffer limit in quinn-proto); RUSTSEC-2026-0523 (MAX_STREAM_DATA frame can open streams beyond the stream limit); RUSTSEC-2026-0524 (Long Retry token can panic or exhaust memory in a QUIC client).
+  - `quinn-udp` updated from 0.5.14 to 0.5.16: RUSTSEC-2026-0538 (Receive loop can spin after a truncated datagram).
+  - `rustls` updated from 0.23.45 to 0.23.46: RUSTSEC-2026-0346 (`Debug` impls for client session values expose TLS secrets); RUSTSEC-2026-0347 (Buffered application data sent to outer server after ECH rejection); RUSTSEC-2026-0348 (Brotli certificate decompression can allocate up to 1 GiB before authentication); RUSTSEC-2026-0349 (Unauthenticated ServerHello can downgrade later connections to classical key exchange).
+- `quinn-proto`, `quinn-udp` and `rustls` carry every ThetisLink connection (QUIC) of the server, the desktop client and the app, and `cookie` is in the desktop client: update those three. `libsqlite3-sys` (SQLite) is in the relay and the chat only: rebuild a relay you host.
+
+---
+
 ## [2.14.2] 2026-11-28 (hpsdr-rs by its own name, the live buffers, the tuners from a client, and the chat count per station)
 
 > **Who this release changes things for.** **Anyone who runs hpsdr-rs instead of Thetis**: ThetisLink now knows it by

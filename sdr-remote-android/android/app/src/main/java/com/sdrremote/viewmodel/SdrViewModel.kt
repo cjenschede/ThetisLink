@@ -39,9 +39,6 @@ import uniffi.sdr_remote.SdrBridge
 
 private const val TAG = "SdrViewModel"
 
-/** ControlId::PowerOnOff in protocol.rs - value 1 = power on / launch Thetis. */
-private const val CONTROL_POWER = 0x02
-
 /** That a preset was loaded for a radio - by a headset change, a radio change,
  *  the start, or the operator's choice. A signal and not the values: the Yaesu
  *  screen reads the stored settings when it sees one, so a load older than a slider
@@ -738,6 +735,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         thetisConfigured = s.thetisConfigured,
                         thetisStarting = s.thetisStarting,
                         radioTakesPower = s.radioTakesPower,
+                        radioTakesShutdown = s.radioTakesShutdown,
                         radioTakesThetisAutostart = s.radioTakesThetisAutostart,
                         radioTakesDiversity = s.radioTakesDiversity,
                         radioSoftwareName = s.radioSoftwareName,

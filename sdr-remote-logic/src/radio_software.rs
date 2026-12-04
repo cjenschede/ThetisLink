@@ -6,13 +6,19 @@
 //! apart. The server says it with `ServerStateFlags::RADIO_IS_HPSDR_RS`
 //! (`RadioState::radio_is_hpsdr_rs`); absent is Thetis.
 
-/// A control on the radio tab whose command not every radio software takes.
-/// Controls that both take are not listed: they need no question.
+/// A control on the radio tab whose command not every radio software takes,
+/// or did not in an earlier version (`Power`: hpsdr-rs takes it since after
+/// 0.16.0). Controls that every one takes are not listed: they need no
+/// question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RadioControl {
-    /// Power on/off and the long press that shuts the program down
-    /// (`START;`/`STOP;`, launching `Thetis.exe`, `shutdown_ex;`).
+    /// Power on/off with a short press (`START;`/`STOP;`, or launching
+    /// `Thetis.exe` when no radio software is connected).
     Power,
+    /// The long press on Power that shuts the program down (`shutdown_ex;`).
+    /// Both clients ask with the software the screens name, and once, when
+    /// the press starts.
+    Shutdown,
     /// Starting Thetis when the client starts (it presses Power).
     ThetisAutostart,
     /// `rx_apf_enable`, RX1 and RX2.
@@ -27,8 +33,9 @@ pub enum RadioControl {
 }
 
 impl RadioControl {
-    pub const ALL: [RadioControl; 6] = [
+    pub const ALL: [RadioControl; 7] = [
         RadioControl::Power,
+        RadioControl::Shutdown,
         RadioControl::ThetisAutostart,
         RadioControl::Apf,
         RadioControl::AutoAgc,
@@ -38,15 +45,18 @@ impl RadioControl {
 }
 
 /// Whether the radio software takes this control. Thetis takes them all.
-/// For hpsdr-rs read in its TCI server (1d9619c, 2026-11-24): none of these
-/// is handled; APF and auto AGC are only reported as off at connect. The
-/// match has no catch-all, so a new control must be decided here.
+/// For hpsdr-rs read in its TCI server (a163a2b, 2026-11-29): it takes
+/// `start;`/`stop;` and reports `start;` or `stop;` at connect; `shutdown_ex`
+/// and the rest are not handled, and APF and auto AGC are only reported as
+/// off at connect. The match has no catch-all, so a new control must be
+/// decided here.
 pub fn takes(radio_is_hpsdr_rs: bool, control: RadioControl) -> bool {
     if !radio_is_hpsdr_rs {
         return true;
     }
     match control {
-        RadioControl::Power => false,
+        RadioControl::Power => true,
+        RadioControl::Shutdown => false,
         RadioControl::ThetisAutostart => false,
         RadioControl::Apf => false,
         RadioControl::AutoAgc => false,
@@ -70,11 +80,12 @@ mod tests {
     fn all_holds_every_control_once() {
         let place = |c: RadioControl| match c {
             RadioControl::Power => 0,
-            RadioControl::ThetisAutostart => 1,
-            RadioControl::Apf => 2,
-            RadioControl::AutoAgc => 3,
-            RadioControl::Diversity => 4,
-            RadioControl::VfoSync => 5,
+            RadioControl::Shutdown => 1,
+            RadioControl::ThetisAutostart => 2,
+            RadioControl::Apf => 3,
+            RadioControl::AutoAgc => 4,
+            RadioControl::Diversity => 5,
+            RadioControl::VfoSync => 6,
         };
         for (i, c) in RadioControl::ALL.iter().enumerate() {
             assert_eq!(place(*c), i, "{c:?}");
@@ -108,6 +119,7 @@ mod tests {
         let asked_in = |c: RadioControl| -> (&str, Option<&str>) {
             match c {
                 RadioControl::Power => (thetis_screen, Some(bridge)),
+                RadioControl::Shutdown => (thetis_screen, Some(bridge)),
                 RadioControl::ThetisAutostart => (thetis_screen, Some(bridge)),
                 RadioControl::Apf => (thetis_screen, None),
                 RadioControl::AutoAgc => (thetis_screen, None),
@@ -135,26 +147,80 @@ mod tests {
     }
 
     /// A press that began before the flag came (the first heartbeat after
-    /// connecting) sends nothing once the button is grey, and a diversity left
-    /// on by an earlier program opens no null search. egui and Compose have no
-    /// harness here, so these pin that and where; the field shows the rest.
+    /// connecting) sends nothing once the button is grey, a hold shuts down
+    /// only as decided when the press began (a flag that falls mid-press
+    /// changes nothing), a press the desktop screen did not see throughout
+    /// sends nothing, and a diversity left on by an earlier program opens no
+    /// null search. On the desktop a press also starts only in the frame the
+    /// button goes down on it, so one that ended while the button stayed down
+    /// sends nothing on release; only the clickable part of the button counts
+    /// (not the rect under the tab row of the scrolled tab); a long hold sends
+    /// the shutdown once and shows it; and a held button asks for the next
+    /// frame. egui and Compose have no harness here, so these pin that and
+    /// where; the field shows the rest.
     #[test]
     fn a_control_that_turns_grey_mid_press_sends_nothing() {
         let desktop = include_str!("../../sdr-remote-client/src/ui/thetis_screen.rs");
-        let cancel = desktop.find("if !takes(hpsdr, RadioControl::Power) {\n            self.power_press_start = None;\n        }")
+        let cancel = desktop.find("if let Some(press) = self.power_press {\n            if !takes(hpsdr, RadioControl::Power) || press.drawn.elapsed() > POWER_PRESS_GAP {\n                self.power_press = None;")
             .expect("the desktop drops a running press");
-        let hold = desktop.find("let hold_progress = self.power_press_start").expect("the hold");
+        let hold = desktop.find("let hold_progress = self.power_press\n").expect("the hold");
         assert!(cancel < hold, "before the hold and the release read the press");
+        assert!(desktop.contains("let hold_progress = self.power_press\n            .filter(|press| press.shutdown_taken)"),
+            "the hold reads what the press decided");
+        assert_eq!(desktop.matches("shutdown_taken: takes(self.radio_name_is_hpsdr_rs, RadioControl::Shutdown),").count(), 1,
+            "decided once, at the start, with the software the screen names");
+        assert_eq!(desktop.matches("Some(press) => press.drawn = now,").count(), 1, "every frame that draws the held button");
+        assert_eq!(desktop.matches("press.drawn = now").count(), 1, "and nowhere else, so a press can still end");
+        assert!(desktop.find("Some(press) => press.drawn = now,").unwrap() > cancel, "after the check that ends it");
+        assert!(desktop.contains("const POWER_PRESS_GAP: std::time::Duration = std::time::Duration::from_millis(500);"));
+        // A press that ended while the button stayed down does not start again
+        // by itself, so its release sends nothing; one press is one decision.
+        assert!(desktop.contains("let went_down = ui.input(|i| i.pointer.primary_pressed());"), "the frame the button goes down");
+        assert_eq!(desktop.matches("None if went_down => {").count(), 1);
+        assert_eq!(desktop.matches("shutdown_sent: false,").count(), 1, "a new press has sent nothing");
+        assert!(desktop.contains("} else if let Some(press) = self.power_press.take() {\n                if !press.shutdown_sent && !self.thetis_starting {"),
+            "the release reads its own press");
+        // Only a pointer on the clickable part of a button that is taken (the
+        // helper itself is pinned in the client, with every held button).
+        assert!(desktop.contains("let pointer_held_on_btn = power_taken && super::helpers::primary_down_on(ui, &response);"),
+            "the clickable part of a button that is taken");
+        // The long hold sends the shutdown once, and shows it.
+        assert!(desktop.contains("if !press.shutdown_sent {\n                press.shutdown_sent = true;\n                let _ = self.cmd_tx.send(Command::SetControl(ControlId::PowerOnOff, 2));"),
+            "once per press, not every frame after 2 s");
+        assert!(desktop.contains("let (power_color, power_label) = if shutting_down {\n            (Color32::from_rgb(200, 0, 0), rust_i18n::t!(\"screen_shutdown\").to_string())"),
+            "the button says it shut down");
+        // A held button asks for the next frame, so a still mouse keeps the
+        // press seen within POWER_PRESS_GAP.
+        assert!(desktop.contains("                    None => {}\n                }\n                ui.ctx().request_repaint();\n            } else if let Some(press) = self.power_press.take() {"),
+            "the held branch repaints");
         let phone = include_str!("../../sdr-remote-android/android/app/src/main/java/com/sdrremote/ui/components/RadioControls.kt");
         assert!(phone.contains("LaunchedEffect(holdingPower, radioTakesPower) {\n                if (!radioTakesPower) {\n                    holdingPower = false"));
-        assert!(phone.contains("if (currentTakesPower && !wasShutdown && holdMs < 1500"));
+        assert!(phone.contains("holdTakesShutdown = currentTakesShutdown\n                        holdingPower = true"),
+            "the phone decides when the press starts");
+        assert!(phone.contains("} else if (holdingPower && holdTakesShutdown) {"), "a hold sends no shutdown where it is not taken");
+        assert!(phone.contains("val holdShown = holdingPower && holdTakesShutdown"));
+        assert!(phone.contains("if (currentTakesPower && !wasShutdown && (holdMs < 1500 || !holdTakesShutdown)"));
+        let bridge = include_str!("../../sdr-remote-android/src/bridge.rs");
+        assert!(bridge.contains("radio_takes_shutdown: sdr_remote_logic::radio_software::takes(\n                s.radio_name_is_hpsdr_rs,"),
+            "the phone asks with the software the screen names");
+        let view_model = include_str!("../../sdr-remote-android/android/app/src/main/java/com/sdrremote/viewmodel/SdrViewModel.kt");
+        assert!(view_model.contains("radioTakesShutdown = s.radioTakesShutdown"), "the field reaches the screen");
         assert!(phone.contains("AnimatedVisibility(visible = diversityEnabled && radioTakesDiversity)"));
     }
 
     #[test]
-    fn hpsdr_rs_greys_out_what_it_does_not_take() {
+    fn hpsdr_rs_takes_power_and_greys_out_the_rest() {
         for c in RadioControl::ALL {
-            assert!(!takes(true, c), "{c:?}: hpsdr-rs 1d9619c does not handle it");
+            let expected = match c {
+                RadioControl::Power => true,
+                RadioControl::Shutdown
+                | RadioControl::ThetisAutostart
+                | RadioControl::Apf
+                | RadioControl::AutoAgc
+                | RadioControl::Diversity
+                | RadioControl::VfoSync => false,
+            };
+            assert_eq!(takes(true, c), expected, "{c:?}: as read in hpsdr-rs a163a2b");
         }
         assert_eq!(tab_name(true), "hpsdr");
     }

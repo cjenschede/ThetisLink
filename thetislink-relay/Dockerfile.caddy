@@ -1,5 +1,8 @@
 # Bake the Caddyfile into a small Caddy image instead of bind-mounting a single file
 # (single-file bind mounts are fragile on some Docker hosts; ENOTDIR on start).
 # RELAY_DOMAIN is still substituted at runtime from the compose environment.
-FROM caddy:2
+FROM caddy:2.11.9
+# The packages of the base, as repaired on this day; see the Dockerfile of the relay.
+ARG PACKAGES_AS_OF=2026-12-01
+RUN echo "packages as of $PACKAGES_AS_OF" && apk upgrade --no-cache
 COPY Caddyfile /etc/caddy/Caddyfile

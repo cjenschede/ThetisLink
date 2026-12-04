@@ -19,6 +19,7 @@ pub mod loss_window;
 pub mod measure;
 pub mod path_name;
 pub mod radio_software;
+pub mod server_report;
 pub mod session_intent;
 pub mod sidetone;
 pub mod thetis_streams;

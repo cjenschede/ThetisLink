@@ -578,10 +578,7 @@ impl eframe::App for SdrRemoteApp {
                             .latching_press(sdr_remote_logic::ptt_intent::PttSource::Mouse, resampled);
                     }
                 } else {
-                    let pointer_on_btn = ui.input(|i| {
-                        i.pointer.primary_down()
-                            && response.rect.contains(i.pointer.interact_pos().unwrap_or(Pos2::ZERO))
-                    });
+                    let pointer_on_btn = super::helpers::primary_down_on(ui, &response);
                     self.thetis_latches = self
                         .thetis_latches
                         .hold(sdr_remote_logic::ptt_intent::PttSource::Mouse, pointer_on_btn, resampled);
@@ -734,6 +731,14 @@ impl eframe::App for SdrRemoteApp {
                         ui.colored_label(Color32::RED, line);
                     }
                 }
+                // The chat, at the right end of the bar, so it is in sight on every
+                // tab: the same button as on the server (ChatPanel::button).
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if self.chat.button(ui, self.chat_open) {
+                        self.chat_open = !self.chat_open;
+                        self.save_ptt_config();
+                    }
+                });
             });
             // The panel's edge, as `rule` (its own border line is off).
             super::helpers::rule(ui);

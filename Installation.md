@@ -1,10 +1,10 @@
-# ThetisLink v2.14.2: Installation Guide
+# ThetisLink v2.14.3: Installation Guide
 
 ThetisLink is a remote control application for Thetis: audio, spectrum, PTT and full radio control over the network via TCI WebSocket. Whatever radio Thetis drives is the radio you operate: see the compatibility note below.
 
 **Compatibility:** ThetisLink talks over TCI WebSocket to the SDR program (**Thetis**, or **hpsdr-rs**, still in development, see 2.9) and not directly to the SDR hardware. With Thetis it therefore works with any SDR device supported by **Thetis v2.10.3.15** (official release by ramdor): both HPSDR Protocol 1 (Hermes, Angelia, Orion) and HPSDR Protocol 2 (ANAN-7000DLE, ANAN-8000DLE, ANAN-G2, Hermes-Lite 2, etc.). Optional: Yaesu FT-991A / FTX-1 as a second radio (via COM port).
 
-**PA3GHM Thetis fork (optional, recommended for TL2 extensions):** ThetisLink v2.14.2 works fine with stock Thetis v2.10.3.15 over TCI alone: no separate CAT TCP connection is required. The PA3GHM fork is an **optional** drop-in replacement that adds ThetisLink-specific TL2 `_ex` extensions on top of stock Thetis: extended IQ bandwidth up to 1536 kHz (vs the 384 kHz stock cap), `tci_caps_ex` capability broadcast, server-side CTUN auto-recenter (`auto_recenter_ex`), filter-preset and per-RX DDC-rate push notifications, and diversity auto-null with live circle broadcast. All extensions sit behind the **"ThetisLink extensions"** checkbox in Thetis and are disabled by default; with the checkbox unchecked the TCI behaviour of stock v2.10.3.15 is preserved, apart from a few fixes of defects in standard Thetis that always apply (see the fork's release notes). Note that the fork does carry its own build tag, release notes and About metadata. See the User Manual (`User-Manual-EN.md`) for details.
+**PA3GHM Thetis fork (optional, recommended for TL2 extensions):** ThetisLink v2.14.3 works fine with stock Thetis v2.10.3.15 over TCI alone: no separate CAT TCP connection is required. The PA3GHM fork is an **optional** drop-in replacement that adds ThetisLink-specific TL2 `_ex` extensions on top of stock Thetis: extended IQ bandwidth up to 1536 kHz (vs the 384 kHz stock cap), `tci_caps_ex` capability broadcast, server-side CTUN auto-recenter (`auto_recenter_ex`), filter-preset and per-RX DDC-rate push notifications, and diversity auto-null with live circle broadcast. All extensions sit behind the **"ThetisLink extensions"** checkbox in Thetis and are disabled by default; with the checkbox unchecked the TCI behaviour of stock v2.10.3.15 is preserved, apart from a few fixes of defects in standard Thetis that always apply (see the fork's release notes). Note that the fork does carry its own build tag, release notes and About metadata. See the User Manual (`User-Manual-EN.md`) for details.
 
 **Disclaimer:** This software controls radio transmitters. Use at your own risk. The author is not responsible for damage to equipment, interference or violations of regulations resulting from the use of this software. Verify all safety features (PTT timeout, power limits) before transmitting.
 
@@ -18,7 +18,7 @@ The two Linux packages are separate downloads beside the ZIP (see 2.9).
 |------|-------------|
 | ThetisLink-Server.exe | ThetisLink Server: runs on the PC alongside Thetis |
 | ThetisLink-Client.exe | ThetisLink Desktop Client: Windows |
-| ThetisLink-2.14.2.apk | ThetisLink Android Client: phone/tablet |
+| ThetisLink-2.14.3.apk | ThetisLink Android Client: phone/tablet |
 | Installation.md, Installation.pdf | Installation guide (English, this document) |
 | User-Manual-EN.md, User-Manual-EN.pdf | User manual (English) |
 | Technical-Reference.md, Technical-Reference.pdf | Technical reference (English) |
@@ -130,7 +130,7 @@ No administrator rights required for the ThetisLink Server or ThetisLink Clients
 
 ### 1.0 Installing the PA3GHM Thetis fork (recommended)
 
-The PA3GHM fork is a modified version of Thetis with ThetisLink-specific extensions. **ThetisLink v2.14.2 works best with Thetis-fork build PA3GHM TL2-18**, released together with ThetisLink v2.13.0. Earlier fork builds also work, with fewer fork-only features; stock Thetis v2.10.3.15 remains the fallback. Installation:
+The PA3GHM fork is a modified version of Thetis with ThetisLink-specific extensions. **ThetisLink v2.14.3 works best with Thetis-fork build PA3GHM TL2-18**, released together with ThetisLink v2.13.0. Earlier fork builds also work, with fewer fork-only features; stock Thetis v2.10.3.15 remains the fallback. Installation:
 
 1. First install the official **Thetis v2.10.3.15** using the standard installer (if you have not already done so)
 2. Download `Thetis.exe` and `ChannelMaster.dll` from the PA3GHM fork: **release `TL2-18`** at [cjenschede/Thetis](https://github.com/cjenschede/Thetis/releases) (branch `thetislink-tl2`)
@@ -295,14 +295,14 @@ Later changes to the server settings are kept by clicking **Save & Start** again
 ### 2.9 Server and client on Linux (a download since v2.14.1, in development)
 
 The server and the desktop client also run on Linux. Since v2.14.1 there is a package per architecture beside the ZIP on
-the Releases page: `ThetisLink-2.14.2-linux-x86_64.tar.gz` for a PC and `ThetisLink-2.14.2-linux-aarch64.tar.gz` for
+the Releases page: `ThetisLink-2.14.3-linux-x86_64.tar.gz` for a PC and `ThetisLink-2.14.3-linux-aarch64.tar.gz` for
 64-bit ARM, such as a Raspberry Pi 4 or 5 with the 64-bit system (`uname -m` says `aarch64`; on a 32-bit system the
 programs do not start). They need glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Raspberry Pi OS 12 (64-bit) or newer.
 Download the package with the browser on the machine itself, or copy it there.
 
 ```
-tar xzf ThetisLink-2.14.2-linux-aarch64.tar.gz
-cd ThetisLink-2.14.2-linux-aarch64
+tar xzf ThetisLink-2.14.3-linux-aarch64.tar.gz
+cd ThetisLink-2.14.3-linux-aarch64
 ./ThetisLink-Server
 ```
 
@@ -392,14 +392,14 @@ When the server itself runs on the Thetis PC, its window has two tabs: **Status*
 > information in Settings.
 
 **Via file manager:**
-1. Copy `ThetisLink-2.14.2.apk` to your phone (USB, email, or cloud)
+1. Copy `ThetisLink-2.14.3.apk` to your phone (USB, email, or cloud)
 2. Open the APK file on the phone
 3. Allow "Install from unknown sources" if prompted
 4. Install
 
 **Via ADB** (with USB debugging enabled):
 ```
-adb install ThetisLink-2.14.2.apk
+adb install ThetisLink-2.14.3.apk
 ```
 
 ### 4.2 Connecting: guided setup wizard

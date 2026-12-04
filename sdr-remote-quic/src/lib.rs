@@ -81,8 +81,10 @@ pub const MAX_STREAM_PACKET: usize = 128 * 1024;
 pub const CONNECT_BACKLOG: usize = 32;
 /// Large packets (streams) in flight per connection. On a connection that has
 /// stopped moving, each would wait for credit with its own copy of the packet
-/// until the 30 s silence limit; past this many a new one is dropped instead -
-/// what travels on streams (spectrum, lists) is sent again.
+/// until the 30 s silence limit; past this many a new one is dropped instead. The
+/// spectrum and the lists are sent again; the parts of a report are not, and are paced
+/// so as not to get here. (A packet counts until quinn has taken it, and that is at once
+/// while quinn's own send window, 10 MB, has room: on a slow line it waits there.)
 pub const MAX_STREAMS_IN_FLIGHT: usize = 16;
 
 /// Queue `packet` while a connection is made: at most [`CONNECT_BACKLOG`], the

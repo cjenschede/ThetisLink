@@ -38,6 +38,24 @@ pub(crate) fn yaesu_mic_gain_slider(ui: &mut egui::Ui, stored: &mut f32) -> (boo
     (changed, done)
 }
 
+/// Whether the primary button is held down on the clickable part of this
+/// button, for a button that acts while held (PTT, the long press of Power).
+/// The clickable part, not the drawn rect: in a scrolled tab that rect slides
+/// under the tab row, and a press there is not a press of this button. No
+/// pointer is no press. Every held button on the desktop asks here.
+///
+/// A greyed-out button that is held still counts as held, on purpose: a held
+/// control keeps asking to transmit, is refused while the transmitter is not
+/// free and transmits when it is (see `PttIntent::want_tx`, which says why).
+/// Reading grey as "let go" also ended the wait for a fresh press, and a Yaesu
+/// that lost its USB during an over then keyed again every three seconds.
+pub(crate) fn primary_down_on(ui: &egui::Ui, response: &egui::Response) -> bool {
+    ui.input(|i| {
+        i.pointer.primary_down()
+            && i.pointer.interact_pos().map_or(false, |pos| response.interact_rect.contains(pos))
+    })
+}
+
 /// Mouse-wheel support for a slider. Call this right AFTER `ui.add(slider)`
 /// with the slider's Response and the same value/range: while the pointer is
 /// over the slider, one wheel notch moves the value by `step` (clamped to
@@ -424,12 +442,14 @@ pub(crate) fn render_freq_scroll(ui: &mut egui::Ui, hz: u64) -> Option<i64> {
                     .map_or(true, |p| p.y < label.rect.center().y);
                 scroll_step = Some(if up { step } else { -step });
             }
-            if let Some(pos) = pointer_pos {
-                if label.rect.contains(pos) {
-                    pointer_over_digit = true;
-                    if scroll_y != 0.0 {
-                        scroll_step = Some(if scroll_y > 0.0 { step } else { -step });
-                    }
+            // The wheel on a digit: asked of egui, as the hover cue above is, and
+            // not of the drawn rect. In a scrolled tab that rect slides under the
+            // tab row (or under the PTT bar of a Yaesu window), and a wheel there
+            // stepped a digit nobody could see.
+            if label.hovered() {
+                pointer_over_digit = true;
+                if scroll_y != 0.0 {
+                    scroll_step = Some(if scroll_y > 0.0 { step } else { -step });
                 }
             }
             digit_idx += 1;
@@ -775,6 +795,59 @@ mod popout_tests {
                 content(self, ctx);").count(),
             1
         );
+    }
+}
+
+#[cfg(test)]
+mod held_button_tests {
+    /// Every button that acts while held asks `primary_down_on`, so none reads
+    /// the drawn rect (which in a scrolled tab slides under the tab row) or
+    /// takes "no pointer" for a place. Counted over every source file of the
+    /// client and the server, so a held button added elsewhere is seen too.
+    #[test]
+    fn every_held_button_asks_the_clickable_part() {
+        fn walk(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, files);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    files.push(path);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        walk(&root.join("src"), &mut files);
+        let client_files = files.len();
+        walk(&root.join("../sdr-remote-server/src"), &mut files);
+        assert!(client_files >= 40 && files.len() > client_files + 10, "only {} source files found", files.len());
+        // The other crates that draw with egui: a shared widget belongs in the
+        // theme, and the chat button is drawn by the chat crate for both programs.
+        for other in ["../sdr-remote-theme/src", "../sdr-remote-layout/src", "../sdr-remote-chat/src"] {
+            let before = files.len();
+            walk(&root.join(other), &mut files);
+            assert!(files.len() > before, "no source files in {other}");
+        }
+        // Built from parts, so this test's own lines do not hold them.
+        let count = |needle: &str| -> usize {
+            files.iter().map(|f| std::fs::read_to_string(f).unwrap().matches(needle).count()).sum()
+        };
+        assert_eq!(count(concat!("pointer.primary", "_down()")), 1, "a held button that reads the pointer itself");
+        assert_eq!(count(concat!("unwrap_or(", "Pos2::ZERO)")), 0, "no pointer taken for a place");
+        assert_eq!(count(concat!("unwrap_or(egui::", "Pos2::ZERO)")), 0, "no pointer taken for a place");
+        assert_eq!(count(concat!("helpers::primary_down_on(", "ui, &response)")), 4,
+            "Power, the Thetis PTT and the PTT of both Yaesu radios");
+        let helpers = include_str!("helpers.rs").replace('\r', "");
+        assert!(helpers.contains(concat!("    ui.input(|i| {\n        i.pointer.primary", "_down()\n            && i.pointer.interact_pos().map_or(false, |pos| response.interact_rect.contains(pos))")),
+            "the clickable part, and no pointer is no press");
+        // A held button that is greyed out still counts as held (see
+        // `PttIntent::want_tx`): asking whether it is enabled ended the wait for a
+        // fresh press, and a Yaesu that lost its USB mid-over keyed again every 3 s.
+        assert_eq!(count(concat!("response.", "enabled()")), 0, "a held button that lets go when it turns grey");
+        // The wheel on a frequency digit decides on what egui says is under the
+        // pointer, not on the drawn rect of the digit.
+        assert_eq!(count(concat!("label.rect", ".contains(")), 0, "a digit wheel that reads the drawn rect");
     }
 }
 
