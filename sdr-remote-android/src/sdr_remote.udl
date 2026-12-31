@@ -2,6 +2,8 @@
 
 namespace sdr_remote {
     string version();
+    // Whether a USB device is a panel ThetisLink works, by its ids: permission is asked only for those.
+    boolean is_panel_device(u16 vendor, u16 product);
     // The five tuner settings: number, range, step, unit (one source with the server).
     sequence<BridgeTunerSetting> tuner_settings();
     // Start keeping a log file next to the system log. Called once at app
@@ -41,6 +43,8 @@ namespace sdr_remote {
     // The S reading for a level in dBm, the same rule as every desktop meter
     // (sdr_remote_core::s_meter, build 218); Compose had two copies of its own.
     string s_meter_text(f32 dbm);
+    // The band a frequency is on, null outside every band (one table with the desktop and the server).
+    string? band_of(u64 hz);
     // The bar position (0-1) and the Yaesu conversion, the desktop's scale
     // (build 219); Compose had its own copies.
     f32 s_meter_fraction(f32 dbm);
@@ -164,6 +168,11 @@ interface PhonePtt {
     // decided here, so no button keeps a copy of "am I transmitting".
     void down(PttTarget target, PttSource source);
     void up(PttTarget target, PttSource source);
+};
+
+dictionary BridgeEncoderStep {
+    u64 hz;
+    string label;
 };
 
 dictionary BridgeDxSpot {
@@ -323,6 +332,8 @@ dictionary BridgeRadioState {
     boolean power_on;
     u8 tx_profile;
     u8 nr_level;
+    string nr_text;
+    u8 nr_next;
     boolean anf_on;
     u8 nb_level;
     boolean diversity_enabled;
@@ -349,6 +360,7 @@ dictionary BridgeRadioState {
     string path_hint;
     boolean path_coupling;
     boolean other_tx;
+    boolean radio_transmits;
     boolean smeter_tx;
     boolean auto_ref_paused;
     i32 filter_low_hz;
@@ -377,6 +389,11 @@ dictionary BridgeRadioState {
     boolean amplitec_connected;
     u8 amplitec_switch_a;
     u8 amplitec_switch_b;
+    boolean amplitec_b_on_air;
+    u8? tune_ptt;
+    boolean tune_key_sdr;
+    boolean tune_key_yaesu1;
+    boolean tune_key_yaesu2;
     string amplitec_labels;
     boolean tuner_connected;
     u8 tuner_state;
@@ -387,6 +404,7 @@ dictionary BridgeRadioState {
     u8 spe_band;
     boolean spe_ptt;
     u16 spe_power_w;
+    u16 spe_held_power_w;
     u16 spe_swr_x10;
     u8 spe_temp;
     u8 spe_warning;
@@ -407,6 +425,7 @@ dictionary BridgeRadioState {
     u16 rf2k_voltage_x10;
     u16 rf2k_current_x10;
     u16 rf2k_forward_w;
+    u16 rf2k_held_power_w;
     u16 rf2k_reflected_w;
     u16 rf2k_swr_x100;
     u16 rf2k_max_forward_w;
@@ -510,8 +529,84 @@ dictionary BridgeRadioState {
     boolean connect_status_is_awaiting_totp;
 };
 
+// A panel's USB link, kept by the app (its UsbDeviceConnection): bytes only. A report's first byte
+// is its number, as with hidapi. Every method may throw PanelException.Failed.
+[Error]
+interface PanelError {
+    Failed(string reason);
+};
+
+callback interface PanelUsbLink {
+    // One input report of at most `max` bytes, waiting at most `ms` ms (0: as short as can be);
+    // empty when none came.
+    [Throws=PanelError]
+    bytes read(u32 max, i32 ms);
+    // One output report; the bytes it took, the report number counted.
+    [Throws=PanelError]
+    u32 write(bytes report);
+    [Throws=PanelError]
+    void send_feature(bytes report);
+    // Feature report `id`, at most `max` bytes, its first byte its number.
+    [Throws=PanelError]
+    bytes get_feature(u8 id, u32 max);
+    // The link is no longer used: let the device go.
+    void close();
+};
+
+// What the panels tell the app.
+callback interface PanelListener {
+    // The PTT a panel key holds changed: send what PhonePtt asks now.
+    void ptt_changed();
+    // The audio key of radio slot (0 or 1) was pressed: the app decides what it does.
+    void yaesu_audio_key(u8 slot);
+    // A panel set one value of RX1's spectrum view: shown and kept by the app, that value only,
+    // not told back; a reference also ends the automatic one. app_told: how often the app had told
+    // this value when the panel set it; told more often since, the app's own is the newer one.
+    void spectrum_set(SpectrumValue what, f32 value, u32 app_told);
+    // A window key: show that screen (and radio), or the one before when it shows already.
+    void window_key(PhoneScreen screen, u8 radio);
+};
+
+// A value of RX1's spectrum view, as a panel sets it.
+enum SpectrumValue {
+    "Zoom",
+    "Pan",
+    "Ref",
+    "Range",
+    "Contrast",
+};
+
+// The app's tab up now; a radio's window is the Yaesu tab.
+enum PhoneScreen {
+    "Radio",
+    "Devices",
+    "Yaesu",
+    "Chat",
+};
+
 interface SdrBridge {
     constructor(boolean relay_enabled, string relay_url, string relay_station, string relay_token, string relay_instance, string relay_name);
+    // The panels on USB start: a panel the app finds is worked from now on. `ptt` is the app's
+    // own, so every way out of a transmission it has also ends what a panel key holds.
+    void panels_start(PhonePtt ptt, PanelListener listener);
+    // The panel file: the lines that cannot be read, empty when all can.
+    sequence<string> set_panel_config(string text);
+    // Whether to open this USB device for the panels (asked before opening it).
+    boolean panel_wanted(u16 vendor, u16 product, string serial);
+    // A USB device found and opened: true when it is a panel that is now worked; false, let it go.
+    boolean panel_attached(u16 vendor, u16 product, string serial, string path, PanelUsbLink link);
+    // A USB device went, by its path.
+    void panel_detached(string path);
+    // A screen without the controls of a PTT is up (the setup wizard): a panel key only lets go.
+    void set_panel_screen_without_controls(boolean shown);
+    sequence<BridgeEncoderStep> panel_encoder_steps();
+    boolean set_panel_encoder_step(u64 hz);
+    u64 panel_encoder_step();
+    // Where the app keeps its copy of the pictures for the keys: in home, its own files; returns the
+    // folder to copy them into.
+    string set_panel_icon_home(string home);
+    // Whether a file of a folder the user chose is copied as a picture for a key.
+    boolean panel_icon_wanted(string name, u64 size);
     void connect(string addr, string password);
     void send_totp_code(string code);
     void disconnect();
@@ -565,6 +660,11 @@ interface SdrBridge {
     void set_spectrum_max_bins(u16 bins);
     void set_spectrum_zoom(f32 zoom);
     void set_spectrum_pan(f32 pan);
+    // RX1's spectrum view as the app changed it itself; null: not changed. ref_by_auto: its
+    // automatic reference is on as it tells this.
+    void set_phone_view(f32? zoom, f32? pan, f32? ref_db, f32? range_db, f32? contrast, boolean? auto_ref, boolean? allow_zoom_below_2x, boolean ref_by_auto);
+    // The app's tab up now, and the radio its Yaesu tab shows.
+    void set_phone_screen(PhoneScreen screen, u8 radio);
     void set_amplitec_switch_a(u8 pos);
     void set_amplitec_switch_b(u8 pos);
     void tuner_tune();

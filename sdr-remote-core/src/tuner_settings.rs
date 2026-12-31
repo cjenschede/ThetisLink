@@ -90,6 +90,52 @@ pub const MIN_TUNE_MAX_MS: u32 = 10000;
 /// Upper bound for the "tuned below" level (V), under the reachable 6.6 V.
 pub const TUNED_BELOW_MAX_V: f32 = 6.0;
 
+/// Why the last tune failed, while the tuner shows that it did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TuneFailure {
+    /// Its MCP2221A board is not there.
+    NoBoard,
+    /// The yellow wire was low before the press: the tuner is off or busy.
+    NotReady,
+    /// The yellow wire never went under the threshold after the press.
+    NoAnswer,
+    /// It started and did not finish in time.
+    TooLong,
+    /// It finished, with the yellow wire above "tuned below".
+    NotTuned,
+}
+
+impl TuneFailure {
+    pub const ALL: [TuneFailure; 5] =
+        [TuneFailure::NoBoard, TuneFailure::NotReady, TuneFailure::NoAnswer, TuneFailure::TooLong, TuneFailure::NotTuned];
+
+    /// Its number on the wire.
+    pub const fn id(self) -> u8 {
+        match self {
+            TuneFailure::NoBoard => 1,
+            TuneFailure::NotReady => 2,
+            TuneFailure::NoAnswer => 3,
+            TuneFailure::TooLong => 4,
+            TuneFailure::NotTuned => 5,
+        }
+    }
+
+    pub fn from_id(id: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.id() == id)
+    }
+
+    /// Short enough for a panel key.
+    pub const fn text(self) -> &'static str {
+        match self {
+            TuneFailure::NoBoard => "no board",
+            TuneFailure::NotReady => "not ready",
+            TuneFailure::NoAnswer => "no answer",
+            TuneFailure::TooLong => "too long",
+            TuneFailure::NotTuned => "not tuned",
+        }
+    }
+}
+
 /// One tuner as the clients see it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TunerLive {
@@ -107,13 +153,31 @@ pub struct TunerLive {
     pub active_edge_v: f32,
     pub idle_edge_v: f32,
     pub edges_clamped: bool,
+    /// The antenna of the Amplitec it is on (1 to 6); `None` when its conf names none, or from a
+    /// server that does not send it.
+    pub position: Option<u8>,
+    /// Why its last tune failed, as long as it shows that; `None` from a server that does not
+    /// send it.
+    pub failure: Option<TuneFailure>,
+    /// The state of the packet it comes in is this one's. With none that has it, the server does
+    /// not say.
+    pub in_use: bool,
 }
 
 impl TunerLive {
+    /// Its name without what the server puts around it: "Tuner1 (tun_JC-4s loop)" is "JC-4s loop".
+    pub fn name(&self) -> String {
+        let inside = self.label.split_once('(').and_then(|(_, rest)| rest.strip_suffix(')')).unwrap_or(&self.label);
+        inside.strip_prefix(TUNER_SERIAL_PREFIX).unwrap_or(inside).split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
     pub fn value(&self, s: TunerSetting) -> f32 {
         self.values[TunerSetting::ALL.iter().position(|x| *x == s).expect("in ALL")]
     }
 }
+
+/// What the MCP2221A serial of a tuner's board begins with.
+pub const TUNER_SERIAL_PREFIX: &str = "tun_";
 
 /// Between tuners in the labels text, and between the fields of one.
 const TUNER_SEP: char = '|';
@@ -137,6 +201,9 @@ pub fn encode_tuners(tuners: &[TunerLive]) -> String {
             f.push(format!("{:.2}", t.active_edge_v));
             f.push(format!("{:.2}", t.idle_edge_v));
             f.push((t.edges_clamped as u8).to_string());
+            f.push(t.position.map(|p| p.to_string()).unwrap_or_default());
+            f.push(t.failure.map(|x| x.id().to_string()).unwrap_or_default());
+            f.push(if t.in_use { "1" } else { "" }.to_string());
             f.join(&FIELD_SEP.to_string())
         })
         .collect::<Vec<_>>()
@@ -144,8 +211,9 @@ pub fn encode_tuners(tuners: &[TunerLive]) -> String {
 }
 
 /// Read back what `encode_tuners` wrote; a tuner that does not read is left
-/// out, an empty text is no tuners. Fields after the twelfth are left
-/// unread, so a newer server that adds one does not empty an older client.
+/// out, an empty text is no tuners. The thirteenth, the antenna, the fourteenth, why a tune failed,
+/// and the fifteenth, whether it is the one in use, may be missing (an older server), and what comes
+/// after it is left unread, so a newer server that adds a field does not empty an older client.
 pub fn decode_tuners(text: &str) -> Vec<TunerLive> {
     text.split(TUNER_SEP)
         .filter(|s| !s.is_empty())
@@ -168,6 +236,9 @@ pub fn decode_tuners(text: &str) -> Vec<TunerLive> {
                 active_edge_v: num(f[9])?,
                 idle_edge_v: num(f[10])?,
                 edges_clamped: f[11] == "1",
+                position: f.get(12).and_then(|p| p.parse().ok()),
+                failure: f.get(13).and_then(|p| p.parse().ok()).and_then(TuneFailure::from_id),
+                in_use: f.get(14) == Some(&"1"),
             })
         })
         .collect()
@@ -201,6 +272,25 @@ mod tests {
             active_edge_v: 2.0,
             idle_edge_v: 2.5,
             edges_clamped: false,
+            position: Some(slot + 2),
+            failure: None,
+            in_use: slot == 1,
+        }
+    }
+
+    /// Every reason goes there and back with its own text; a server that sends none, and a number
+    /// of a newer one, is no reason.
+    #[test]
+    fn the_reason_of_a_failed_tune_goes_there_and_back() {
+        for why in TuneFailure::ALL {
+            let one = vec![TunerLive { failure: Some(why), ..tuner(0, "a") }];
+            assert_eq!(decode_tuners(&encode_tuners(&one)), one);
+            assert!(TuneFailure::ALL.iter().all(|o| *o == why || o.text() != why.text()), "{why:?}");
+        }
+        let ids: Vec<u8> = TuneFailure::ALL.iter().map(|f| f.id()).collect();
+        assert_eq!(ids, [1, 2, 3, 4, 5], "the numbers on the wire stay");
+        for text in ["0;x;1;;2.25;0.5;400;0;4.5;2;2.5;0;3", "0;x;1;;2.25;0.5;400;0;4.5;2;2.5;0;3;", "0;x;1;;2.25;0.5;400;0;4.5;2;2.5;0;3;99"] {
+            assert_eq!(decode_tuners(text).iter().map(|t| (t.position, t.failure, t.in_use)).collect::<Vec<_>>(), [(Some(3), None, false)], "{text}");
         }
     }
 
@@ -212,6 +302,7 @@ mod tests {
         let mut two = vec![tuner(0, "tun_JC-4s loop"), tuner(1, "tun_JC-3s  2x30m dipool")];
         two[1].yellow_v = None;
         two[1].connected = false;
+        two[1].position = None;
         two[1].edges_clamped = true;
         assert_eq!(decode_tuners(&encode_tuners(&two)), two);
         let odd = vec![tuner(2, "a|b;c")];
@@ -222,8 +313,13 @@ mod tests {
         assert!(decode_tuners("0;x;1").is_empty(), "too few fields");
         let newer = encode_tuners(&two[..1]) + ";a field of a newer server";
         assert_eq!(decode_tuners(&newer), two[..1].to_vec(), "a field more is left unread");
+        let older = "0;x;1;;2.25;0.5;400;0;4.5;2;2.5;0";
+        assert_eq!(decode_tuners(older).iter().map(|t| t.position).collect::<Vec<_>>(), [None], "an older server does not say where it is");
         assert!(decode_tuners("0;x;1;;a;0.5;400;0;4.5;2;2.5;0").is_empty(), "a value that is no number");
         assert_eq!(two[0].value(TunerSetting::MinPress), 400.0);
+        for (label, name) in [("Tuner1 (tun_JC-4s loop)", "JC-4s loop"), ("Tuner2 (tun_JC-3s  2x30m (dipool))", "JC-3s 2x30m (dipool)"), ("Tuner1 (JC-4s)", "JC-4s"), ("tun_a", "a"), ("", "")] {
+            assert_eq!(tuner(0, label).name(), name);
+        }
     }
 
     /// A setting goes as its number and value, and comes back inside its

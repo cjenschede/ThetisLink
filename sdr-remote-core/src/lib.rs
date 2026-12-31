@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+pub mod background_fetch;
+pub mod band_plan;
 pub mod cat_health;
 pub mod thetis_power;
 pub mod tuner_settings;
@@ -15,6 +17,7 @@ pub mod dev_mode;
 pub mod device_name;
 pub mod diagnose;
 pub mod filter_fit;
+pub mod held_power;
 pub mod ftx1_ex_chart;
 pub mod jitter;
 pub mod oslang;
@@ -27,14 +30,16 @@ pub mod rx_only_notice;
 pub mod s_meter;
 #[doc(hidden)]
 pub mod source_text;
+pub mod spectrum_colour;
 pub mod stream;
+pub mod ultrabeam;
 
 // For `dev_info!`, so a crate that uses the macro needs no `log` of its own.
 #[doc(hidden)]
 pub use log as __log;
 
 /// ThetisLink version - shared by server and client
-pub const VERSION: &str = "2.14.3";
+pub const VERSION: &str = "2.15.0";
 
 /// Build number for dev builds - displayed alongside version for testing.
 /// Set to None for release builds (only show version).
@@ -226,22 +231,38 @@ pub fn unpack_spectrum_db(v: u16) -> f32 {
 
 // Shared DSP utilities
 
+/// The top of the [`dbm_to_display`] scale (S9+60 dB).
+pub const DISPLAY_MAX: u16 = 228;
+
+/// S9 on the [`dbm_to_display`] scale: below it 2 units per dB from S0, above it the dB over S9.
+pub const DISPLAY_S9: u16 = 108;
+
 /// Client-side helper: map dBm to a 0-228 display unit for arc-position math.
 /// 0-108 = S0..S9 (12 raw units per S-unit = 6 dB/S, IARU Region 1).
 /// S0 = -127 dBm, S9 = -73 dBm (HF reference, 50 uV across 50 ohm).
 /// 108-228 = S9+dB zone, 2 raw units per dB - uniform with S1..S9.
 /// Not used on the wire any more; the server sends raw dBm x 10 in `SmeterPacket.level`.
 pub fn dbm_to_display(dbm: f32) -> u16 {
+    let s9 = DISPLAY_S9 as f32;
     if dbm <= -73.0 {
-        ((dbm + 127.0) * 2.0).clamp(0.0, 108.0) as u16
+        ((dbm + 127.0) * 2.0).clamp(0.0, s9) as u16
     } else {
-        (108.0 + (dbm + 73.0) * 2.0).clamp(108.0, 228.0) as u16
+        (s9 + (dbm + 73.0) * 2.0).clamp(s9, DISPLAY_MAX as f32) as u16
     }
 }
 
 #[cfg(test)]
 mod spectrum_pack_tests {
     use super::*;
+
+    /// S9+60 dB is the top of the display scale, S9 its middle mark, and nothing goes past the top.
+    #[test]
+    fn the_display_scale_ends_at_its_top() {
+        assert_eq!(dbm_to_display(-13.0), DISPLAY_MAX);
+        assert_eq!(dbm_to_display(20.0), DISPLAY_MAX);
+        assert_eq!(dbm_to_display(-73.0), DISPLAY_S9);
+        assert_eq!(DISPLAY_S9, 108);
+    }
 
     #[test]
     fn spectrum_db_pack_roundtrip() {

@@ -11,8 +11,7 @@ pub(super) fn render_rf2k_panel(
     ui: &mut egui::Ui,
     rf2k: &Rf2k,
     status: &rf2k::Rf2kStatus,
-    peak_power: &mut u16,
-    peak_time: &mut std::time::Instant,
+    held_power: &mut sdr_remote_core::held_power::HeldPower,
     active_pa: &Arc<AtomicU8>,
     confirm_fw_close: &mut bool,
     // See the same parameter on the SPE panel: only the active PA may be
@@ -24,7 +23,7 @@ pub(super) fn render_rf2k_panel(
 ) {
     render_rf2k_header(ui, rf2k, status, active_pa, confirm_fw_close);
     render_rf2k_error_bar(ui, rf2k, status);
-    render_rf2k_power_display(ui, status, peak_power, peak_time);
+    render_rf2k_power_display(ui, status, held_power);
     render_rf2k_band_freq(ui, status);
     render_rf2k_telemetry(ui, status);
     render_rf2k_antennas(ui, rf2k, status);
@@ -133,27 +132,18 @@ fn render_rf2k_error_bar(
 fn render_rf2k_power_display(
     ui: &mut egui::Ui,
     status: &rf2k::Rf2kStatus,
-    peak_power: &mut u16,
-    peak_time: &mut std::time::Instant,
+    held_power: &mut sdr_remote_core::held_power::HeldPower,
 ) {
     let amber = Color32::from_rgb(255, 170, 40);
 
-    // Peak hold logic
-    let now = std::time::Instant::now();
-    if status.forward_w > *peak_power {
-        *peak_power = status.forward_w;
-        *peak_time = now;
-    } else if now.duration_since(*peak_time).as_millis() > 1000 {
-        *peak_power = status.forward_w;
-        *peak_time = now;
-    }
+    let peak_power = held_power.take(status.forward_w, std::time::Instant::now());
 
     // Forward power bar - auto-scale
-    let (max_fwd, fwd_divs): (f32, &[(f32, &str)]) = if *peak_power > 1000 {
+    let (max_fwd, fwd_divs): (f32, &[(f32, &str)]) = if peak_power > 1000 {
         (1500.0, &[(0.0,"0"),(300.0,"300"),(600.0,"600"),(900.0,"900"),(1200.0,"1200"),(1500.0,"1500")])
-    } else if *peak_power > 500 {
+    } else if peak_power > 500 {
         (1000.0, &[(0.0,"0"),(200.0,"200"),(400.0,"400"),(600.0,"600"),(800.0,"800"),(1000.0,"1000")])
-    } else if *peak_power > 200 {
+    } else if peak_power > 200 {
         (500.0, &[(0.0,"0"),(100.0,"100"),(200.0,"200"),(300.0,"300"),(400.0,"400"),(500.0,"500")])
     } else {
         (200.0, &[(0.0,"0"),(50.0,"50"),(100.0,"100"),(150.0,"150"),(200.0,"200")])
@@ -162,8 +152,8 @@ fn render_rf2k_power_display(
     let fwd_color = if fwd_frac > 0.9 { Color32::from_rgb(255, 80, 80) }
         else if fwd_frac > 0.7 { amber }
         else { Color32::from_rgb(50, 180, 50) };
-    let peak_frac = (*peak_power as f32 / max_fwd).clamp(0.0, 1.0);
-    let fwd_value = format!("({} W / {} W)", status.forward_w, *peak_power);
+    let peak_frac = (peak_power as f32 / max_fwd).clamp(0.0, 1.0);
+    let fwd_value = format!("({} W / {} W)", status.forward_w, peak_power);
     render_rf2k_meter(ui, "Forward", &fwd_value, fwd_frac, fwd_color,
         Some(peak_frac), fwd_divs, max_fwd);
 
@@ -473,21 +463,22 @@ fn render_rf2k_antennas(
     rf2k: &Rf2k,
     status: &rf2k::Rf2kStatus,
 ) {
+    let may_switch = status.connected && rf2k.antenna_may_switch();
     ui.horizontal(|ui| {
         for i in 1..=4u8 {
             let active = status.antenna_type == 0 && status.antenna_number == i;
             let btn_color = if active { Color32::from_rgb(50, 180, 50) } else { ui.visuals().widgets.inactive.bg_fill };
             let btn = egui::Button::new(format!("Ant {}", i)).fill(btn_color);
-            if ui.add_enabled(status.connected, btn).clicked() {
-                rf2k.send_command(rf2k::Rf2kCmd::SetAntenna { antenna_type: 0, number: i });
+            if ui.add_enabled(may_switch, btn).clicked() {
+                rf2k.request_antenna(0, i, "server screen");
             }
         }
         ui.add_space(8.0);
         let ext_active = status.antenna_type == 1;
         let ext_color = if ext_active { Color32::from_rgb(50, 180, 50) } else { ui.visuals().widgets.inactive.bg_fill };
         let ext_btn = egui::Button::new("Ext").fill(ext_color);
-        if ui.add_enabled(status.connected, ext_btn).clicked() {
-            rf2k.send_command(rf2k::Rf2kCmd::SetAntenna { antenna_type: 1, number: 1 });
+        if ui.add_enabled(may_switch, ext_btn).clicked() {
+            rf2k.request_antenna(1, 1, "server screen");
         }
     });
     ui.add_space(2.0);

@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+// A result that must be used and is not: a loss nobody sees (waarborg 11).
+#![deny(unused_must_use)]
 
 mod audio;
 mod ble;
 mod catsync;
 mod mdns;
 mod midi;
+mod surface;
+mod surface_look;
+mod surface_render;
 mod paddle;
 mod ui;
 mod websdr;

@@ -412,7 +412,12 @@ pub fn play_tick(
 
 /// The resampler from the network's 16 kHz to a sound card playing at `hz`:
 /// the start and a rebuild both build it here.
-fn to_card(hz: u32) -> anyhow::Result<Resampler> {
+/// The transmit resampler from the network's 16 kHz to a sound card's or
+/// Thetis's rate, for Thetis and the radios alike. A new over gets a fresh one:
+/// its sinc filter holds the end of the last frame it took and gave it out in
+/// the next over's first frame (4 ms at full scale after a whistle let go
+/// mid-tone).
+pub(crate) fn to_card(hz: u32) -> anyhow::Result<Resampler> {
     resampler(NETWORK_SAMPLE_RATE_WIDEBAND, hz, FRAME_SAMPLES_WIDEBAND, UpFilter::Long)
 }
 
@@ -467,13 +472,21 @@ pub async fn radio_tx_task(
     let mut over = timing.as_ref().map_or(0, |t| t.over());
     let mut sender: Option<std::net::SocketAddr> = None;
     let mut clock = PacketClock::default();
+    // Audio that finds the sound card's queue full is counted and said: until
+    // build 10 of 2.14.4 a bare `let _ =`, a hole in the transmitted audio.
+    let tx_audio = crate::queue_report::CountedTx::new(
+        tx_audio,
+        format!("{} TX audio to the sound card", label),
+        "the sound card's feeder is gone",
+        "the transmitted audio has a hole where they fall",
+    );
     let send = |pcm: Vec<i16>, resampler: &mut Resampler| {
         let gain = f32::from_bits(gain_shared.load(Ordering::Relaxed));
         let pcm_f32: Vec<f32> = pcm.iter().map(|&s| (s as f32 / 32768.0 * gain).clamp(-1.0, 1.0)).collect();
         match resampler.process(pcm_f32) {
             Ok(out) => {
                 if !out.is_empty() {
-                    let _ = tx_audio.try_send(out);
+                    tx_audio.try_send(out);
                 }
             }
             Err(e) => warn!("{} TX resample: {}", label, e),
@@ -504,6 +517,20 @@ pub async fn radio_tx_task(
                         BeforePush::NewOver => {
                             over = t.over();
                             jitter.discard();
+                            // A fresh decoder, as the client starts the over with a
+                            // fresh encoder (build 7 of 2.14.4): the pair held the
+                            // end of the last over.
+                            if let Err(e) = decoder.reset() {
+                                warn!("{} TX decoder: reset for the new over failed: {:#}", label, e);
+                            }
+                            let hz = tx_rate.get();
+                            match to_card(hz) {
+                                Ok(r) => {
+                                    to_radio = r;
+                                    follow.built(hz);
+                                }
+                                Err(e) => warn!("{} TX resampler: no fresh one for this over, the old one goes on: {:#}", label, e),
+                            }
                         }
                         BeforePush::Silence(silence) => {
                             info!(
@@ -1079,6 +1106,12 @@ mod tests {
         assert_eq!(task.matches("sender.").count(), 0);
         assert!(task.find("if sender != Some(from) {").unwrap() < task.find("jitter.push(").unwrap());
         // Thetis reports its buffer too: through the one playout step since build 288.
+        // A radio's new over gets a fresh resampler where its buffer is emptied.
+        let new_over = &task[task.find("BeforePush::NewOver => {").unwrap()..];
+        let new_over = &new_over[..new_over.find("BeforePush::Silence(").unwrap()];
+        assert!(new_over.contains("jitter.discard();") && new_over.contains("match to_card(hz) {"));
+        assert!(new_over.contains("if let Err(e) = decoder.reset() {"), "and a fresh decoder");
+        assert!(new_over.contains("to_radio = r;\n                                    follow.built(hz);"));
         let step = &task[task.find("pub fn play_tick(").unwrap()..task.find("pub async fn radio_tx_task(").unwrap()];
         assert_eq!(step.matches("loss.note_buffer(jitter);").count(), 1, "the step reports the buffer, Thetis's and a radio's");
         assert_eq!(network.matches("note_buffer(").count(), 0, "not a second time in Thetis's loop");

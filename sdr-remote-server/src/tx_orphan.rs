@@ -70,7 +70,7 @@ mod tests {
     /// tell that from an idle radio (both are `(false, false)`); what keeps the
     /// promise is that only a client's accepted PTT sets the "server keyed it"
     /// flag, never a poll of the radio. Pinned there: since build 282
-    /// that is `key_radio`, right after it keys, reached from the audio of the
+    /// that is `key_radio`, right before it keys, reached from the audio of the
     /// client that holds the radio.
     #[test]
     fn a_local_transmission_is_never_taken_away() {
@@ -85,7 +85,7 @@ mod tests {
     }
 ").unwrap()];
         let keyed = key.find("y.send_command(crate::yaesu::YaesuCmd::SetPtt(true));").unwrap();
-        assert!(keyed < key.find("flag.store(true, Ordering::Relaxed);").expect("in key_radio"), "after keying");
+        assert!(keyed > key.find("flag.store(true, Ordering::Relaxed);").expect("in key_radio"), "raised just before its key: a tick in between reads the radio as keyed, not free");
         assert_eq!(body.matches("self.key_radio(").count(), 1, "from the audio arm only");
     }
 

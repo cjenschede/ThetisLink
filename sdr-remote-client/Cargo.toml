@@ -1,18 +1,26 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 [package]
 name = "sdr-remote-client"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# `cargo run -p sdr-remote-client` starts the client, not the panel bench beside it.
+default-run = "ThetisLink-Client"
 
 [[bin]]
 name = "ThetisLink-Client"
 path = "src/main.rs"
 
+# A bench for one screen of a control panel (src/bin/panel_bench.rs): a tool, not shipped.
+[[bin]]
+name = "panel-bench"
+path = "src/bin/panel_bench.rs"
+
 [dependencies]
 sdr-remote-core = { path = "../sdr-remote-core", features = ["audio-stream"] }
 sdr-remote-relay = { path = "../sdr-remote-relay" }
 sdr-remote-chat = { path = "../sdr-remote-chat" }
-sdr-remote-logic = { path = "../sdr-remote-logic" }
+sdr-remote-logic = { path = "../sdr-remote-logic", features = ["render"] }
 tokio = { workspace = true }
 cpal = { workspace = true }
 ringbuf = { workspace = true }
@@ -20,6 +28,7 @@ eframe = { workspace = true }
 egui = { workspace = true }
 sdr-remote-theme = { path = "../sdr-remote-theme" }
 sdr-remote-layout = { path = "../sdr-remote-layout" }
+sdr-remote-surface = { path = "../sdr-remote-surface", features = ["render"] }
 log = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
@@ -30,6 +39,13 @@ midir = { workspace = true }
 # for its tuner and rotor bridges; resolved to vendor/mcp2221-hal by the
 # workspace patch.
 mcp2221-hal = "0.1"
+# Control surfaces over USB HID (src/surface.rs). The version the workspace already
+# resolves for mcp2221-hal.
+hidapi = "2.6.3"
+# The font of a control surface's screens (src/surface_render.rs): the monospace face egui
+# already ships, for the glyph rasteriser egui already uses; the pictures are drawn by
+# sdr-remote-surface (feature "render").
+ab_glyph = "0.2"
 open = "5"
 chrono = "0.4"
 # Exactly 3.1.3: from that release on the i18n! macro writes its tables in a
@@ -51,8 +67,17 @@ ui-test = []
 # Emit ui-coverage.json at build/init time for the controls registration gate.
 ui-coverage = []
 
+[dev-dependencies]
+# Reading back the screens' pictures in the tests (src/surface_render.rs).
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# The commands the radio functions send, printable in the tests that record them.
+sdr-remote-logic = { path = "../sdr-remote-logic", features = ["testing"] }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    # Where each MasterHub module lies on its base: the USB ports of its device (src/surface_look.rs).
+    "Win32_Devices_Properties",
     "Win32_Media_Audio",
     "Win32_System_Com",
     "Win32_System_Threading",

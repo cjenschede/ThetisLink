@@ -22,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +76,8 @@ fun AudioStats(
     // ThetisLink. The same signal as the desktop's CLIP next to its mic bar.
     micInputClip: Boolean = false,
     playbackLevel: Float,
+    // The link's session generation: both bars start over in a new session, as the S meter does.
+    session: ULong,
     serverBuildDiffers: Boolean,
     serverBuild: String,
     rttMs: Int,
@@ -119,8 +120,8 @@ fun AudioStats(
         Text(stringResource(R.string.stats_audio_levels), fontSize = 14.sp)
         // CLIP on the meter's own row, as next to the desktop's bar: on a row of
         // its own it pushed the RX meter down and back for 1.5 s.
-        LevelMeter(label = "MIC", level = captureLevel, clip = micInputClip)
-        LevelMeter(label = "RX", level = playbackLevel)
+        LevelMeter(label = "MIC", level = captureLevel, session = session, clip = micInputClip)
+        LevelMeter(label = "RX", level = playbackLevel, session = session)
 
         Spacer(Modifier.height(8.dp))
 
@@ -292,21 +293,16 @@ private fun VolumeSlider(label: String, initial: Float, server: Float? = null, m
     }
 }
 
+/// How long an audio level bar holds its peak.
+const val LEVEL_PEAK_HOLD_MS = 1500L
+
 @Composable
-private fun LevelMeter(label: String, level: Float, clip: Boolean = false) {
-    // Peak-hold: hold the recent maximum ~1.5 s, then snap down. Mirrors the desktop
-    // level bar - a white tick marks the held peak and the dB text follows it.
-    var peak by remember { mutableFloatStateOf(0f) }
-    var peakTimeMs by remember { mutableLongStateOf(0L) }
+private fun LevelMeter(label: String, level: Float, session: ULong, clip: Boolean = false) {
+    // Peak-hold: hold the recent maximum LEVEL_PEAK_HOLD_MS, then snap down, on the clock and not
+    // on a new level (`rememberHeldPeak`). Mirrors the desktop level bar - a white tick marks the
+    // held peak and the dB text follows it.
     val clamped = level.coerceIn(0f, 1f)
-    val now = remember(level) { System.currentTimeMillis() }
-    if (clamped >= peak) {
-        peak = clamped
-        peakTimeMs = now
-    } else if (now - peakTimeMs > 1500L) {
-        peak = clamped
-        peakTimeMs = now
-    }
+    val peak = rememberHeldPeak(clamped, LEVEL_PEAK_HOLD_MS, 0f, session)
 
     Row(
         modifier = Modifier

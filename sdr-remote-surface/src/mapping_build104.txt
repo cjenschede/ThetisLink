@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# What files of build 104 did, as build 104 itself answered (slot / turn with no group on / turn
+# with the named groups on), made once from build 104 itself. Read by mapping.rs, which holds the
+# migrated files to it.
+file opener-and-back
+| option:layered_displays:1
+| masterhub:P1:key0:ptt
+| masterhub:K1:knob0:vfo_a_volume
+| masterhub:K1:knobpress0:rx1_audio
+| masterhub:K1:knob1:rit_offset
+| layerkey:P1:key3:A
+| in:A:masterhub:P1:key1:mode_usb
+| in:A:layerkey:P1:key2:A/B
+| back:A:P1:key4
+| in:A/B:empty:K1:knob0
+| ready:A
+| ready:A/B
+expect masterhub P1 key0 - = Some(Function(Ptt)) / Some(Ptt) / Some(Ptt)
+expect masterhub P1 key0 A = None / None / None
+expect masterhub P1 key0 A/B = None / None / None
+expect masterhub P1 key1 - = None / None / None
+expect masterhub P1 key1 A = Some(Function(ModeUsb)) / Some(ModeUsb) / Some(ModeUsb)
+expect masterhub P1 key1 A/B = None / None / None
+expect masterhub P1 key2 - = None / None / None
+expect masterhub P1 key2 A = Some(LayerKey("A/B")) / None / None
+expect masterhub P1 key2 A/B = Some(LayerKey("A/B")) / None / None
+expect masterhub P1 key3 - = Some(LayerKey("A")) / None / None
+expect masterhub P1 key3 A = None / None / None
+expect masterhub P1 key3 A/B = None / None / None
+expect masterhub P1 key4 - = None / None / None
+expect masterhub P1 key4 A = Some(LayerKey("A")) / None / None
+expect masterhub P1 key4 A/B = Some(LayerKey("A")) / None / None
+expect masterhub K1 knob0 - = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect masterhub K1 knob0 A = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect masterhub K1 knob0 A/B = None / None / None
+expect masterhub K1 knobpress0 - = Some(Function(Rx1Audio)) / Some(Rx1Audio) / Some(Rx1Audio)
+expect masterhub K1 knobpress0 A = Some(Function(Rx1Audio)) / Some(Rx1Audio) / Some(Rx1Audio)
+expect masterhub K1 knobpress0 A/B = None / None / None
+expect masterhub K1 knob1 - = Some(Function(RitOffset)) / Some(RitOffset) / Some(RitOffset)
+expect masterhub K1 knob1 A = Some(Function(RitOffset)) / Some(RitOffset) / Some(RitOffset)
+expect masterhub K1 knob1 A/B = Some(Function(RitOffset)) / Some(RitOffset) / Some(RitOffset)
+file swap-pages
+| option:layered_displays:1
+| swapkey:S6:button0:P1:P2
+| streonor:S6:knob0:radio2_volume
+| streonor:S6:knob1:vfo_a_volume
+| in:P1:streonor:S6:key1:mode_lsb
+| in:P2:streonor:S6:key1:mode_usb
+| in:P2:empty:S6:knob1
+expect streonor S6 button0 - = Some(Swap("P1", "P2")) / None / None
+expect streonor S6 button0 P1 = Some(Swap("P1", "P2")) / None / None
+expect streonor S6 button0 P2 = Some(Swap("P1", "P2")) / None / None
+expect streonor S6 key1 - = None / None / None
+expect streonor S6 key1 P1 = Some(Function(ModeLsb)) / Some(ModeLsb) / Some(ModeLsb)
+expect streonor S6 key1 P2 = Some(Function(ModeUsb)) / Some(ModeUsb) / Some(ModeUsb)
+expect streonor S6 knob0 - = Some(Function(Radio2Volume)) / Some(Radio2Volume) / Some(Radio2Volume)
+expect streonor S6 knob0 P1 = Some(Function(Radio2Volume)) / Some(Radio2Volume) / Some(Radio2Volume)
+expect streonor S6 knob0 P2 = Some(Function(Radio2Volume)) / Some(Radio2Volume) / Some(Radio2Volume)
+expect streonor S6 knob1 - = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect streonor S6 knob1 P1 = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect streonor S6 knob1 P2 = None / None / None
+expect streonor S6 knobpress0 - = None / None / None
+expect streonor S6 knobpress0 P1 = None / None / None
+expect streonor S6 knobpress0 P2 = None / None / None
+file carousel-on
+| option:layered_displays:1
+| n4pro:N4:knob1:vfo_a_volume
+| n4pro:N4:key0:nr_toggle
+| carousel:n4pro:N4:knob0:on:C1,C2
+| in:C2:n4pro:N4:key1:mode_usb
+expect n4pro N4 knob0 - = Some(CarouselTurn) / None / None
+expect n4pro N4 knob0 C1 = Some(CarouselTurn) / None / None
+expect n4pro N4 knob0 C2 = Some(CarouselTurn) / None / None
+expect n4pro N4 knobpress0 - = Some(CarouselSwitch) / None / None
+expect n4pro N4 knobpress0 C1 = Some(CarouselSwitch) / None / None
+expect n4pro N4 knobpress0 C2 = Some(CarouselSwitch) / None / None
+expect n4pro N4 knob1 - = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect n4pro N4 knob1 C1 = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect n4pro N4 knob1 C2 = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect n4pro N4 key0 - = Some(Function(NrToggle)) / Some(NrToggle) / Some(NrToggle)
+expect n4pro N4 key0 C1 = None / None / None
+expect n4pro N4 key0 C2 = None / None / None
+expect n4pro N4 key1 - = None / None / None
+expect n4pro N4 key1 C1 = None / None / None
+expect n4pro N4 key1 C2 = Some(Function(ModeUsb)) / Some(ModeUsb) / Some(ModeUsb)
+file carousel-off
+| option:layered_displays:1
+| n4pro:N4:knob1:vfo_a_volume
+| carousel:n4pro:N4:knob0:off:C1,C2
+| layerkey:N4:key5:C1
+expect n4pro N4 knob0 - = None / None / None
+expect n4pro N4 knob0 C1 = None / None / None
+expect n4pro N4 knob0 C2 = None / None / None
+expect n4pro N4 knobpress0 - = Some(CarouselSwitch) / None / None
+expect n4pro N4 knobpress0 C1 = Some(CarouselSwitch) / None / None
+expect n4pro N4 knobpress0 C2 = Some(CarouselSwitch) / None / None
+expect n4pro N4 knob1 - = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect n4pro N4 knob1 C1 = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect n4pro N4 knob1 C2 = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect n4pro N4 key5 - = Some(LayerKey("C1")) / None / None
+expect n4pro N4 key5 C1 = Some(LayerKey("C1")) / None / None
+expect n4pro N4 key5 C2 = None / None / None
+file group
+| option:layered_displays:1
+| streonor:S6:knob0:radio2_volume
+| streonor:S6:knob1:vfo_a_volume
+| layerkey:S6:button1:G1
+| group:Vol:S6:key2
+| in:G1:group:Vol:S6:key2
+| member:Vol:S6:knob0:S6:key4:vfo_a_tune
+groups Vol
+expect streonor S6 knob0 - = Some(Function(Radio2Volume)) / Some(Radio2Volume) / Some(VfoATune)
+expect streonor S6 knob0 G1 = Some(Function(Radio2Volume)) / Some(Radio2Volume) / Some(VfoATune)
+expect streonor S6 knob1 - = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect streonor S6 knob1 G1 = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect streonor S6 key2 - = Some(Group("Vol")) / None / None
+expect streonor S6 key2 G1 = Some(Group("Vol")) / None / None
+expect streonor S6 key4 - = None / None / None
+expect streonor S6 key4 G1 = None / None / None
+file unnamed-parent
+| option:layered_displays:1
+| n4pro:N4:knob1:vfo_a_volume
+| carousel:n4pro:N4:knob0:on:A/B
+| ready:A/B
+expect n4pro N4 knob1 - = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect n4pro N4 knob1 A/B = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect n4pro N4 knobpress1 - = None / None / None
+expect n4pro N4 knobpress1 A/B = None / None / None
+file three-panels
+| option:layered_displays:1
+| masterhub:K1:knob0:vfo_a_volume
+| layerkey:P1:key3:mh
+| in:mh:masterhub:P1:key1:mode_usb
+| streonor:S6:knob0:radio2_volume
+| layerkey:S6:button0:six
+| in:six:streonor:S6:key1:mode_lsb
+| n4pro:N4:knob0:vfo_a_tune
+| n4pro:N4:key0:nr_toggle
+| layerkey:N4:key9:four
+| in:four:n4pro:N4:key1:mode_am
+| in:four:empty:N4:key0
+expect masterhub K1 knob0 - = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect masterhub K1 knob0 mh = Some(Function(VfoAVolume)) / Some(VfoAVolume) / Some(VfoAVolume)
+expect masterhub P1 key1 - = None / None / None
+expect masterhub P1 key1 mh = Some(Function(ModeUsb)) / Some(ModeUsb) / Some(ModeUsb)
+expect streonor S6 knob0 - = Some(Function(Radio2Volume)) / Some(Radio2Volume) / Some(Radio2Volume)
+expect streonor S6 knob0 six = Some(Function(Radio2Volume)) / Some(Radio2Volume) / Some(Radio2Volume)
+expect streonor S6 key1 - = None / None / None
+expect streonor S6 key1 six = Some(Function(ModeLsb)) / Some(ModeLsb) / Some(ModeLsb)
+expect n4pro N4 knob0 - = Some(Function(VfoATune)) / Some(VfoATune) / Some(VfoATune)
+expect n4pro N4 knob0 four = Some(Function(VfoATune)) / Some(VfoATune) / Some(VfoATune)
+expect n4pro N4 key0 - = Some(Function(NrToggle)) / Some(NrToggle) / Some(NrToggle)
+expect n4pro N4 key0 four = None / None / None
+expect n4pro N4 key1 - = None / None / None
+expect n4pro N4 key1 four = Some(Function(ModeAm)) / Some(ModeAm) / Some(ModeAm)

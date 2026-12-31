@@ -150,6 +150,9 @@ pub struct StatusPanelShared {
     /// Both radios' receive gain (build 18): the radio's audio loop applies
     /// it, the panel sets it.
     pub rx_gains: Arc<crate::yaesu_rx_gain::RxGains>,
+    /// The Tune key (`crate::amplitec_b::TuneKey`), published once the network service is up:
+    /// the tuner window's Tune and a macro's tune step press it as a client does.
+    pub tune_key: Arc<std::sync::OnceLock<crate::amplitec_b::TuneKey>>,
 }
 
 /// Outcome of the UDP bind attempt - surfaced in the Status panel.
@@ -174,6 +177,7 @@ impl StatusPanelShared {
             configured: Arc::new(std::sync::OnceLock::new()),
             radios: Arc::new(std::sync::OnceLock::new()),
             rx_gains: Arc::new(crate::yaesu_rx_gain::RxGains::default()),
+            tune_key: Arc::new(std::sync::OnceLock::new()),
         }
     }
 }

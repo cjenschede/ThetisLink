@@ -658,6 +658,127 @@ internal open class UniffiForeignFutureStructVoid(
 internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureStructVoid.UniffiByValue,)
 }
+internal interface UniffiCallbackInterfacePanelListenerMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfacePanelListenerMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`slot`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfacePanelListenerMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`what`: RustBuffer.ByValue,`value`: Float,`appTold`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfacePanelListenerMethod3 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`screen`: RustBuffer.ByValue,`radio`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfacePanelUsbLinkMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`max`: Int,`ms`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfacePanelUsbLinkMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`report`: RustBuffer.ByValue,`uniffiOutReturn`: IntByReference,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfacePanelUsbLinkMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`report`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfacePanelUsbLinkMethod3 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`id`: Byte,`max`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfacePanelUsbLinkMethod4 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+@Structure.FieldOrder("pttChanged", "yaesuAudioKey", "spectrumSet", "windowKey", "uniffiFree")
+internal open class UniffiVTableCallbackInterfacePanelListener(
+    @JvmField internal var `pttChanged`: UniffiCallbackInterfacePanelListenerMethod0? = null,
+    @JvmField internal var `yaesuAudioKey`: UniffiCallbackInterfacePanelListenerMethod1? = null,
+    @JvmField internal var `spectrumSet`: UniffiCallbackInterfacePanelListenerMethod2? = null,
+    @JvmField internal var `windowKey`: UniffiCallbackInterfacePanelListenerMethod3? = null,
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+) : Structure() {
+    class UniffiByValue(
+        `pttChanged`: UniffiCallbackInterfacePanelListenerMethod0? = null,
+        `yaesuAudioKey`: UniffiCallbackInterfacePanelListenerMethod1? = null,
+        `spectrumSet`: UniffiCallbackInterfacePanelListenerMethod2? = null,
+        `windowKey`: UniffiCallbackInterfacePanelListenerMethod3? = null,
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    ): UniffiVTableCallbackInterfacePanelListener(`pttChanged`,`yaesuAudioKey`,`spectrumSet`,`windowKey`,`uniffiFree`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfacePanelListener) {
+        `pttChanged` = other.`pttChanged`
+        `yaesuAudioKey` = other.`yaesuAudioKey`
+        `spectrumSet` = other.`spectrumSet`
+        `windowKey` = other.`windowKey`
+        `uniffiFree` = other.`uniffiFree`
+    }
+
+}
+@Structure.FieldOrder("read", "write", "sendFeature", "getFeature", "close", "uniffiFree")
+internal open class UniffiVTableCallbackInterfacePanelUsbLink(
+    @JvmField internal var `read`: UniffiCallbackInterfacePanelUsbLinkMethod0? = null,
+    @JvmField internal var `write`: UniffiCallbackInterfacePanelUsbLinkMethod1? = null,
+    @JvmField internal var `sendFeature`: UniffiCallbackInterfacePanelUsbLinkMethod2? = null,
+    @JvmField internal var `getFeature`: UniffiCallbackInterfacePanelUsbLinkMethod3? = null,
+    @JvmField internal var `close`: UniffiCallbackInterfacePanelUsbLinkMethod4? = null,
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+) : Structure() {
+    class UniffiByValue(
+        `read`: UniffiCallbackInterfacePanelUsbLinkMethod0? = null,
+        `write`: UniffiCallbackInterfacePanelUsbLinkMethod1? = null,
+        `sendFeature`: UniffiCallbackInterfacePanelUsbLinkMethod2? = null,
+        `getFeature`: UniffiCallbackInterfacePanelUsbLinkMethod3? = null,
+        `close`: UniffiCallbackInterfacePanelUsbLinkMethod4? = null,
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    ): UniffiVTableCallbackInterfacePanelUsbLink(`read`,`write`,`sendFeature`,`getFeature`,`close`,`uniffiFree`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfacePanelUsbLink) {
+        `read` = other.`read`
+        `write` = other.`write`
+        `sendFeature` = other.`sendFeature`
+        `getFeature` = other.`getFeature`
+        `close` = other.`close`
+        `uniffiFree` = other.`uniffiFree`
+    }
+
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -1082,6 +1203,8 @@ internal interface UniffiLib : Library {
             .also { lib: UniffiLib ->
                 uniffiCheckContractApiVersion(lib)
                 uniffiCheckApiChecksums(lib)
+                uniffiCallbackInterfacePanelListener.register(lib)
+                uniffiCallbackInterfacePanelUsbLink.register(lib)
                 }
         }
 
@@ -1195,6 +1318,20 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_network_changed(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_panel_attached(`ptr`: Pointer,`vendor`: Short,`product`: Short,`serial`: RustBuffer.ByValue,`path`: RustBuffer.ByValue,`link`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_panel_detached(`ptr`: Pointer,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_panel_encoder_step(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Long
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_panel_encoder_steps(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_panel_icon_wanted(`ptr`: Pointer,`name`: RustBuffer.ByValue,`size`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_panel_wanted(`ptr`: Pointer,`vendor`: Short,`product`: Short,`serial`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_panels_start(`ptr`: Pointer,`ptt`: Pointer,`listener`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_rf2k_ant1(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_rf2k_ant2(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -1272,6 +1409,18 @@ internal interface UniffiLib : Library {
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_mic_gate_delay_ms(`ptr`: Pointer,`delayMs`: Int,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_mode(`ptr`: Pointer,`mode`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_panel_config(`ptr`: Pointer,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_panel_encoder_step(`ptr`: Pointer,`hz`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_panel_icon_home(`ptr`: Pointer,`home`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_panel_screen_without_controls(`ptr`: Pointer,`shown`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_phone_screen(`ptr`: Pointer,`screen`: RustBuffer.ByValue,`radio`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_phone_view(`ptr`: Pointer,`zoom`: RustBuffer.ByValue,`pan`: RustBuffer.ByValue,`refDb`: RustBuffer.ByValue,`rangeDb`: RustBuffer.ByValue,`contrast`: RustBuffer.ByValue,`autoRef`: RustBuffer.ByValue,`allowZoomBelow2x`: RustBuffer.ByValue,`refByAuto`: Byte,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_set_playback_mute(`ptr`: Pointer,`mute`: Byte,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
@@ -1405,6 +1554,12 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_sdr_remote_android_fn_method_sdrbridge_yaesu_volume(`ptr`: Pointer,`vol`: Float,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_sdr_remote_android_fn_init_callback_vtable_panellistener(`vtable`: UniffiVTableCallbackInterfacePanelListener,
+    ): Unit
+    fun uniffi_sdr_remote_android_fn_init_callback_vtable_panelusblink(`vtable`: UniffiVTableCallbackInterfacePanelUsbLink,
+    ): Unit
+    fun uniffi_sdr_remote_android_fn_func_band_of(`hz`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_sdr_remote_android_fn_func_ble_drop_policy(`wanted`: Byte,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_sdr_remote_android_fn_func_developer_code_matches(`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1417,6 +1572,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_sdr_remote_android_fn_func_init_logging(`dir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_sdr_remote_android_fn_func_is_panel_device(`vendor`: Short,`product`: Short,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
     fun uniffi_sdr_remote_android_fn_func_log_line(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_sdr_remote_android_fn_func_log_tail(uniffi_out_err: UniffiRustCallStatus,
@@ -1565,6 +1722,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_sdr_remote_android_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_sdr_remote_android_checksum_func_band_of(
+    ): Short
     fun uniffi_sdr_remote_android_checksum_func_ble_drop_policy(
     ): Short
     fun uniffi_sdr_remote_android_checksum_func_developer_code_matches(
@@ -1576,6 +1735,8 @@ internal interface UniffiLib : Library {
     fun uniffi_sdr_remote_android_checksum_func_filter_width_label(
     ): Short
     fun uniffi_sdr_remote_android_checksum_func_init_logging(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_func_is_panel_device(
     ): Short
     fun uniffi_sdr_remote_android_checksum_func_log_line(
     ): Short
@@ -1699,6 +1860,20 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_network_changed(
     ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_panel_attached(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_panel_detached(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_panel_encoder_step(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_panel_encoder_steps(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_panel_icon_wanted(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_panel_wanted(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_panels_start(
+    ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_rf2k_ant1(
     ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_rf2k_ant2(
@@ -1776,6 +1951,18 @@ internal interface UniffiLib : Library {
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_mic_gate_delay_ms(
     ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_mode(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_panel_config(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_panel_encoder_step(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_panel_icon_home(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_panel_screen_without_controls(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_phone_screen(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_phone_view(
     ): Short
     fun uniffi_sdr_remote_android_checksum_method_sdrbridge_set_playback_mute(
     ): Short
@@ -1915,6 +2102,24 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_sdr_remote_android_checksum_constructor_sdrbridge_new(
     ): Short
+    fun uniffi_sdr_remote_android_checksum_method_panellistener_ptt_changed(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_panellistener_yaesu_audio_key(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_panellistener_spectrum_set(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_panellistener_window_key(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_panelusblink_read(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_panelusblink_write(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_panelusblink_send_feature(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_panelusblink_get_feature(
+    ): Short
+    fun uniffi_sdr_remote_android_checksum_method_panelusblink_close(
+    ): Short
     fun ffi_sdr_remote_android_uniffi_contract_version(
     ): Int
 
@@ -1932,6 +2137,9 @@ private fun uniffiCheckContractApiVersion(lib: UniffiLib) {
 
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: UniffiLib) {
+    if (lib.uniffi_sdr_remote_android_checksum_func_band_of() != 63472.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_sdr_remote_android_checksum_func_ble_drop_policy() != 2843.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1948,6 +2156,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_sdr_remote_android_checksum_func_init_logging() != 21388.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_func_is_panel_device() != 23136.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_sdr_remote_android_checksum_func_log_line() != 30068.toShort()) {
@@ -2133,6 +2344,27 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_network_changed() != 40375.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_panel_attached() != 61910.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_panel_detached() != 15476.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_panel_encoder_step() != 31089.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_panel_encoder_steps() != 48009.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_panel_icon_wanted() != 24898.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_panel_wanted() != 59955.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_panels_start() != 12916.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_rf2k_ant1() != 25665.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2248,6 +2480,24 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_set_mode() != 50992.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_set_panel_config() != 54571.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_set_panel_encoder_step() != 29056.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_set_panel_icon_home() != 60675.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_set_panel_screen_without_controls() != 33952.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_set_phone_screen() != 26101.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_set_phone_view() != 39290.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_sdr_remote_android_checksum_method_sdrbridge_set_playback_mute() != 58136.toShort()) {
@@ -2455,6 +2705,33 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_sdr_remote_android_checksum_constructor_sdrbridge_new() != 40413.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_panellistener_ptt_changed() != 41080.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_panellistener_yaesu_audio_key() != 15742.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_panellistener_spectrum_set() != 1271.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_panellistener_window_key() != 11488.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_panelusblink_read() != 1227.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_panelusblink_write() != 25046.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_panelusblink_send_feature() != 23423.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_panelusblink_get_feature() != 53385.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sdr_remote_android_checksum_method_panelusblink_close() != 48145.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -2765,6 +3042,25 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
         val byteBuf = toUtf8(value)
         buf.putInt(byteBuf.limit())
         buf.put(byteBuf)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
+    override fun read(buf: ByteBuffer): ByteArray {
+        val len = buf.getInt()
+        val byteArr = ByteArray(len)
+        buf.get(byteArr)
+        return byteArr
+    }
+    override fun allocationSize(value: ByteArray): ULong {
+        return 4UL + value.size.toULong()
+    }
+    override fun write(value: ByteArray, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        buf.put(value)
     }
 }
 
@@ -3679,6 +3975,20 @@ public interface SdrBridgeInterface {
 
     fun `networkChanged`()
 
+    fun `panelAttached`(`vendor`: kotlin.UShort, `product`: kotlin.UShort, `serial`: kotlin.String, `path`: kotlin.String, `link`: PanelUsbLink): kotlin.Boolean
+
+    fun `panelDetached`(`path`: kotlin.String)
+
+    fun `panelEncoderStep`(): kotlin.ULong
+
+    fun `panelEncoderSteps`(): List<BridgeEncoderStep>
+
+    fun `panelIconWanted`(`name`: kotlin.String, `size`: kotlin.ULong): kotlin.Boolean
+
+    fun `panelWanted`(`vendor`: kotlin.UShort, `product`: kotlin.UShort, `serial`: kotlin.String): kotlin.Boolean
+
+    fun `panelsStart`(`ptt`: PhonePtt, `listener`: PanelListener)
+
     fun `rf2kAnt1`()
 
     fun `rf2kAnt2`()
@@ -3756,6 +4066,18 @@ public interface SdrBridgeInterface {
     fun `setMicGateDelayMs`(`delayMs`: kotlin.UInt)
 
     fun `setMode`(`mode`: kotlin.UByte)
+
+    fun `setPanelConfig`(`text`: kotlin.String): List<kotlin.String>
+
+    fun `setPanelEncoderStep`(`hz`: kotlin.ULong): kotlin.Boolean
+
+    fun `setPanelIconHome`(`home`: kotlin.String): kotlin.String
+
+    fun `setPanelScreenWithoutControls`(`shown`: kotlin.Boolean)
+
+    fun `setPhoneScreen`(`screen`: PhoneScreen, `radio`: kotlin.UByte)
+
+    fun `setPhoneView`(`zoom`: kotlin.Float?, `pan`: kotlin.Float?, `refDb`: kotlin.Float?, `rangeDb`: kotlin.Float?, `contrast`: kotlin.Float?, `autoRef`: kotlin.Boolean?, `allowZoomBelow2x`: kotlin.Boolean?, `refByAuto`: kotlin.Boolean)
 
     fun `setPlaybackMute`(`mute`: kotlin.Boolean)
 
@@ -4262,6 +4584,88 @@ open class SdrBridge: Disposable, AutoCloseable, SdrBridgeInterface {
 
 
 
+    override fun `panelAttached`(`vendor`: kotlin.UShort, `product`: kotlin.UShort, `serial`: kotlin.String, `path`: kotlin.String, `link`: PanelUsbLink): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_panel_attached(
+        it, FfiConverterUShort.lower(`vendor`),FfiConverterUShort.lower(`product`),FfiConverterString.lower(`serial`),FfiConverterString.lower(`path`),FfiConverterTypePanelUsbLink.lower(`link`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `panelDetached`(`path`: kotlin.String)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_panel_detached(
+        it, FfiConverterString.lower(`path`),_status)
+}
+    }
+
+
+
+    override fun `panelEncoderStep`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_panel_encoder_step(
+        it, _status)
+}
+    }
+    )
+    }
+
+
+    override fun `panelEncoderSteps`(): List<BridgeEncoderStep> {
+            return FfiConverterSequenceTypeBridgeEncoderStep.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_panel_encoder_steps(
+        it, _status)
+}
+    }
+    )
+    }
+
+
+    override fun `panelIconWanted`(`name`: kotlin.String, `size`: kotlin.ULong): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_panel_icon_wanted(
+        it, FfiConverterString.lower(`name`),FfiConverterULong.lower(`size`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `panelWanted`(`vendor`: kotlin.UShort, `product`: kotlin.UShort, `serial`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_panel_wanted(
+        it, FfiConverterUShort.lower(`vendor`),FfiConverterUShort.lower(`product`),FfiConverterString.lower(`serial`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `panelsStart`(`ptt`: PhonePtt, `listener`: PanelListener)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_panels_start(
+        it, FfiConverterTypePhonePtt.lower(`ptt`),FfiConverterTypePanelListener.lower(`listener`),_status)
+}
+    }
+
+
+
     override fun `rf2kAnt1`()
         =
     callWithPointer {
@@ -4686,6 +5090,75 @@ open class SdrBridge: Disposable, AutoCloseable, SdrBridgeInterface {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_set_mode(
         it, FfiConverterUByte.lower(`mode`),_status)
+}
+    }
+
+
+
+    override fun `setPanelConfig`(`text`: kotlin.String): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_set_panel_config(
+        it, FfiConverterString.lower(`text`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `setPanelEncoderStep`(`hz`: kotlin.ULong): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_set_panel_encoder_step(
+        it, FfiConverterULong.lower(`hz`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `setPanelIconHome`(`home`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_set_panel_icon_home(
+        it, FfiConverterString.lower(`home`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `setPanelScreenWithoutControls`(`shown`: kotlin.Boolean)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_set_panel_screen_without_controls(
+        it, FfiConverterBoolean.lower(`shown`),_status)
+}
+    }
+
+
+
+    override fun `setPhoneScreen`(`screen`: PhoneScreen, `radio`: kotlin.UByte)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_set_phone_screen(
+        it, FfiConverterTypePhoneScreen.lower(`screen`),FfiConverterUByte.lower(`radio`),_status)
+}
+    }
+
+
+
+    override fun `setPhoneView`(`zoom`: kotlin.Float?, `pan`: kotlin.Float?, `refDb`: kotlin.Float?, `rangeDb`: kotlin.Float?, `contrast`: kotlin.Float?, `autoRef`: kotlin.Boolean?, `allowZoomBelow2x`: kotlin.Boolean?, `refByAuto`: kotlin.Boolean)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_method_sdrbridge_set_phone_view(
+        it, FfiConverterOptionalFloat.lower(`zoom`),FfiConverterOptionalFloat.lower(`pan`),FfiConverterOptionalFloat.lower(`refDb`),FfiConverterOptionalFloat.lower(`rangeDb`),FfiConverterOptionalFloat.lower(`contrast`),FfiConverterOptionalBoolean.lower(`autoRef`),FfiConverterOptionalBoolean.lower(`allowZoomBelow2x`),FfiConverterBoolean.lower(`refByAuto`),_status)
 }
     }
 
@@ -5764,6 +6237,38 @@ public object FfiConverterTypeBridgeDxSpot: FfiConverterRustBuffer<BridgeDxSpot>
 
 
 
+data class BridgeEncoderStep (
+    var `hz`: kotlin.ULong,
+    var `label`: kotlin.String
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBridgeEncoderStep: FfiConverterRustBuffer<BridgeEncoderStep> {
+    override fun read(buf: ByteBuffer): BridgeEncoderStep {
+        return BridgeEncoderStep(
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BridgeEncoderStep) = (
+            FfiConverterULong.allocationSize(value.`hz`) +
+            FfiConverterString.allocationSize(value.`label`)
+    )
+
+    override fun write(value: BridgeEncoderStep, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`hz`, buf)
+            FfiConverterString.write(value.`label`, buf)
+    }
+}
+
+
+
 data class BridgeFilterEdges (
     var `lowHz`: kotlin.Int,
     var `highHz`: kotlin.Int
@@ -5839,6 +6344,8 @@ data class BridgeRadioState (
     var `powerOn`: kotlin.Boolean,
     var `txProfile`: kotlin.UByte,
     var `nrLevel`: kotlin.UByte,
+    var `nrText`: kotlin.String,
+    var `nrNext`: kotlin.UByte,
     var `anfOn`: kotlin.Boolean,
     var `nbLevel`: kotlin.UByte,
     var `diversityEnabled`: kotlin.Boolean,
@@ -5864,6 +6371,7 @@ data class BridgeRadioState (
     var `pathHint`: kotlin.String,
     var `pathCoupling`: kotlin.Boolean,
     var `otherTx`: kotlin.Boolean,
+    var `radioTransmits`: kotlin.Boolean,
     var `smeterTx`: kotlin.Boolean,
     var `autoRefPaused`: kotlin.Boolean,
     var `filterLowHz`: kotlin.Int,
@@ -5892,6 +6400,11 @@ data class BridgeRadioState (
     var `amplitecConnected`: kotlin.Boolean,
     var `amplitecSwitchA`: kotlin.UByte,
     var `amplitecSwitchB`: kotlin.UByte,
+    var `amplitecBOnAir`: kotlin.Boolean,
+    var `tunePtt`: kotlin.UByte?,
+    var `tuneKeySdr`: kotlin.Boolean,
+    var `tuneKeyYaesu1`: kotlin.Boolean,
+    var `tuneKeyYaesu2`: kotlin.Boolean,
     var `amplitecLabels`: kotlin.String,
     var `tunerConnected`: kotlin.Boolean,
     var `tunerState`: kotlin.UByte,
@@ -5902,6 +6415,7 @@ data class BridgeRadioState (
     var `speBand`: kotlin.UByte,
     var `spePtt`: kotlin.Boolean,
     var `spePowerW`: kotlin.UShort,
+    var `speHeldPowerW`: kotlin.UShort,
     var `speSwrX10`: kotlin.UShort,
     var `speTemp`: kotlin.UByte,
     var `speWarning`: kotlin.UByte,
@@ -5922,6 +6436,7 @@ data class BridgeRadioState (
     var `rf2kVoltageX10`: kotlin.UShort,
     var `rf2kCurrentX10`: kotlin.UShort,
     var `rf2kForwardW`: kotlin.UShort,
+    var `rf2kHeldPowerW`: kotlin.UShort,
     var `rf2kReflectedW`: kotlin.UShort,
     var `rf2kSwrX100`: kotlin.UShort,
     var `rf2kMaxForwardW`: kotlin.UShort,
@@ -6072,6 +6587,8 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterUByte.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUByte.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterBoolean.read(buf),
@@ -6095,6 +6612,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
@@ -6125,6 +6643,11 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterUByte.read(buf),
@@ -6136,6 +6659,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.read(buf),
             FfiConverterUShort.read(buf),
             FfiConverterUShort.read(buf),
+            FfiConverterUShort.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterUByte.read(buf),
@@ -6150,6 +6674,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterUByte.read(buf),
+            FfiConverterUShort.read(buf),
             FfiConverterUShort.read(buf),
             FfiConverterUShort.read(buf),
             FfiConverterUShort.read(buf),
@@ -6298,6 +6823,8 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.allocationSize(value.`powerOn`) +
             FfiConverterUByte.allocationSize(value.`txProfile`) +
             FfiConverterUByte.allocationSize(value.`nrLevel`) +
+            FfiConverterString.allocationSize(value.`nrText`) +
+            FfiConverterUByte.allocationSize(value.`nrNext`) +
             FfiConverterBoolean.allocationSize(value.`anfOn`) +
             FfiConverterUByte.allocationSize(value.`nbLevel`) +
             FfiConverterBoolean.allocationSize(value.`diversityEnabled`) +
@@ -6323,6 +6850,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterString.allocationSize(value.`pathHint`) +
             FfiConverterBoolean.allocationSize(value.`pathCoupling`) +
             FfiConverterBoolean.allocationSize(value.`otherTx`) +
+            FfiConverterBoolean.allocationSize(value.`radioTransmits`) +
             FfiConverterBoolean.allocationSize(value.`smeterTx`) +
             FfiConverterBoolean.allocationSize(value.`autoRefPaused`) +
             FfiConverterInt.allocationSize(value.`filterLowHz`) +
@@ -6351,6 +6879,11 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.allocationSize(value.`amplitecConnected`) +
             FfiConverterUByte.allocationSize(value.`amplitecSwitchA`) +
             FfiConverterUByte.allocationSize(value.`amplitecSwitchB`) +
+            FfiConverterBoolean.allocationSize(value.`amplitecBOnAir`) +
+            FfiConverterOptionalUByte.allocationSize(value.`tunePtt`) +
+            FfiConverterBoolean.allocationSize(value.`tuneKeySdr`) +
+            FfiConverterBoolean.allocationSize(value.`tuneKeyYaesu1`) +
+            FfiConverterBoolean.allocationSize(value.`tuneKeyYaesu2`) +
             FfiConverterString.allocationSize(value.`amplitecLabels`) +
             FfiConverterBoolean.allocationSize(value.`tunerConnected`) +
             FfiConverterUByte.allocationSize(value.`tunerState`) +
@@ -6361,6 +6894,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterUByte.allocationSize(value.`speBand`) +
             FfiConverterBoolean.allocationSize(value.`spePtt`) +
             FfiConverterUShort.allocationSize(value.`spePowerW`) +
+            FfiConverterUShort.allocationSize(value.`speHeldPowerW`) +
             FfiConverterUShort.allocationSize(value.`speSwrX10`) +
             FfiConverterUByte.allocationSize(value.`speTemp`) +
             FfiConverterUByte.allocationSize(value.`speWarning`) +
@@ -6381,6 +6915,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterUShort.allocationSize(value.`rf2kVoltageX10`) +
             FfiConverterUShort.allocationSize(value.`rf2kCurrentX10`) +
             FfiConverterUShort.allocationSize(value.`rf2kForwardW`) +
+            FfiConverterUShort.allocationSize(value.`rf2kHeldPowerW`) +
             FfiConverterUShort.allocationSize(value.`rf2kReflectedW`) +
             FfiConverterUShort.allocationSize(value.`rf2kSwrX100`) +
             FfiConverterUShort.allocationSize(value.`rf2kMaxForwardW`) +
@@ -6523,6 +7058,8 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.write(value.`powerOn`, buf)
             FfiConverterUByte.write(value.`txProfile`, buf)
             FfiConverterUByte.write(value.`nrLevel`, buf)
+            FfiConverterString.write(value.`nrText`, buf)
+            FfiConverterUByte.write(value.`nrNext`, buf)
             FfiConverterBoolean.write(value.`anfOn`, buf)
             FfiConverterUByte.write(value.`nbLevel`, buf)
             FfiConverterBoolean.write(value.`diversityEnabled`, buf)
@@ -6548,6 +7085,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterString.write(value.`pathHint`, buf)
             FfiConverterBoolean.write(value.`pathCoupling`, buf)
             FfiConverterBoolean.write(value.`otherTx`, buf)
+            FfiConverterBoolean.write(value.`radioTransmits`, buf)
             FfiConverterBoolean.write(value.`smeterTx`, buf)
             FfiConverterBoolean.write(value.`autoRefPaused`, buf)
             FfiConverterInt.write(value.`filterLowHz`, buf)
@@ -6576,6 +7114,11 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterBoolean.write(value.`amplitecConnected`, buf)
             FfiConverterUByte.write(value.`amplitecSwitchA`, buf)
             FfiConverterUByte.write(value.`amplitecSwitchB`, buf)
+            FfiConverterBoolean.write(value.`amplitecBOnAir`, buf)
+            FfiConverterOptionalUByte.write(value.`tunePtt`, buf)
+            FfiConverterBoolean.write(value.`tuneKeySdr`, buf)
+            FfiConverterBoolean.write(value.`tuneKeyYaesu1`, buf)
+            FfiConverterBoolean.write(value.`tuneKeyYaesu2`, buf)
             FfiConverterString.write(value.`amplitecLabels`, buf)
             FfiConverterBoolean.write(value.`tunerConnected`, buf)
             FfiConverterUByte.write(value.`tunerState`, buf)
@@ -6586,6 +7129,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterUByte.write(value.`speBand`, buf)
             FfiConverterBoolean.write(value.`spePtt`, buf)
             FfiConverterUShort.write(value.`spePowerW`, buf)
+            FfiConverterUShort.write(value.`speHeldPowerW`, buf)
             FfiConverterUShort.write(value.`speSwrX10`, buf)
             FfiConverterUByte.write(value.`speTemp`, buf)
             FfiConverterUByte.write(value.`speWarning`, buf)
@@ -6606,6 +7150,7 @@ public object FfiConverterTypeBridgeRadioState: FfiConverterRustBuffer<BridgeRad
             FfiConverterUShort.write(value.`rf2kVoltageX10`, buf)
             FfiConverterUShort.write(value.`rf2kCurrentX10`, buf)
             FfiConverterUShort.write(value.`rf2kForwardW`, buf)
+            FfiConverterUShort.write(value.`rf2kHeldPowerW`, buf)
             FfiConverterUShort.write(value.`rf2kReflectedW`, buf)
             FfiConverterUShort.write(value.`rf2kSwrX100`, buf)
             FfiConverterUShort.write(value.`rf2kMaxForwardW`, buf)
@@ -7004,6 +7549,97 @@ public object FfiConverterTypeBlePttAction: FfiConverterRustBuffer<BlePttAction>
 
 
 
+
+sealed class PanelException: kotlin.Exception() {
+
+    class Failed(
+
+        val `reason`: kotlin.String
+        ) : PanelException() {
+        override val message
+            get() = "reason=${ `reason` }"
+    }
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<PanelException> {
+        override fun lift(error_buf: RustBuffer.ByValue): PanelException = FfiConverterTypePanelError.lift(error_buf)
+    }
+
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePanelError : FfiConverterRustBuffer<PanelException> {
+    override fun read(buf: ByteBuffer): PanelException {
+
+
+        return when(buf.getInt()) {
+            1 -> PanelException.Failed(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: PanelException): ULong {
+        return when(value) {
+            is PanelException.Failed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`reason`)
+            )
+        }
+    }
+
+    override fun write(value: PanelException, buf: ByteBuffer) {
+        when(value) {
+            is PanelException.Failed -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`reason`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+
+enum class PhoneScreen {
+
+    RADIO,
+    DEVICES,
+    YAESU,
+    CHAT;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePhoneScreen: FfiConverterRustBuffer<PhoneScreen> {
+    override fun read(buf: ByteBuffer) = try {
+        PhoneScreen.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: PhoneScreen) = 4UL
+
+    override fun write(value: PhoneScreen, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class PttButton {
 
     BUSY,
@@ -7098,6 +7734,336 @@ public object FfiConverterTypePttTarget: FfiConverterRustBuffer<PttTarget> {
 
 
 
+enum class SpectrumValue {
+
+    ZOOM,
+    PAN,
+    REF,
+    RANGE,
+    CONTRAST;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSpectrumValue: FfiConverterRustBuffer<SpectrumValue> {
+    override fun read(buf: ByteBuffer) = try {
+        SpectrumValue.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SpectrumValue) = 4UL
+
+    override fun write(value: SpectrumValue, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+
+public interface PanelListener {
+
+    fun `pttChanged`()
+
+    fun `yaesuAudioKey`(`slot`: kotlin.UByte)
+
+    fun `spectrumSet`(`what`: SpectrumValue, `value`: kotlin.Float, `appTold`: kotlin.UInt)
+
+    fun `windowKey`(`screen`: PhoneScreen, `radio`: kotlin.UByte)
+
+    companion object
+}
+
+// Magic number for the Rust proxy to call using the same mechanism as every other method,
+// to free the callback once it's dropped by Rust.
+internal const val IDX_CALLBACK_FREE = 0
+// Callback return codes
+internal const val UNIFFI_CALLBACK_SUCCESS = 0
+internal const val UNIFFI_CALLBACK_ERROR = 1
+internal const val UNIFFI_CALLBACK_UNEXPECTED_ERROR = 2
+
+/**
+ * @suppress
+ */
+public abstract class FfiConverterCallbackInterface<CallbackInterface: Any>: FfiConverter<CallbackInterface, Long> {
+    internal val handleMap = UniffiHandleMap<CallbackInterface>()
+
+    internal fun drop(handle: Long) {
+        handleMap.remove(handle)
+    }
+
+    override fun lift(value: Long): CallbackInterface {
+        return handleMap.get(value)
+    }
+
+    override fun read(buf: ByteBuffer) = lift(buf.getLong())
+
+    override fun lower(value: CallbackInterface) = handleMap.insert(value)
+
+    override fun allocationSize(value: CallbackInterface) = 8UL
+
+    override fun write(value: CallbackInterface, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfacePanelListener {
+    internal object `pttChanged`: UniffiCallbackInterfacePanelListenerMethod0 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePanelListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`pttChanged`(
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `yaesuAudioKey`: UniffiCallbackInterfacePanelListenerMethod1 {
+        override fun callback(`uniffiHandle`: Long,`slot`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePanelListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`yaesuAudioKey`(
+                    FfiConverterUByte.lift(`slot`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `spectrumSet`: UniffiCallbackInterfacePanelListenerMethod2 {
+        override fun callback(`uniffiHandle`: Long,`what`: RustBuffer.ByValue,`value`: Float,`appTold`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePanelListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`spectrumSet`(
+                    FfiConverterTypeSpectrumValue.lift(`what`),
+                    FfiConverterFloat.lift(`value`),
+                    FfiConverterUInt.lift(`appTold`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `windowKey`: UniffiCallbackInterfacePanelListenerMethod3 {
+        override fun callback(`uniffiHandle`: Long,`screen`: RustBuffer.ByValue,`radio`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePanelListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`windowKey`(
+                    FfiConverterTypePhoneScreen.lift(`screen`),
+                    FfiConverterUByte.lift(`radio`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypePanelListener.handleMap.remove(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfacePanelListener.UniffiByValue(
+        `pttChanged`,
+        `yaesuAudioKey`,
+        `spectrumSet`,
+        `windowKey`,
+        uniffiFree,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_sdr_remote_android_fn_init_callback_vtable_panellistener(vtable)
+    }
+}
+
+/**
+ * The ffiConverter which transforms the Callbacks in to handles to pass to Rust.
+ *
+ * @suppress
+ */
+public object FfiConverterTypePanelListener: FfiConverterCallbackInterface<PanelListener>()
+
+
+
+
+
+public interface PanelUsbLink {
+
+    fun `read`(`max`: kotlin.UInt, `ms`: kotlin.Int): kotlin.ByteArray
+
+    fun `write`(`report`: kotlin.ByteArray): kotlin.UInt
+
+    fun `sendFeature`(`report`: kotlin.ByteArray)
+
+    fun `getFeature`(`id`: kotlin.UByte, `max`: kotlin.UInt): kotlin.ByteArray
+
+    fun `close`()
+
+    companion object
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfacePanelUsbLink {
+    internal object `read`: UniffiCallbackInterfacePanelUsbLinkMethod0 {
+        override fun callback(`uniffiHandle`: Long,`max`: Int,`ms`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePanelUsbLink.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`read`(
+                    FfiConverterUInt.lift(`max`),
+                    FfiConverterInt.lift(`ms`),
+                )
+            }
+            val writeReturn = { value: kotlin.ByteArray -> uniffiOutReturn.setValue(FfiConverterByteArray.lower(value)) }
+            uniffiTraitInterfaceCallWithError(
+                uniffiCallStatus,
+                makeCall,
+                writeReturn,
+                { e: PanelException -> FfiConverterTypePanelError.lower(e) }
+            )
+        }
+    }
+    internal object `write`: UniffiCallbackInterfacePanelUsbLinkMethod1 {
+        override fun callback(`uniffiHandle`: Long,`report`: RustBuffer.ByValue,`uniffiOutReturn`: IntByReference,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePanelUsbLink.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`write`(
+                    FfiConverterByteArray.lift(`report`),
+                )
+            }
+            val writeReturn = { value: kotlin.UInt -> uniffiOutReturn.setValue(FfiConverterUInt.lower(value)) }
+            uniffiTraitInterfaceCallWithError(
+                uniffiCallStatus,
+                makeCall,
+                writeReturn,
+                { e: PanelException -> FfiConverterTypePanelError.lower(e) }
+            )
+        }
+    }
+    internal object `sendFeature`: UniffiCallbackInterfacePanelUsbLinkMethod2 {
+        override fun callback(`uniffiHandle`: Long,`report`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePanelUsbLink.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`sendFeature`(
+                    FfiConverterByteArray.lift(`report`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCallWithError(
+                uniffiCallStatus,
+                makeCall,
+                writeReturn,
+                { e: PanelException -> FfiConverterTypePanelError.lower(e) }
+            )
+        }
+    }
+    internal object `getFeature`: UniffiCallbackInterfacePanelUsbLinkMethod3 {
+        override fun callback(`uniffiHandle`: Long,`id`: Byte,`max`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePanelUsbLink.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`getFeature`(
+                    FfiConverterUByte.lift(`id`),
+                    FfiConverterUInt.lift(`max`),
+                )
+            }
+            val writeReturn = { value: kotlin.ByteArray -> uniffiOutReturn.setValue(FfiConverterByteArray.lower(value)) }
+            uniffiTraitInterfaceCallWithError(
+                uniffiCallStatus,
+                makeCall,
+                writeReturn,
+                { e: PanelException -> FfiConverterTypePanelError.lower(e) }
+            )
+        }
+    }
+    internal object `close`: UniffiCallbackInterfacePanelUsbLinkMethod4 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePanelUsbLink.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`close`(
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypePanelUsbLink.handleMap.remove(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfacePanelUsbLink.UniffiByValue(
+        `read`,
+        `write`,
+        `sendFeature`,
+        `getFeature`,
+        `close`,
+        uniffiFree,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_sdr_remote_android_fn_init_callback_vtable_panelusblink(vtable)
+    }
+}
+
+/**
+ * The ffiConverter which transforms the Callbacks in to handles to pass to Rust.
+ *
+ * @suppress
+ */
+public object FfiConverterTypePanelUsbLink: FfiConverterCallbackInterface<PanelUsbLink>()
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalUByte: FfiConverterRustBuffer<kotlin.UByte?> {
+    override fun read(buf: ByteBuffer): kotlin.UByte? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterUByte.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.UByte?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterUByte.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.UByte?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterUByte.write(value, buf)
+        }
+    }
+}
+
+
+
+
 /**
  * @suppress
  */
@@ -7123,6 +8089,38 @@ public object FfiConverterOptionalFloat: FfiConverterRustBuffer<kotlin.Float?> {
         } else {
             buf.put(1)
             FfiConverterFloat.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalBoolean: FfiConverterRustBuffer<kotlin.Boolean?> {
+    override fun read(buf: ByteBuffer): kotlin.Boolean? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterBoolean.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Boolean?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterBoolean.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Boolean?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterBoolean.write(value, buf)
         }
     }
 }
@@ -7481,6 +8479,34 @@ public object FfiConverterSequenceTypeBridgeDxSpot: FfiConverterRustBuffer<List<
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeBridgeEncoderStep: FfiConverterRustBuffer<List<BridgeEncoderStep>> {
+    override fun read(buf: ByteBuffer): List<BridgeEncoderStep> {
+        val len = buf.getInt()
+        return List<BridgeEncoderStep>(len) {
+            FfiConverterTypeBridgeEncoderStep.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<BridgeEncoderStep>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeBridgeEncoderStep.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<BridgeEncoderStep>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeBridgeEncoderStep.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeBridgeTunerLive: FfiConverterRustBuffer<List<BridgeTunerLive>> {
     override fun read(buf: ByteBuffer): List<BridgeTunerLive> {
         val len = buf.getInt()
@@ -7529,7 +8555,16 @@ public object FfiConverterSequenceTypeBridgeTunerSetting: FfiConverterRustBuffer
             FfiConverterTypeBridgeTunerSetting.write(it, buf)
         }
     }
-} fun `bleDropPolicy`(`wanted`: kotlin.Boolean): BleDropPolicy {
+} fun `bandOf`(`hz`: kotlin.ULong): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_func_band_of(
+        FfiConverterULong.lower(`hz`),_status)
+}
+    )
+    }
+
+ fun `bleDropPolicy`(`wanted`: kotlin.Boolean): BleDropPolicy {
             return FfiConverterTypeBleDropPolicy.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_func_ble_drop_policy(
@@ -7581,6 +8616,15 @@ public object FfiConverterSequenceTypeBridgeTunerSetting: FfiConverterRustBuffer
         FfiConverterString.lower(`dir`),_status)
 }
 
+
+ fun `isPanelDevice`(`vendor`: kotlin.UShort, `product`: kotlin.UShort): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sdr_remote_android_fn_func_is_panel_device(
+        FfiConverterUShort.lower(`vendor`),FfiConverterUShort.lower(`product`),_status)
+}
+    )
+    }
 
  fun `logLine`(`text`: kotlin.String)
         =

@@ -19,8 +19,9 @@ use sdr_remote_core::{FRAME_SAMPLES, FRAME_SAMPLES_WIDEBAND, MAX_PACKET_SIZE, NE
 
 use crate::audio::AudioBackend;
 use crate::commands::Command;
+use crate::own_frequency::{OwnFrequency, OwnPower};
 use crate::rx_stream::{channel_opus, recover_or_conceal, recover_or_conceal_one, Decoded, RxStream};
-use crate::state::RadioState;
+use crate::state::{RadioState, Rx2Said};
 
 /// The client's one transport since build 133: a QUIC connection, straight to
 /// the address the operator typed or through the relay. Plain UDP and the
@@ -466,6 +467,15 @@ impl TxLevelLog {
     }
 }
 
+/// The microphone's resampler to the network's 16 kHz, one per transmit path
+/// (Thetis and the Yaesu radios): built at the start, at a new capture rate and
+/// at the start of each over. Its sinc filter holds the end of the last frame
+/// it took, and that came out again in the first frame of the next over: a
+/// whistle let go mid-tone, 1.4 ms at full scale, seconds later.
+fn mic_resampler(capture_rate: u32, frame_samples: usize) -> Result<Resampler> {
+    resampler(capture_rate, NETWORK_SAMPLE_RATE_WIDEBAND, frame_samples, UpFilter::Long)
+}
+
 /// A raw microphone frame this close to full scale has clipped before
 /// ThetisLink: the float stream from the operating system stops at 1.0.
 const INPUT_CLIP: f32 = 0.99;
@@ -752,18 +762,21 @@ impl ClientEngine {
         // it did not: they shared one path and slot 1 won, so the other transmitted
         // without modulation.
         let mut multi_tx = false;
-        let mut yaesu_tx_bitrate_bps: i32 = 24_000;
+        let mut yaesu_tx_bitrate_bps: i32 = sdr_remote_core::codec::WIDEBAND_TX_BITRATE_BPS;
         // The filter comes from `resample::resampler`, by direction (build
         // 260). A short filter (sinc_len 32) once cut
         // NT-USB content >8 kHz insufficiently, causing those frequencies to
         // alias back into 0-8 kHz during the 48→16 kHz decimation and be
         // audible on the RF output as "weird sounding" high tones (field
         // report, 2026-06-02).
-        let mut yaesu_tx_resampler = resampler(capture_rate, NETWORK_SAMPLE_RATE_WIDEBAND, capture_frame_samples, UpFilter::Long)
+        let mut yaesu_tx_resampler = mic_resampler(capture_rate, capture_frame_samples)
             .context("create Yaesu TX resampler")?;
 
         // Jitter buffer for received audio (lower min for LAN, adaptive handles internet)
         let mut jitter_buf = JitterBuffer::new(3, 40);
+        // What the playback ring had no room for (waarborg 11).
+        let mut playback_loss = crate::audio::RingLoss::playback();
+        let mut capture_loss = crate::audio::RingLoss::microphone();
 
         // Dedicated WAV playback resamplers, with the short filter of the live
         // streams (measured 2.0 ms delay 8k->48k, `output_delay()`, 2026-10-04).
@@ -810,7 +823,7 @@ impl ClientEngine {
         // during FM/AM-TX (SSB stays within 3 kHz so it is subtler).
         // The comment name (`device->8k`) stays for historical reasons; the path does
         // encode to 16 kHz wideband Opus (see `OpusEncoderWideband`).
-        let mut resampler_in = resampler(capture_rate, NETWORK_SAMPLE_RATE_WIDEBAND, capture_frame_samples, UpFilter::Long)
+        let mut resampler_in = mic_resampler(capture_rate, capture_frame_samples)
             .context("create device->16k resampler")?;
         // After the resamplers exist: the line reads them (build 261).
         info!(
@@ -1019,8 +1032,27 @@ impl ClientEngine {
                 yaesu2_ptt = false;
             }};
         }
+        // The frequencies set here and not confirmed yet. Above `session_lost!`, which forgets
+        // them: the first frequency of a new session counts.
+        let mut own_freq = OwnFrequency::default();
+        let mut own_freq_rx2 = OwnFrequency::default();
+        // What of RX2 was taken over in this session: its frequency and its mode come in packets of
+        // their own, and only with both is there something to go on from (`rx2_heard`).
+        let mut rx2_said = Rx2Said::default();
+        // The power command given here, for the moment the server may still say the state before it.
+        // The amplifiers' power of the last seconds, the SPE and the RF2K-S, for the number on the screens.
+        let mut held_power: [crate::held_power::HeldPower; 2] = Default::default();
+        let mut own_power = OwnPower::default();
+        // Which edges of RX1's filter the server said in this session (`rx1_filter_heard`).
+        let mut rx1_filter_said = (false, false);
         macro_rules! session_lost {
             () => {{
+                own_power = OwnPower::default();
+                held_power = Default::default();
+                rx1_filter_said = (false, false);
+                own_freq = OwnFrequency::default();
+                own_freq_rx2 = OwnFrequency::default();
+                rx2_said = Rx2Said::default();
                 // Everything the server told us about itself and the radios:
                 // RadioState::forget_session, which lives next to those fields
                 // so that adding one and forgetting it is a screen apart
@@ -1151,6 +1183,10 @@ impl ClientEngine {
         // creaking under it is not a beep.
         let mut roger_cfg = crate::roger::RogerBeep::default();
         let mut roger_tone: Option<(crate::roger::RogerTone, u8, Instant)> = None;
+        // The beep of a radio has an encoder of its own, new for each beep: the other radio may go on
+        // with the microphone meanwhile, and one encoder keeps the sound of one stream.
+        let mut beep_encoder: Option<OpusEncoderWideband> = None;
+        let mut quiet_microphone = crate::roger::QuietMicrophone::default();
         // Everything ticked beyond the first, each with its own position and
         // its own resamplers - those carry state between calls, so streams
         // taking turns through one would smear into each other.
@@ -1197,14 +1233,6 @@ impl ClientEngine {
         // an open carries the size.
         let mut vrx_fft_sent = [false; 2];
 
-        // Pending frequency: prevents stale server CAT values from overwriting local changes
-        let mut pending_freq: Option<u64> = None;
-        let mut pending_freq_time: Option<Instant> = None;
-        let mut pending_freq_rx2: Option<u64> = None;
-        let mut pending_freq_rx2_time: Option<Instant> = None;
-
-        // Suppress server power broadcasts after sending a power command
-        let mut power_suppress_until = Instant::now();
         // "Start Thetis automatically": the option, and its once-per-run
         // decision (crate::thetis_autostart). Across reconnects on purpose.
         let mut thetis_autostart_enabled = false;
@@ -1499,8 +1527,8 @@ impl ClientEngine {
                     capture_frame_samples = (capture_rate * 20 / 1000) as usize;
                     // `resampler` picks the filter from the direction: the microphone
                     // and a headset slower than the stream go down (build 260).
-                    if let Ok(r) = resampler(capture_rate, NETWORK_SAMPLE_RATE_WIDEBAND, capture_frame_samples, UpFilter::Long) { resampler_in = r; }
-                    if let Ok(r) = resampler(capture_rate, NETWORK_SAMPLE_RATE_WIDEBAND, capture_frame_samples, UpFilter::Long) { yaesu_tx_resampler = r; }
+                    if let Ok(r) = mic_resampler(capture_rate, capture_frame_samples) { resampler_in = r; }
+                    if let Ok(r) = mic_resampler(capture_rate, capture_frame_samples) { yaesu_tx_resampler = r; }
                     // Two statements, so neither call can be short-circuited away.
                     let eq1_moved = yaesu_eq.set_sample_rate(capture_rate as f32);
                     let eq2_moved = yaesu2_eq.set_sample_rate(capture_rate as f32);
@@ -1538,8 +1566,15 @@ impl ClientEngine {
         // while the button stayed red) and the playback mute. Both are set again
         // here. The gate only while a press is still on: a session lost in the same
         // turn of the loop has cleared the flags before the edge has seen it.
+        // A new backend: the old device's microphone count is read once more,
+        // then `capture_loss` is told the counter is new (the new device's
+        // starts at zero; build 19).
         macro_rules! take_new_audio {
             ($new:expr) => {{
+                if let Some(line) = capture_loss.note_total(audio.capture_dropped(), Instant::now()) {
+                    log::warn!("{line}");
+                }
+                capture_loss.new_counter();
                 audio = $new;
                 state.mic_missing = audio.missing_input();
                 mic_try_every = MIC_LOOK_EVERY;
@@ -1807,16 +1842,6 @@ impl ClientEngine {
                         state.bw_breakdown.clear();
                         let forgotten = session_lost!();
                         state.link_down(forgotten);
-                        // Clear stale spectrum data to prevent artifacts on reconnect
-                        state.spectrum_bins.clear();
-                        state.full_spectrum_bins.clear();
-                        state.spectrum_sequence = 0;
-                        state.full_spectrum_sequence = 0;
-                        // Clear RX2 spectrum data
-                        state.rx2_spectrum_bins.clear();
-                        state.rx2_full_spectrum_bins.clear();
-                        state.rx2_spectrum_sequence = 0;
-                        state.rx2_full_spectrum_sequence = 0;
                         let _ = self.state_tx.send(state.clone());
                     }
                     Command::SetMicGateDelayMs(v) => {
@@ -2054,7 +2079,7 @@ impl ClientEngine {
                         // power_on=true from overriding our local state.
                         if id == ControlId::PowerOnOff {
                             state.power_on = value == 1;
-                            power_suppress_until = Instant::now() + Duration::from_secs(5);
+                            own_power.set(Instant::now());
                             let _ = self.state_tx.send(state.clone());
                         }
                     }
@@ -2534,77 +2559,30 @@ impl ClientEngine {
                     Command::StartRecording { rx1, rx2, yaesu, yaesu2, vrx1, vrx2, path } => {
                         use std::path::Path;
                         let base = Path::new(&path);
-                        let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+                        let ts = crate::wav::free_stamp(base, &chrono::Local::now().format("%Y%m%d_%H%M%S").to_string());
                         state.last_recorded.clear();
                         // WAV rate is set by the first write_samples() call; each
                         // source can therefore follow NB/WB decoder rate independently.
                         if rx1 {
-                            let p = base.join(format!("RX1_{}.wav", ts));
-                            match crate::wav::WavWriter::new(&p) {
-                                Ok(w) => {
-                                    info!("Recording RX1 to {}", p.display());
-                                    state.last_recorded.push(("RX1".to_string(), p.to_string_lossy().to_string()));
-                                    rec_rx1 = Some(w);
-                                }
-                                Err(e) => warn!("Failed to start RX1 recording: {}", e),
-                            }
+                            rec_rx1 = crate::wav::start_recording(&base.join(format!("RX1_{ts}.wav")), "RX1", &mut state.last_recorded);
                         }
                         if rx2 {
-                            let p = base.join(format!("RX2_{}.wav", ts));
-                            match crate::wav::WavWriter::new(&p) {
-                                Ok(w) => {
-                                    info!("Recording RX2 to {}", p.display());
-                                    state.last_recorded.push(("RX2".to_string(), p.to_string_lossy().to_string()));
-                                    rec_rx2 = Some(w);
-                                }
-                                Err(e) => warn!("Failed to start RX2 recording: {}", e),
-                            }
+                            rec_rx2 = crate::wav::start_recording(&base.join(format!("RX2_{ts}.wav")), "RX2", &mut state.last_recorded);
                         }
                         if yaesu {
-                            let p = base.join(format!("Yaesu1_{}.wav", ts));
-                            match crate::wav::WavWriter::new(&p) {
-                                Ok(w) => {
-                                    info!("Recording Yaesu radio 1 to {}", p.display());
-                                    state.last_recorded.push(("Radio 1".to_string(), p.to_string_lossy().to_string()));
-                                    rec_yaesu = Some(w);
-                                }
-                                Err(e) => warn!("Failed to start Yaesu radio 1 recording: {}", e),
-                            }
+                            rec_yaesu = crate::wav::start_recording(&base.join(format!("Yaesu1_{ts}.wav")), "Radio 1", &mut state.last_recorded);
                         }
                         if yaesu2 {
-                            let p = base.join(format!("Yaesu2_{}.wav", ts));
-                            match crate::wav::WavWriter::new(&p) {
-                                Ok(w) => {
-                                    info!("Recording Yaesu radio 2 to {}", p.display());
-                                    state.last_recorded.push(("Radio 2".to_string(), p.to_string_lossy().to_string()));
-                                    rec_yaesu2 = Some(w);
-                                }
-                                Err(e) => warn!("Failed to start Yaesu radio 2 recording: {}", e),
-                            }
+                            rec_yaesu2 = crate::wav::start_recording(&base.join(format!("Yaesu2_{ts}.wav")), "Radio 2", &mut state.last_recorded);
                         }
                         if vrx1 {
-                            let p = base.join(format!("VRX1_{}.wav", ts));
-                            match crate::wav::WavWriter::new(&p) {
-                                Ok(w) => {
-                                    info!("Recording VRX1 to {}", p.display());
-                                    state.last_recorded.push(("VRX1".to_string(), p.to_string_lossy().to_string()));
-                                    rec_vrx1 = Some(w);
-                                }
-                                Err(e) => warn!("Failed to start VRX1 recording: {}", e),
-                            }
+                            rec_vrx1 = crate::wav::start_recording(&base.join(format!("VRX1_{ts}.wav")), "VRX1", &mut state.last_recorded);
                         }
                         if vrx2 {
-                            let p = base.join(format!("VRX2_{}.wav", ts));
-                            match crate::wav::WavWriter::new(&p) {
-                                Ok(w) => {
-                                    info!("Recording VRX2 to {}", p.display());
-                                    state.last_recorded.push(("VRX2".to_string(), p.to_string_lossy().to_string()));
-                                    rec_vrx2 = Some(w);
-                                }
-                                Err(e) => warn!("Failed to start VRX2 recording: {}", e),
-                            }
+                            rec_vrx2 = crate::wav::start_recording(&base.join(format!("VRX2_{ts}.wav")), "VRX2", &mut state.last_recorded);
                         }
-                        state.recording = rx1 || rx2 || yaesu || yaesu2 || vrx1 || vrx2;
+                        // What is open, not what was asked.
+                        state.recording = !state.last_recorded.is_empty();
                     }
                     Command::StopRecording => {
                         if let Some(w) = rec_rx1.take() {
@@ -3304,8 +3282,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                         let _ = send_tx!(&buf, addr.as_str());
                     }
                     state.frequency_hz = hz;
-                    pending_freq = Some(hz);
-                    pending_freq_time = Some(Instant::now());
+                    own_freq.set(hz, Instant::now());
                 }
             }
             if let Some(hz) = deferred_freq_rx2.take() {
@@ -3317,8 +3294,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                         let _ = send_tx!(&buf, addr.as_str());
                     }
                     state.frequency_rx2_hz = hz;
-                    pending_freq_rx2 = Some(hz);
-                    pending_freq_rx2_time = Some(Instant::now());
+                    own_freq_rx2.set(hz, Instant::now());
                 }
             }
 
@@ -3388,11 +3364,6 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                 state.down_kbps = 0;
                 state.up_kbps = 0;
                 state.bw_breakdown.clear();
-                // Clear stale spectrum data to prevent artifacts on reconnect
-                state.spectrum_bins.clear();
-                state.full_spectrum_bins.clear();
-                state.spectrum_sequence = 0;
-                state.full_spectrum_sequence = 0;
                 let _ = self.state_tx.send(state.clone());
             }
             last_server_addr = current_addr;
@@ -3774,11 +3745,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                     yaesu2_logged_first = false;
                                     vrx1_logged_first = false;
                                     vrx2_logged_first = false;
-                                                // Clear stale spectrum data on (re)connect
-                                    state.spectrum_bins.clear();
-                                    state.full_spectrum_bins.clear();
-                                    state.spectrum_sequence = 0;
-                                    state.full_spectrum_sequence = 0;
+                                    state.forget_spectra();
                                     // Everything this client had asked for, derived
                                     // from the shared list instead of retyped -
                                     // including both Yaesu audio subscriptions and
@@ -3927,20 +3894,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             }
                         }
                         Ok(Packet::Frequency(freq_pkt)) => {
-                            if let Some(pf) = pending_freq {
-                                if freq_pkt.frequency_hz == pf {
-                                    // Server confirmed our frequency change
-                                    pending_freq = None;
-                                    pending_freq_time = None;
-                                    state.frequency_hz = freq_pkt.frequency_hz;
-                                } else if pending_freq_time.map_or(true, |t| t.elapsed().as_secs() > 3) {
-                                    // Timeout: accept server freq after 3 seconds
-                                    pending_freq = None;
-                                    pending_freq_time = None;
-                                    state.frequency_hz = freq_pkt.frequency_hz;
-                                }
-                                // else: ignore stale server freq while our change is pending
-                            } else {
+                            if own_freq.takes(freq_pkt.frequency_hz, Instant::now()) {
                                 state.frequency_hz = freq_pkt.frequency_hz;
                             }
                         }
@@ -3948,8 +3902,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             state.mode = mode_pkt.mode;
                         }
                         Ok(Packet::Smeter(sm_pkt)) => {
-                            state.smeter = sm_pkt.level as f32 / 10.0;
-                            state.take_smeter_flags(sm_pkt.flags);
+                            state.take_smeter(&sm_pkt);
                         }
                         Ok(Packet::Spectrum(sp)) => {
                             state.spectrum_bins = sp.bins;
@@ -4027,28 +3980,19 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                         Ok(Packet::AudioRx2(_)) | Ok(Packet::AudioBinR(_)) => {}
 
                         Ok(Packet::FrequencyRx2(freq_pkt)) => {
-                            if let Some(pf) = pending_freq_rx2 {
-                                if freq_pkt.frequency_hz == pf {
-                                    // Server confirmed our RX2 frequency change
-                                    pending_freq_rx2 = None;
-                                    pending_freq_rx2_time = None;
-                                    state.frequency_rx2_hz = freq_pkt.frequency_hz;
-                                } else if pending_freq_rx2_time.map_or(true, |t| t.elapsed().as_secs() > 3) {
-                                    // Timeout: accept server freq after 3 seconds
-                                    pending_freq_rx2 = None;
-                                    pending_freq_rx2_time = None;
-                                    state.frequency_rx2_hz = freq_pkt.frequency_hz;
-                                }
-                                // else: ignore stale server freq while our RX2 change is pending
-                            } else {
+                            if own_freq_rx2.takes(freq_pkt.frequency_hz, Instant::now()) {
                                 state.frequency_rx2_hz = freq_pkt.frequency_hz;
+                                rx2_said.frequency = true;
+                                state.rx2_heard = rx2_said.all();
                             }
                         }
                         Ok(Packet::ModeRx2(mode_pkt)) => {
                             state.mode_rx2 = mode_pkt.mode;
+                            rx2_said.mode = true;
+                            state.rx2_heard = rx2_said.all();
                         }
                         Ok(Packet::SmeterRx2(sm_pkt)) => {
-                            state.smeter_rx2 = sm_pkt.level as f32 / 10.0;
+                            state.take_smeter_rx2(&sm_pkt);
                         }
                         // Alternate S-meter sources. Both the per-source field
                         // AND the primary `state.smeter` / `state.smeter_rx2`
@@ -4057,26 +4001,16 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                         // source, the server only sends one source per RX
                         // unless the client subscribes to multiple.
                         Ok(Packet::SmeterSig(sm_pkt)) => {
-                            let dbm = sm_pkt.level as f32 / 10.0;
-                            state.smeter_sig = dbm;
-                            state.smeter = dbm;
-                            state.take_smeter_flags(sm_pkt.flags);
+                            state.smeter_sig = state.take_smeter(&sm_pkt);
                         }
                         Ok(Packet::SmeterMaxBin(sm_pkt)) => {
-                            let dbm = sm_pkt.level as f32 / 10.0;
-                            state.smeter_peakbin = dbm;
-                            state.smeter = dbm;
-                            state.take_smeter_flags(sm_pkt.flags);
+                            state.smeter_peakbin = state.take_smeter(&sm_pkt);
                         }
                         Ok(Packet::SmeterRx2Sig(sm_pkt)) => {
-                            let dbm = sm_pkt.level as f32 / 10.0;
-                            state.smeter_rx2_sig = dbm;
-                            state.smeter_rx2 = dbm;
+                            state.smeter_rx2_sig = state.take_smeter_rx2(&sm_pkt);
                         }
                         Ok(Packet::SmeterRx2MaxBin(sm_pkt)) => {
-                            let dbm = sm_pkt.level as f32 / 10.0;
-                            state.smeter_rx2_peakbin = dbm;
-                            state.smeter_rx2 = dbm;
+                            state.smeter_rx2_peakbin = state.take_smeter_rx2(&sm_pkt);
                         }
                         Ok(Packet::SpectrumRx2(sp)) => {
                             state.rx2_spectrum_bins = sp.bins;
@@ -4101,9 +4035,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                 ControlId::PowerOnOff => {
                                     // Ignore stale server broadcasts briefly after we sent
                                     // a power command (prevents race with shutdown sequence)
-                                    if Instant::now() < power_suppress_until {
-                                        // Keep local state, ignore server
-                                    } else {
+                                    if own_power.takes(Instant::now()) {
                                         state.power_on = ctrl.value != 0;
                                     }
                                 }
@@ -4111,8 +4043,8 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                 // Client->server only (WAV-playback TXEQ-bypass); the server
                                 // never broadcasts it back, so no-op here.
                                 ControlId::ThetisTxeq => {}
-                                // Client->server only (Yaesu STATE subscription + power on/off); no-op.
-                                ControlId::YaesuStateEnable | ControlId::Yaesu2StateEnable
+                                // Client->server only (RX2 and Yaesu STATE subscription + power on/off); no-op.
+                                ControlId::Rx2StateEnable | ControlId::YaesuStateEnable | ControlId::Yaesu2StateEnable
                                 | ControlId::YaesuPowerOnOff | ControlId::Yaesu2PowerOnOff
                                 // Diagnostic switch handled entirely server-side.
                                 | ControlId::YaesuCatMonitor
@@ -4129,9 +4061,13 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                 }
                                 ControlId::FilterLow => {
                                     state.filter_low_hz = ctrl.value as i16 as i32;
+                                    rx1_filter_said.0 = true;
+                                    state.rx1_filter_heard = rx1_filter_said == (true, true);
                                 }
                                 ControlId::FilterHigh => {
                                     state.filter_high_hz = ctrl.value as i16 as i32;
+                                    rx1_filter_said.1 = true;
+                                    state.rx1_filter_heard = rx1_filter_said == (true, true);
                                 }
                                 ControlId::ThetisStarting => {
                                     state.thetis_starting = ctrl.value != 0;
@@ -4178,7 +4114,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                 ControlId::Rx2AgcGain => state.rx2_agc_gain = ctrl.value as i16,
                                 ControlId::Rx2SqlEnable => state.rx2_sql_enable = ctrl.value != 0,
                                 ControlId::Rx2SqlLevel => state.rx2_sql_level = ctrl.value as u8,
-                                ControlId::Rx2NoiseBlanker => state.rx2_nb_enable = ctrl.value != 0,
+                                ControlId::Rx2NoiseBlanker => state.rx2_nb_level = ctrl.value.min(2) as u8,
                                 ControlId::Rx2Binaural => state.rx2_binaural = ctrl.value != 0,
                                 ControlId::Rx2ApfEnable => state.rx2_apf_enable = ctrl.value != 0,
                                 ControlId::Rx2VfoLock => state.rx2_vfo_lock = ctrl.value != 0,
@@ -4209,9 +4145,11 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                 ControlId::ThetisTune => {
                                     state.thetis_tune = ctrl.value != 0;
                                     state.thetis_tune_known = true;
+                                    state.tune_meter.tunes(state.thetis_tune, Instant::now());
                                 }
                                 ControlId::MonitorVolume => state.mon_volume = ctrl.value as i16 as i8,
                                 ControlId::ThetisSwr => state.thetis_swr_x100 = ctrl.value,
+                                ControlId::TunePower => state.tune_meter.power(ctrl.value as f32 / 10.0, Instant::now()),
                                 ControlId::VfoSync => state.vfo_sync = ctrl.value != 0,
                                 ControlId::DxSpotsEnabled => state.dx_spots_enabled = ctrl.value != 0,
                                 ControlId::ThetisWidebandAudio => {} // client→server only; server echoes ignored
@@ -4294,6 +4232,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                     state.amplitec_connected = eq.connected;
                                     state.amplitec_switch_a = eq.switch_a;
                                     state.amplitec_switch_b = eq.switch_b;
+                                    state.amplitec_b_on_air = eq.b_on_air;
                                     if let Some(labels) = eq.labels {
                                         state.amplitec_labels = labels;
                                     }
@@ -4302,6 +4241,9 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                     state.tuner_available = true;
                                     state.tuner_state = eq.switch_a;
                                     state.tuner_can_tune = eq.switch_b != 0;
+                                    state.tuner_a_none = eq.tuner_shows.a_no_tuner;
+                                    state.tune_ptt = eq.tuner_shows.tune_ptt;
+                                    state.tune_at = eq.tuner_shows.tune_at;
                                     state.tuner_connected = eq.connected;
                                     // Every tuner's live state; a server older
                                     // than build 15 sends none.
@@ -4498,19 +4440,21 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             state.dx_spots.retain(|s| now.duration_since(s.received).as_secs() < 15);
                         }
                         Ok(Packet::TxProfiles(tp)) => {
-                            if !tp.names.is_empty() {
-                                state.tx_profile_names = tp.names;
-                                state.tx_profile = tp.active;
-                            }
+                            // An empty list too: the radio software of this
+                            // connection has none (any more).
+                            state.tx_profile_names = tp.names;
+                            state.tx_profile = tp.active;
                         }
                         Ok(Packet::YaesuState(ys)) => {
                             // connected no longer comes from here; presence authority is
                             // now YaesuPresence,
                             // so dropping/appearing is dynamic instead of sticky.
+                            state.yaesu_heard |= ys.freq_a > 0; // 0: it said nothing yet itself
                             state.yaesu_freq_a = ys.freq_a;
                             state.yaesu_freq_b = ys.freq_b;
                             state.yaesu_mode = ys.mode;
                             state.yaesu_smeter = ys.smeter;
+                            state.yaesu_po = ys.po;
                             state.ptt_denial.cw_keyed_after_all(1, &mut state.yaesu_tx_active, ys.tx_active, ys.held_by_other, cw_asked, ptt_requested);
                             state.yaesu_held_by_other = ys.held_by_other;
                             state.yaesu_power_on = ys.power_on;
@@ -4751,10 +4695,12 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                         // Dual-radio slot 1 (Option B-prime): exact mirror of slot 0.
                         Ok(Packet::YaesuState2(ys)) => {
                             // connected no longer comes from here; see YaesuPresence (3c).
+                            state.yaesu2_heard |= ys.freq_a > 0;
                             state.yaesu2_freq_a = ys.freq_a;
                             state.yaesu2_freq_b = ys.freq_b;
                             state.yaesu2_mode = ys.mode;
                             state.yaesu2_smeter = ys.smeter;
+                            state.yaesu2_po = ys.po;
                             state.ptt_denial.cw_keyed_after_all(2, &mut state.yaesu2_tx_active, ys.tx_active, ys.held_by_other, cw_asked, ptt_requested);
                             state.yaesu2_held_by_other = ys.held_by_other;
                             state.yaesu2_power_on = ys.power_on;
@@ -5082,6 +5028,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                     // hour).
                                     state.session_generation =
                                         state.session_generation.wrapping_add(1);
+                                    state.session_started_at = Some(Instant::now());
                                     // A new session starts from silence. The gap
                                     // the reconnect just left belongs to the old
                                     // one, and charging this one for it is what
@@ -5201,11 +5148,6 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             state.rtt_ms = 0;
                             state.jitter_ms = 0.0;
                             state.buffer_depth = 0;
-                            // Clear stale spectrum data
-                            state.spectrum_bins.clear();
-                            state.full_spectrum_bins.clear();
-                            state.spectrum_sequence = 0;
-                            state.full_spectrum_sequence = 0;
                         }
                         Err(e) => {
                             // Distinguish protocol-version mismatch from generic
@@ -6191,7 +6133,10 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                 let len = playback_buf.len().max(bin_r_buf.len());
                                 playback_buf.resize(len, 0.0);
                                 bin_r_buf.resize(len, 0.0);
-                                audio.write_playback_stereo(&playback_buf, &bin_r_buf);
+                                let written = audio.write_playback_stereo(&playback_buf, &bin_r_buf);
+                                if let Some(line) = playback_loss.note(len, written, Instant::now()) {
+                                    log::warn!("{line}");
+                                }
                             }
                         } // if !skip_this_tick
 
@@ -6280,11 +6225,6 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             let forgotten = session_lost!();
                             state.link_down(forgotten);
                             state.rtt_ms = 0;
-                            // Clear stale spectrum data
-                            state.spectrum_bins.clear();
-                            state.full_spectrum_bins.clear();
-                            state.spectrum_sequence = 0;
-                            state.full_spectrum_sequence = 0;
                         }
                     }
 
@@ -6700,14 +6640,29 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                     // for all three (`tx_stream`; the radios since build 292, as
                     // Thetis's): every way a flag changes - the button, the roger
                     // beep, a refusal, a lost link - is seen at this tick.
+                    let mut thetis_over_starts = false;
                     if thetis_tx.ptt(ptt) {
                         info!("PTT: {}", if ptt { "TX" } else { "RX" });
+                        thetis_over_starts = ptt;
                     }
                     yaesu_tx[0].ptt(yaesu_ptt);
                     yaesu_tx[1].ptt(yaesu2_ptt);
-                    state.smeter_tx = meter_window.step(ptt, state.server_tx, start.elapsed().as_millis() as u64);
+                    let own_tx = meter_window.step(ptt, state.server_tx, start.elapsed().as_millis() as u64);
+                    state.step_meter(own_tx, Instant::now());
                     state.tx_window_open = meter_window.open();
                     state.auto_ref_paused = auto_ref_hold.step(state.tx_window_open || state.other_tx, start.elapsed().as_millis() as u64);
+                    // Each over starts with a fresh encoder, as the server starts
+                    // it with a fresh decoder. An encoder that ran on from the
+                    // previous over made the first packets of the next one carry
+                    // that over's end (in its prediction and in the in-band
+                    // redundancy): a short burst of it at the start of the next
+                    // over, seen at full power after a whistle let go mid-tone.
+                    if thetis_over_starts {
+                        match OpusEncoderWideband::new() {
+                            Ok(fresh) => encoder = fresh,
+                            Err(e) => warn!("TX encoder: no fresh one for this over, the old one goes on: {e}"),
+                        }
+                    }
 
                     let capture_ptt = ptt || yaesu_ptt || yaesu2_ptt;
                     if capture_ptt != last_capture_ptt {
@@ -6715,6 +6670,22 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             audio.set_capture_gate(false);
                             accum_buf.clear();
                             yaesu_tx_accum.clear();
+                            // Fresh resamplers for the over, as the accumulators
+                            // start empty (`mic_resampler`).
+                            if let Ok(r) = mic_resampler(capture_rate, capture_frame_samples) { resampler_in = r; }
+                            if let Ok(r) = mic_resampler(capture_rate, capture_frame_samples) { yaesu_tx_resampler = r; }
+                            // The Yaesu path too: a fresh encoder (the server
+                            // starts the over with a fresh decoder) and empty
+                            // EQ filters, each held the end of the last over.
+                            yaesu_eq.clear_memory();
+                            yaesu2_eq.clear_memory();
+                            match OpusEncoderWideband::new() {
+                                Ok(fresh) => {
+                                    yaesu_tx_encoder = fresh;
+                                    yaesu_tx_bitrate_bps = sdr_remote_core::codec::WIDEBAND_TX_BITRATE_BPS;
+                                }
+                                Err(e) => warn!("Yaesu TX encoder: no fresh one for this over, the old one goes on: {e}"),
+                            }
                             let _ = audio.read_capture(&mut read_buf);
                             audio.set_capture_gate(true);
                             if mic_gate_delay_ms > 0 {
@@ -6741,15 +6712,13 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                     // taken at the very end of each TX chain, after AGC/compressor/EQ
                     // and the gain trim, right before Opus.
                     //
-                    // Only cleared when nothing is being transmitted. A tick is
+                    // Only cleared for a transmitter that is off. A tick is
                     // shorter than the 20 ms frame the chains encode, so clearing
                     // every tick left the bar alternating between a real level and
                     // zero - which reads as audio dropping out. Between frames the
                     // last measured level therefore stands.
-                    if !ptt && !yaesu_ptt && !yaesu2_ptt {
-                        state.capture_level = 0.0;
-                        state.yaesu_mic_level = 0.0;
-                    }
+                    state.quiet_microphones(ptt, [yaesu_ptt, yaesu2_ptt]);
+                    state.hold_amplifier_power(&mut held_power, Instant::now());
                     state.mic_input_clip = input_clip_at.is_some_and(|t| t.elapsed() < INPUT_CLIP_HOLD);
 
                     // Thetis-TXEQ-bypass during WAV-playback to the MAIN RADIO (Thetis-PTT):
@@ -6770,6 +6739,11 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                         );
                     }
 
+                    // A next beep counts its quiet ticks anew: one that ended with the
+                    // microphone away would otherwise fill silence into a voice at once.
+                    if roger_tone.is_none() {
+                        quiet_microphone = crate::roger::QuietMicrophone::default();
+                    }
                     // Whether Thetis's stream sent audio this tick - the WAV's or the
                     // microphone's - so the burst sends no packet with only the flag.
                     let mut sent_any = false;
@@ -6855,6 +6829,9 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             crate::buffer_view::samples_to_ms(ring + accum_buf.len(), capture_rate, 1)
                         });
                         let read = audio.read_capture(&mut read_buf);
+                        if let Some(line) = capture_loss.note_total(audio.capture_dropped(), Instant::now()) {
+                            log::warn!("{line}");
+                        }
                         if read > 0 {
                             accum_buf.extend_from_slice(&read_buf[..read]);
                             // Copy mic data for Yaesu TX (separate path)
@@ -6871,10 +6848,15 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                         // tone overwrites the frame anyway, so silence is the
                         // right filler, and real capture still sets the pace
                         // whenever there is any.
+                        // Not into a voice that goes on on another radio
+                        // through the same frames (`QuietMicrophone`).
                         if let Some((_, ch, _)) = roger_tone {
+                            let talks = ch != 0
+                                && crate::roger::radios_of_frame(Some(ch), multi_tx, [yaesu_ptt, yaesu2_ptt]).voice.contains(&true);
+                            let fill_up = quiet_microphone.fill_up(read > 0, talks);
                             let have = if ch == 0 { accum_buf.len() } else { yaesu_tx_accum.len() };
                             let want = capture_frame_samples.saturating_sub(have);
-                            if want > 0 {
+                            if want > 0 && fill_up {
                                 if ch == 0 {
                                     accum_buf.resize(have + want, 0.0);
                                 } else {
@@ -7037,17 +7019,25 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                     // Applies to both radios (PTT mutually exclusive); per PTT
                     // the right EQ + mic-gain are chosen below.
                     let mut yaesu_audio_sent = [false; 2];
+                    if roger_tone.is_none() {
+                        beep_encoder = None;
+                    }
                     if yaesu_ptt || yaesu2_ptt {
                         // Resample to 16kHz, encode wideband Opus
                         while yaesu_tx_accum.len() >= capture_frame_samples {
                             let mut chunk: Vec<f32> = yaesu_tx_accum.drain(..capture_frame_samples).collect();
+                            // The radios this frame goes to, and whose settings
+                            // the voice gets: of the radio that hears it.
+                            let goes_to = crate::roger::radios_of_frame(roger_tone.as_ref().map(|(_, ch, _)| *ch), multi_tx, [yaesu_ptt, yaesu2_ptt]);
+                            let talks = goes_to.voice.contains(&true);
+                            let second = if talks { goes_to.voice[1] } else { yaesu2_ptt };
                             let pre_eq_peak = if playback_is_tx { 0.0 } else { peak_scaled(&chunk, 1.0) };
                             if !playback_is_tx && input_clips(pre_eq_peak) {
                                 input_clip_at = Some(Instant::now());
                             }
                             // The mic gain at the front, so the compressor and the AGC
                             // work on the set level and not on whatever the microphone gives.
-                            let mic_gain = if yaesu2_ptt { yaesu2_local_mic_gain } else { yaesu_local_mic_gain };
+                            let mic_gain = if second { yaesu2_local_mic_gain } else { yaesu_local_mic_gain };
                             let front_gain = yaesu_front_gain(mic_gain, playback_is_tx);
                             apply_gain(&mut chunk, front_gain);
 
@@ -7057,7 +7047,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             // not to a direct WAV-playback (which must sound as
                             // recorded). So skip it during playback_is_tx.
                             if !playback_is_tx {
-                                if yaesu2_ptt {
+                                if second {
                                     yaesu2_eq.process(&mut chunk);
                                 } else {
                                     yaesu_eq.process(&mut chunk);
@@ -7075,7 +7065,7 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             let mut agc_in_peak = 0.0;
                             let mut agc_gain = 1.0;
                             if !playback_is_tx {
-                                if yaesu2_ptt {
+                                if second {
                                     yaesu2_compressor.process(&mut resampled);
                                     agc_in_peak = peak_scaled(&resampled, 1.0);
                                     if yaesu2_tx_agc_enabled && front_gain > 0.0 {
@@ -7091,22 +7081,9 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                                     }
                                 }
                             }
-                            // The roger beep takes this frame instead of the
-                            // microphone, paced by the same clock - see the
-                            // Thetis path above for why that matters. It skips
-                            // the EQ, compressor and AGC that ran above by
-                            // being written over their output, and skips the
-                            // gain trim by scaling at unity.
-                            let mut roger_here = false;
-                            if let Some((ref mut tone, ch, _)) = roger_tone {
-                                if ch == 1 || ch == 2 {
-                                    tone.fill(&mut resampled, roger_cfg.volume);
-                                    roger_here = true;
-                                }
-                            }
-                            // The limiter last, but not over the beep (as on Thetis).
-                            let limiter_gain = if roger_here { 1.0 } else { yaesu_limiters[usize::from(yaesu2_ptt)].process(&mut resampled) };
-                            let desired_bitrate = yaesu_tx_bitrate_for_mode(if yaesu2_ptt { state.yaesu2_mode } else { state.yaesu_mode });
+                            // The limiter last.
+                            let limiter_gain = if talks { yaesu_limiters[usize::from(second)].process(&mut resampled) } else { 1.0 };
+                            let desired_bitrate = yaesu_tx_bitrate_for_mode(if second { state.yaesu2_mode } else { state.yaesu_mode });
                             if desired_bitrate != yaesu_tx_bitrate_bps {
                                 match yaesu_tx_encoder.set_bitrate_bps(desired_bitrate) {
                                     Ok(()) => {
@@ -7120,56 +7097,72 @@ vrx2_enable_at = if on { Some(Instant::now()) } else { None };
                             // compressor, AGC and limiter applied. Covers live mic and
                             // WAV-playback, which share this chain.
                             let (level, pcm_i16) = to_encoder(&resampled, 1.0);
-                            state.yaesu_mic_level = level;
-                            // The transmit spectrum takes the same frame as the meter.
+                            // The roger beep is a frame of its own, paced by the
+                            // same clock as the microphone - see the Thetis path
+                            // above for why that matters. What is set in the panel
+                            // is what goes out: no EQ, compressor, AGC or limiter.
+                            let mut beep_level = 0.0;
+                            let mut beep_pcm = Vec::new();
+                            if let Some((ref mut tone, ch @ (1 | 2), _)) = roger_tone {
+                                let mut beep = vec![0.0; FRAME_SAMPLES_WIDEBAND];
+                                tone.fill(&mut beep, roger_cfg.volume);
+                                (beep_level, beep_pcm) = to_encoder(&beep, 1.0);
+                                if beep_encoder.is_none() {
+                                    let bitrate = yaesu_tx_bitrate_for_mode(if ch == 2 { state.yaesu2_mode } else { state.yaesu_mode });
+                                    match OpusEncoderWideband::new().and_then(|mut e| e.set_bitrate_bps(bitrate).map(|()| e)) {
+                                        Ok(fresh) => {
+                                            info!("Roger beep on radio {ch}; the microphone meanwhile to radio 1={} radio 2={}", goes_to.voice[0], goes_to.voice[1]);
+                                            beep_encoder = Some(fresh);
+                                        }
+                                        Err(e) => warn!("Roger beep: no encoder, it is not sent: {e}"),
+                                    }
+                                }
+                            }
+                            state.take_radio_microphone(goes_to, level, beep_level);
+                            // The transmit spectrum takes the same frames as the meter.
                             if let Some(ref tap) = tx_tap {
                                 use crate::tx_tap::Source;
-                                let source = if roger_here { Source::Roger } else if playback_is_tx { Source::Wav } else { Source::Mic };
-                                tap.push(usize::from(yaesu2_ptt), &pcm_i16, source);
+                                if talks {
+                                    let source = if playback_is_tx { Source::Wav } else { Source::Mic };
+                                    tap.push(usize::from(second), &pcm_i16, source);
+                                }
+                                if !beep_pcm.is_empty() {
+                                    tap.push(usize::from(goes_to.beep[1]), &beep_pcm, Source::Roger);
+                                }
                             }
-                            if !playback_is_tx && !roger_here {
-                                let slot = usize::from(yaesu2_ptt);
-                                let agc_on = if yaesu2_ptt { yaesu2_tx_agc_enabled } else { yaesu_tx_agc_enabled };
-                                let radio = if yaesu2_ptt { "Yaesu2" } else { "Yaesu" };
+                            if !playback_is_tx && talks {
+                                let slot = usize::from(second);
+                                let agc_on = if second { yaesu2_tx_agc_enabled } else { yaesu_tx_agc_enabled };
+                                let radio = if second { "Yaesu2" } else { "Yaesu" };
                                 if let Some(line) = yaesu_level_log[slot].add(radio, front_gain, pre_eq_peak, agc_in_peak, agc_gain,
                                                                               limiter_gain, level, agc_on) {
                                     dev_info!("{line}");
                                 }
                             }
 
-                            if pcm_i16.len() >= FRAME_SAMPLES_WIDEBAND {
-                                if let Ok(opus_data) = yaesu_tx_encoder.encode(&pcm_i16[..FRAME_SAMPLES_WIDEBAND]) {
-                                    if let Some(ref addr) = server_addr {
-                                        let timestamp = start.elapsed().as_millis() as u32;
-
-                                        // Where this frame goes.
-                                        //
-                                        // A roger beep belongs to one channel and goes only there - otherwise the other
-                                        // radio beeps along without anything having been ended.
-                                        //
-                                        // Otherwise: with multi-TX to EVERY keyed slot, and without it to that one. It
-                                        // was always that one, with slot 1 as the winner, and then the other one sat
-                                        // transmitting without modulation.
-                                        let (to_slot0, to_slot1) = match roger_tone {
-                                            Some((_, ch, _)) => (ch == 1, ch == 2),
-                                            None if multi_tx => (yaesu_ptt, yaesu2_ptt),
-                                            None => (!yaesu2_ptt, yaesu2_ptt),
-                                        };
-                                        // One encoding, two addresses: no extra computation, but proportionally more
-                                        // uplink. Each copy carries its own radio's flag and sequence (build 282), on
-                                        // its own stream (build 291).
-                                        // The last radio it goes to gets the frame itself, the
-                                        // other a copy (before build 292 every radio got a copy).
-                                        let mut frame = Some(opus_data);
-                                        for (slot, to, keyed, last) in [(0usize, to_slot0, yaesu_ptt, !to_slot1), (1, to_slot1, yaesu2_ptt, true)] {
-                                            if !to {
-                                                continue;
-                                            }
-                                            let opus = if last { frame.take().unwrap_or_default() } else { frame.clone().unwrap_or_default() };
-                                            let out = yaesu_tx[slot].audio(keyed, opus, timestamp);
-                                            send_out!(out, yaesu_tx[slot].stream(), addr.as_str());
-                                            yaesu_audio_sent[slot] = true;
+                            let voice = (talks && pcm_i16.len() >= FRAME_SAMPLES_WIDEBAND)
+                                .then(|| yaesu_tx_encoder.encode(&pcm_i16[..FRAME_SAMPLES_WIDEBAND]).ok())
+                                .flatten();
+                            let beep = beep_encoder.as_mut().filter(|_| !beep_pcm.is_empty()).and_then(|e| e.encode(&beep_pcm).ok());
+                            if let Some(ref addr) = server_addr {
+                                let timestamp = start.elapsed().as_millis() as u32;
+                                for ([to_slot0, to_slot1], mut frame) in [(goes_to.voice, voice), (goes_to.beep, beep)] {
+                                    if frame.is_none() {
+                                        continue;
+                                    }
+                                    // One encoding, two addresses: no extra computation, but proportionally more
+                                    // uplink. Each copy carries its own radio's flag and sequence (build 282), on
+                                    // its own stream (build 291).
+                                    // The last radio it goes to gets the frame itself, the
+                                    // other a copy (before build 292 every radio got a copy).
+                                    for (slot, to, keyed, last) in [(0usize, to_slot0, yaesu_ptt, !to_slot1), (1, to_slot1, yaesu2_ptt, true)] {
+                                        if !to {
+                                            continue;
                                         }
+                                        let opus = if last { frame.take().unwrap_or_default() } else { frame.clone().unwrap_or_default() };
+                                        let out = yaesu_tx[slot].audio(keyed, opus, timestamp);
+                                        send_out!(out, yaesu_tx[slot].stream(), addr.as_str());
+                                        yaesu_audio_sent[slot] = true;
                                     }
                                 }
                             }
@@ -7587,9 +7580,9 @@ mod tests {
         let rest = body[at..].split_once("agc_gain,").unwrap().1.trim_start();
         assert!(rest.starts_with("limiter_gain, level, agc_on)"), "the last three: {}", &rest[..40]);
         let before = &body[..at];
-        let guard = before.rfind("if !playback_is_tx && !roger_here {").expect("the guard");
-        assert!(before[guard..].contains("let slot = usize::from(yaesu2_ptt);"));
-        assert!(before[guard..].contains("let radio = if yaesu2_ptt { \"Yaesu2\" } else { \"Yaesu\" };"));
+        let guard = before.rfind("if !playback_is_tx && talks {").expect("the guard");
+        assert!(before[guard..].contains("let slot = usize::from(second);"));
+        assert!(before[guard..].contains("let radio = if second { \"Yaesu2\" } else { \"Yaesu\" };"));
         for (agc, gain) in [("yaesu2_agc.process(&mut resampled);", "agc_gain = yaesu2_agc.gain;"),
                             ("yaesu_agc.process(&mut resampled);", "agc_gain = yaesu_agc.gain;")] {
             let at_agc = body.find(agc).unwrap();
@@ -7597,6 +7590,45 @@ mod tests {
             assert!(body[agc_in..at_agc].matches("process(").count() <= 1, "the AGC input is read right before {agc}");
             assert!(body[at_agc..].trim_start_matches(agc).trim_start().starts_with(gain), "{gain} right after {agc}");
         }
+    }
+
+    /// Each over of the Thetis/hpsdr-rs stream starts with a fresh encoder, at
+    /// the flag's edge to TX: the server decodes each over with a fresh decoder,
+    /// and an encoder that ran on put the previous over's end into the first
+    /// frames (`sdr_remote_core::stream`'s
+    /// `an_over_starts_clean_only_with_a_fresh_encoder`). A text guard: the
+    /// audio loop runs no test.
+    #[test]
+    fn each_thetis_over_starts_with_a_fresh_encoder() {
+        let code = include_str!("engine.rs");
+        let edge = code.find("if thetis_tx.ptt(ptt) {").expect("the flag's edge");
+        let block = &code[edge..edge + code[edge..].find("\n                    }\n").expect("its end")];
+        assert!(block.contains("thetis_over_starts = ptt;"), "set at the edge, only when the flag goes to TX");
+        let reset = code.find("if thetis_over_starts {").expect("the reset");
+        assert_eq!(code[edge..reset].matches("thetis_over_starts").count(), 1, "nothing else sets it between");
+        assert!(code[reset..].starts_with("if thetis_over_starts {\n                        match OpusEncoderWideband::new() {\n                            Ok(fresh) => encoder = fresh,"));
+        let audio_tick = code.find("let mut sent_any = false;").expect("the audio of the tick");
+        assert!(edge < reset && reset < audio_tick, "a fresh encoder before the tick's first frame");
+        assert_eq!(code.matches("Ok(fresh) => encoder = fresh,").count(), 3, "one place in the loop, and two lines of this test");
+    }
+
+    /// Both microphone resamplers are built fresh where an over starts, beside
+    /// the accumulators that are emptied there, and only through
+    /// `mic_resampler` (a text guard: the audio loop runs no test).
+    #[test]
+    fn each_over_starts_with_fresh_microphone_resamplers() {
+        let code = include_str!("engine.rs");
+        let code = &code[..code.find("#[cfg(test)]\nmod tests {").expect("the tests")];
+        let edge = code.find("                        if capture_ptt {\n").expect("the capture's edge");
+        let block = &code[edge..edge + code[edge..].find("                        } else {").expect("its other arm")];
+        assert!(block.contains("accum_buf.clear();"));
+        assert!(block.contains("if let Ok(r) = mic_resampler(capture_rate, capture_frame_samples) { resampler_in = r; }"));
+        assert!(block.contains("if let Ok(r) = mic_resampler(capture_rate, capture_frame_samples) { yaesu_tx_resampler = r; }"));
+        assert_eq!(code.matches("NETWORK_SAMPLE_RATE_WIDEBAND, frame_samples, UpFilter::Long)").count(), 1, "one place builds them");
+        assert_eq!(code.matches("mic_resampler(capture_rate, capture_frame_samples)").count(), 6, "start (2), new rate (2), over (2)");
+        // The Yaesu path's encoder and EQ memory at the same edge.
+        assert!(block.contains("yaesu_eq.clear_memory();") && block.contains("yaesu2_eq.clear_memory();"));
+        assert!(block.contains("Ok(fresh) => {\n                                    yaesu_tx_encoder = fresh;\n                                    yaesu_tx_bitrate_bps = sdr_remote_core::codec::WIDEBAND_TX_BITRATE_BPS;"));
     }
 
     /// A raw frame at full scale lights the clip lamp, one just below does not;
@@ -7707,12 +7739,36 @@ mod tests {
 mod tests {").unwrap()];
         let pos = |needle: &str| body.find(needle).unwrap_or_else(|| panic!("{needle}"));
         let meter = pos("let (level, pcm_i16) = to_encoder(&resampled, 1.0);");
-        let tap = pos("tap.push(usize::from(yaesu2_ptt), &pcm_i16, source);");
-        let source = pos("let source = if roger_here { Source::Roger } else if playback_is_tx { Source::Wav } else { Source::Mic };");
+        let tap = pos("tap.push(usize::from(second), &pcm_i16, source);");
+        let beep = pos("tap.push(usize::from(goes_to.beep[1]), &beep_pcm, Source::Roger);");
+        let source = pos("let source = if playback_is_tx { Source::Wav } else { Source::Mic };");
         assert!(meter < source && source < tap, "the source is told right at the tap");
         let encode = pos("yaesu_tx_encoder.encode(&pcm_i16[..FRAME_SAMPLES_WIDEBAND])");
-        assert!(meter < tap && tap < encode);
-        assert_eq!(body.matches("tap.push(").count(), 1, "one tap, on the Yaesu path");
+        assert!(meter < tap && tap < beep && beep < encode);
+        assert_eq!(body.matches("tap.push(").count(), 2, "the voice and the beep, on the Yaesu path");
+    }
+
+    /// A radio that beeps while another goes on talking: each its own frame, its own encoder and its
+    /// own radios, the voice with the settings of the radio that hears it.
+    #[test]
+    fn a_beep_and_a_voice_go_their_own_way() {
+        let src = include_str!("engine.rs").replace("\r\n", "\n");
+        let body = &src[..src.find("#[cfg(test)]\nmod tests {").unwrap()];
+        let one = |needle: &str| assert_eq!(body.matches(needle).count(), 1, "{needle}");
+        one("let fill_up = quiet_microphone.fill_up(read > 0, talks);");
+        one("if want > 0 && fill_up {");
+        // Between two beeps the count of quiet ticks starts again, on every tick, WAV or not.
+        let reset = "if roger_tone.is_none() {\n                        quiet_microphone = crate::roger::QuietMicrophone::default();\n                    }\n                    // Whether Thetis's stream sent audio this tick";
+        one(reset);
+        assert!(body.find(reset).unwrap() < body.find("if playback_is_tx && (ptt || yaesu_ptt || yaesu2_ptt) && playback_wav.is_some() {").unwrap());
+        assert_eq!(body.matches("quiet_microphone = ").count(), 2, "its start and this, nothing else sets it");
+        one("let second = if talks { goes_to.voice[1] } else { yaesu2_ptt };");
+        one("let voice = (talks && pcm_i16.len() >= FRAME_SAMPLES_WIDEBAND)");
+        one("let beep = beep_encoder.as_mut().filter(|_| !beep_pcm.is_empty()).and_then(|e| e.encode(&beep_pcm).ok());");
+        one("let mut yaesu_audio_sent = [false; 2];\n                    if roger_tone.is_none() {\n                        beep_encoder = None;\n                    }\n");
+        // Past the choice of the radio nothing of the voice's chain looks at who is keyed.
+        let chain = &body[body.find("let second = if talks").unwrap()..body.find("let voice = (talks &&").unwrap()];
+        assert_eq!(chain.matches("yaesu2_ptt").count(), 1, "only in that choice");
     }
 
     /// The order of the chain: on the raw frame the clip lamp, then the gain at
@@ -7726,9 +7782,9 @@ mod tests {").unwrap()];
         // Yaesu
         assert!(pos("if !playback_is_tx && input_clips(pre_eq_peak) {") < pos("apply_gain(&mut chunk, front_gain);"));
         assert!(pos("apply_gain(&mut chunk, front_gain);") < pos("yaesu2_eq.process(&mut chunk);"));
-        let lim = pos("let limiter_gain = if roger_here { 1.0 } else { yaesu_limiters[usize::from(yaesu2_ptt)].process(&mut resampled) };");
+        let lim = pos("let limiter_gain = if talks { yaesu_limiters[usize::from(second)].process(&mut resampled) } else { 1.0 };");
         assert!(lim < pos("let (level, pcm_i16) = to_encoder(&resampled, 1.0);"));
-        assert!(pos("tone.fill(&mut resampled, roger_cfg.volume);") < lim, "the beep is in before the limiter is skipped for it");
+        assert!(lim < pos("tone.fill(&mut beep, roger_cfg.volume);"), "the beep is a frame of its own, after the chain");
         // Thetis
         assert!(pos("if input_clips(peak_scaled(&chunk, 1.0)) {") < pos("apply_gain(&mut chunk, tx_gain);"));
         assert!(pos("apply_gain(&mut chunk, tx_gain);") < pos("let mut pcm_8k = resample_to_network(&mut resampler_in, &chunk);"));
@@ -7764,7 +7820,7 @@ mod tests {").unwrap()];
     fn every_tx_path_meters_through_to_encoder() {
         let src = include_str!("engine.rs");
         let body = &src[..src.find("#[cfg(test)]\nmod tests {").unwrap()];
-        assert_eq!(body.matches("= to_encoder(").count(), 3);
+        assert_eq!(body.matches("= to_encoder(").count(), 4, "Thetis twice, the radios and their beep");
         assert_eq!(body.matches("32767.0).clamp(").count(), 1, "one conversion, in to_encoder");
         assert!(!body.contains("_level = peak_scaled("), "a meter written past to_encoder");
     }
@@ -7861,8 +7917,8 @@ mod tests {").unwrap()];
         // Each copy on its own radio's stream, with that radio's flag
         // (`tx_stream`, build 291); the last radio without a copy (292).
         assert!(src.contains("let out = yaesu_tx[slot].audio(keyed, opus, timestamp);
-                                            send_out!(out, yaesu_tx[slot].stream(), addr.as_str());
-                                            yaesu_audio_sent[slot] = true;"));
+                                        send_out!(out, yaesu_tx[slot].stream(), addr.as_str());
+                                        yaesu_audio_sent[slot] = true;"));
         // The burst after the audio block's `else`, every tick, with the flag
         // of the moment.
         let gate_end = src.find("                    } else {
@@ -7950,7 +8006,7 @@ mod tests {").unwrap()];
         let block = &block[..block.find("}};").expect("its end")];
         let compact: String = block.split_whitespace().collect::<Vec<_>>().join(" ");
         // The whole block, to its end, so no line of it can move, go or follow.
-        assert!(compact.ends_with("($new:expr) => {{ audio = $new; state.mic_missing = audio.missing_input(); \
+        assert!(compact.ends_with("($new:expr) => {{ if let Some(line) = capture_loss.note_total(audio.capture_dropped(), Instant::now()) { log::warn!(\"{line}\"); } capture_loss.new_counter(); audio = $new; state.mic_missing = audio.missing_input(); \
             mic_try_every = MIC_LOOK_EVERY; audio.set_capture_gate_delay_ms(mic_gate_delay_ms); \
             audio.set_playback_mute(playback_muted); resync_audio_rates!(); \
             if last_capture_ptt && (ptt || yaesu_ptt || yaesu2_ptt) { accum_buf.clear(); yaesu_tx_accum.clear(); \

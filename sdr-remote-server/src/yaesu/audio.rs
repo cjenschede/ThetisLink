@@ -11,6 +11,64 @@ use super::*;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
+/// One at a time in the whole server: listing the sound devices, opening a stream and letting one go.
+/// On Linux listing opens every card it lists (cpal's ALSA `try_open`, both directions, without
+/// waiting), and each device listed keeps its card open for as long as it lives; a card that is busy
+/// then drops out of the list unseen. Two radios opening at once, or the settings window's lists beside
+/// an open, miss each other's cards, and a radio opened then stays without its audio until the watchdog
+/// tries again. Taken also when poisoned: it guards the cards, not data. Another program on the same
+/// cards is not held by it. No one holds it across a wait: it is held as long as a listing and an open
+/// take. The poll loop of a radio (which also passes its PTT on) only tries it (`try_cards`); the same
+/// thread waits for it only while it reconnects, when the port is gone and no PTT reaches the radio.
+pub(super) fn cards() -> Cards {
+    if CARDS_HELD.with(|h| h.get()) {
+        return Cards(None);
+    }
+    Cards::held(CARDS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// The cards if no one else has them, without waiting: `None` while another lists, opens or lets go.
+/// While it is held, `cards` on the same thread does not wait for it.
+pub(super) fn try_cards() -> Option<Cards> {
+    if CARDS_HELD.with(|h| h.get()) {
+        return Some(Cards(None));
+    }
+    match CARDS.try_lock() {
+        Ok(guard) => Some(Cards::held(guard)),
+        Err(std::sync::TryLockError::Poisoned(e)) => Some(Cards::held(e.into_inner())),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
+}
+
+static CARDS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+thread_local! {
+    static CARDS_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The cards held by this thread (`cards`, `try_cards`); `None` inside an outer hold on the same thread.
+pub(super) struct Cards(Option<std::sync::MutexGuard<'static, ()>>);
+
+impl Cards {
+    fn held(guard: std::sync::MutexGuard<'static, ()>) -> Self {
+        CARDS_HELD.with(|h| h.set(true));
+        Cards(Some(guard))
+    }
+}
+
+/// Whether this thread holds the cards: what lets `cards` inside a hold not wait.
+#[cfg(test)]
+fn cards_held_here() -> bool {
+    CARDS_HELD.with(|h| h.get())
+}
+
+impl Drop for Cards {
+    fn drop(&mut self) {
+        if self.0.is_some() {
+            CARDS_HELD.with(|h| h.set(false));
+        }
+    }
+}
+
 /// Splits a configured device-pattern into (name-substring, position). An optional
 /// suffix "#N" picks the **N-th** (1-based) device that matches the name -
 /// needed when two radios have an identically named USB audio device
@@ -217,7 +275,7 @@ pub(super) fn device_ambiguous(kind: &str, wanted: &str, n: usize, available: &[
 /// Build a cpal input capture stream that feeds into an existing tokio sender.
 pub(super) fn build_capture_stream(
     device_pattern: &str,
-    tx: tokio::sync::mpsc::Sender<Vec<f32>>,
+    tx: crate::queue_report::QuietTx<(u32, Vec<f32>)>,
     last_audio_time: Arc<std::sync::atomic::AtomicU64>,
     prefix: &str,
     // Dual-RX channel choice (FTX-1): 0 = L, 1 = R, 2 = mix (average). L and R
@@ -226,6 +284,7 @@ pub(super) fn build_capture_stream(
     // does not run).
     channel: u8,
 ) -> Result<(cpal::Stream, u32), String> {
+    let _cards = cards();
     let host = cpal::default_host();
     let (pat_name, pos, explicit) = parse_device_pattern(device_pattern);
     // Collect first, so a failure can say what WAS there. Picking straight out
@@ -290,7 +349,12 @@ pub(super) fn build_capture_stream(
             } else {
                 mono.extend_from_slice(data);
             }
-            let _ = tx.try_send(mono);
+            // A full queue is counted here and said by the receive loop
+            // (`yaesu_audio_loop`): this is the audio thread, which writes
+            // nothing to the log. Its block size the loop says too, at the
+            // rate of this stream: the shared rate is set only after
+            // `play()`, and a block of an older stream can still wait.
+            tx.try_send((sample_rate, mono));
             // Update watchdog timestamp
             let now_ms = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -307,6 +371,66 @@ pub(super) fn build_capture_stream(
     Ok((stream, sample_rate))
 }
 
+/// The range of block sizes a capture stream delivers, at its rate. A
+/// sound card under ALSA does not keep one size: on the Pi the blocks go
+/// between one and two periods (25 to 50 ms at 44.1 kHz) about a hundred
+/// times a minute. The queue holds blocks, so its length moves with them;
+/// what is said is the range, when it widens, and the rate, when it changes.
+#[derive(Debug, Default)]
+pub(crate) struct BlockRange {
+    rate: Option<u32>,
+    lo: usize,
+    hi: usize,
+}
+
+/// What a block has to say about the range.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RangeNews {
+    /// The first block, or the first at another rate (always said).
+    Rate { from: Option<u32>, frames: usize, rate: u32 },
+    /// A block smaller or larger than any before at this rate.
+    Widened { lo: usize, hi: usize, rate: u32 },
+}
+
+impl BlockRange {
+    pub(crate) fn note(&mut self, frames: usize, rate: u32) -> Option<RangeNews> {
+        if self.rate != Some(rate) {
+            let from = self.rate.replace(rate);
+            self.lo = frames;
+            self.hi = frames;
+            return Some(RangeNews::Rate { from, frames, rate });
+        }
+        if frames < self.lo || frames > self.hi {
+            self.lo = self.lo.min(frames);
+            self.hi = self.hi.max(frames);
+            return Some(RangeNews::Widened { lo: self.lo, hi: self.hi, rate });
+        }
+        None
+    }
+}
+
+/// The line for a range: the block size or sizes, in ms, and the time the
+/// queue of `blocks` holds with blocks of that size.
+pub(crate) fn capture_block_line(prefix: &str, news: &RangeNews, blocks: usize) -> String {
+    let ms = |frames: usize, rate: u32| frames * 1000 / rate.max(1) as usize;
+    match *news {
+        RangeNews::Rate { from, frames, rate } => {
+            let head = match from {
+                None => format!("{prefix} audio capture: {frames} frames per block at {rate} Hz"),
+                Some(old) => format!("{prefix} audio capture: rate changed from {old} to {rate} Hz, {frames} frames per block"),
+            };
+            format!("{head} ({} ms); the queue of {blocks} blocks holds {} ms", ms(frames, rate), ms(frames * blocks, rate))
+        }
+        RangeNews::Widened { lo, hi, rate } => format!(
+            "{prefix} audio capture: blocks now {lo} to {hi} frames at {rate} Hz ({} to {} ms); the queue of {blocks} blocks holds {} to {} ms",
+            ms(lo, rate),
+            ms(hi, rate),
+            ms(lo * blocks, rate),
+            ms(hi * blocks, rate)
+        ),
+    }
+}
+
 /// Build a cpal output playback stream with a swappable ring buffer producer.
 pub(super) fn build_output_stream(
     device_pattern: &str,
@@ -314,6 +438,7 @@ pub(super) fn build_output_stream(
     gaps: super::tx_timing::OutputGaps,
     prefix: &str,
 ) -> Result<(cpal::Stream, u32), String> {
+    let _cards = cards();
     let host = cpal::default_host();
     let (pat_name, pos, explicit) = parse_device_pattern(device_pattern);
     // Per-radio output device. When two radios both report as
@@ -478,13 +603,16 @@ impl StreamHolder {
         Self { stream: Mutex::new(None), rate }
     }
     /// A stream that plays, and the rate it plays at. A rebuild that failed
-    /// never gets here, so the stream that stays keeps its rate.
+    /// never gets here, so the stream that stays keeps its rate. The one it
+    /// replaces lets go of its card under `cards`, as `close` does.
     pub(super) fn opened(&self, stream: cpal::Stream, hz: u32) {
-        *self.stream.lock().unwrap() = Some(stream);
+        let old = self.stream.lock().unwrap().replace(stream);
         self.rate.set(hz);
+        let_go(old);
     }
     pub(super) fn close(&self) {
-        *self.stream.lock().unwrap() = None;
+        let old = self.stream.lock().unwrap().take();
+        let_go(old);
     }
     pub(super) fn is_set(&self) -> bool {
         self.stream.lock().unwrap().is_some()
@@ -494,25 +622,32 @@ impl StreamHolder {
     }
 }
 
-/// Legacy structs kept for API compatibility (unused internally now)
-#[allow(dead_code)]
-pub struct YaesuAudio {
-    pub _capture_stream: cpal::Stream,
-    pub rx_audio_rx: tokio::sync::mpsc::Receiver<Vec<f32>>,
-    pub sample_rate: u32,
+/// A holder that is dropped lets go of its stream as `close` does, under `cards`: the poll loop's clones of a
+/// radio go when its thread ends, and that is not through `close`.
+impl Drop for StreamHolder {
+    fn drop(&mut self) {
+        let old = self.stream.get_mut().unwrap_or_else(|e| e.into_inner()).take();
+        let_go(old);
+    }
 }
-unsafe impl Send for YaesuAudio {}
 
-#[allow(dead_code)]
-pub struct YaesuAudioOutput {
-    _playback_stream: cpal::Stream,
-    pub tx_audio_tx: tokio::sync::mpsc::Sender<Vec<f32>>,
-    pub sample_rate: u32,
+/// A stream let go of its card while no other lists or opens (`cards`): dropping it is where its card
+/// comes free. Not under the holder's own lock, which `is_set` takes from the poll loop.
+fn let_go(old: Option<cpal::Stream>) {
+    if old.is_some() {
+        let _cards = cards();
+        drop(old);
+    }
 }
-unsafe impl Send for YaesuAudioOutput {}
+
+/// Both lists, inputs and outputs: what the settings window asks on its own thread.
+pub fn available_audio_lists() -> (Vec<String>, Vec<String>) {
+    (available_audio_inputs(), available_audio_outputs())
+}
 
 /// List available audio input devices (for UI combo box).
 pub fn available_audio_inputs() -> Vec<String> {
+    let _cards = cards();
     let host = cpal::default_host();
     host.input_devices()
         .map(|devices| {
@@ -524,12 +659,69 @@ pub fn available_audio_inputs() -> Vec<String> {
 /// Enumerate output (render) devices - for the separate Yaesu TX/output device
 /// picker.
 pub fn available_audio_outputs() -> Vec<String> {
+    let _cards = cards();
     let host = cpal::default_host();
     host.output_devices()
         .map(|devices| {
             devices.filter_map(|d| d.name().ok()).collect()
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod capture_block_tests {
+    use super::{capture_block_line, BlockRange, RangeNews};
+
+    /// The first block and a change of rate are always said; a block outside
+    /// the range seen at this rate widens it and is said; one inside is not.
+    /// The sizes are the Pi's (1103 to 2249 frames at 44.1 kHz).
+    #[test]
+    fn the_range_is_said_when_it_widens_and_the_rate_when_it_changes() {
+        let mut r = BlockRange::default();
+        assert_eq!(r.note(1146, 44_100), Some(RangeNews::Rate { from: None, frames: 1146, rate: 44_100 }));
+        assert_eq!(r.note(1146, 44_100), None);
+        assert_eq!(r.note(1103, 44_100), Some(RangeNews::Widened { lo: 1103, hi: 1146, rate: 44_100 }));
+        assert_eq!(r.note(2249, 44_100), Some(RangeNews::Widened { lo: 1103, hi: 2249, rate: 44_100 }));
+        let mut said = 0;
+        for f in [1146, 2205, 1103, 2249, 1190, 2117, 2161, 1147] {
+            if r.note(f, 44_100).is_some() {
+                said += 1;
+            }
+        }
+        assert_eq!(said, 0, "inside the range: nothing, however often the size moves");
+        assert_eq!(r.note(1103, 48_000), Some(RangeNews::Rate { from: Some(44_100), frames: 1103, rate: 48_000 }));
+        assert_eq!(r.note(2249, 48_000), Some(RangeNews::Widened { lo: 1103, hi: 2249, rate: 48_000 }), "a new range at the new rate");
+        assert!(r.note(1103, 44_100).is_some(), "and back to the old rate");
+    }
+
+    /// The lines: the queue's length follows the block size, in ms at the
+    /// block's rate.
+    #[test]
+    fn the_first_block_says_how_long_the_queue_is() {
+        let line = capture_block_line("Yaesu", &RangeNews::Rate { from: None, frames: 480, rate: 48_000 }, 64);
+        assert_eq!(line, "Yaesu audio capture: 480 frames per block at 48000 Hz (10 ms); the queue of 64 blocks holds 640 ms");
+        let line = capture_block_line("Yaesu", &RangeNews::Rate { from: Some(48_000), frames: 1146, rate: 44_100 }, 64);
+        assert_eq!(line, "Yaesu audio capture: rate changed from 48000 to 44100 Hz, 1146 frames per block (25 ms); the queue of 64 blocks holds 1663 ms");
+        let line = capture_block_line("Yaesu", &RangeNews::Widened { lo: 1103, hi: 2249, rate: 44_100 }, 64);
+        assert_eq!(line, "Yaesu audio capture: blocks now 1103 to 2249 frames at 44100 Hz (25 to 50 ms); the queue of 64 blocks holds 1600 to 3263 ms");
+        assert!(capture_block_line("Yaesu", &RangeNews::Rate { from: None, frames: 480, rate: 0 }, 64).contains("480 frames"), "a rate of 0 does not divide by zero");
+    }
+
+    /// The wiring no test above can reach: the callback sends its own
+    /// stream's rate with each block, and the loop notes each block with the
+    /// rate it came with, not the shared rate.
+    #[test]
+    fn the_block_carries_its_rate_into_the_range() {
+        let code = |s: &str| sdr_remote_core::source_text::production_code(s).to_string();
+        let audio = code(include_str!("audio.rs"));
+        let lp = code(include_str!("../audio_loops.rs"));
+        assert_eq!(audio.matches("tx.try_send((sample_rate, mono));").count(), 1);
+        assert_eq!(lp.matches("Some((block_rate, samples)) => {").count(), 1);
+        assert_eq!(lp.matches("block_range.note(samples.len(), block_rate)").count(), 1);
+        assert_eq!(lp.matches("block_range.note(").count(), 1, "one place notes a block");
+        assert_eq!(lp.matches("follow.changed(block_rate)").count(), 1, "the resamplers follow the block's rate");
+        assert_eq!(lp.matches("follow.changed(").count(), 1);
+    }
 }
 
 #[cfg(test)]
@@ -744,6 +936,138 @@ mod device_message_tests {
         assert_eq!(shared.get(), 44_100, "closing does not invent a rate");
     }
 
+    /// One lists, opens or lets go at a time (`cards`): a second waits until the first is done, also after
+    /// a holder panicked; `try_cards` does not wait, and under it `cards` on the same thread does not
+    /// either. Every place in the server (every file) that lists the devices or builds a stream takes it
+    /// first, in its own function, and a stream let go (closed, replaced or its holder dropped) is
+    /// dropped under it: read from the code, as a test cannot open a card. Twice.
+    #[test]
+    fn one_lists_opens_or_lets_go_at_a_time() {
+        use super::{cards, cards_held_here, try_cards, CARDS};
+        use std::sync::mpsc;
+        use std::time::Duration;
+        // `try_cards` until it gets them, at most 5 s: other tests here list or open too.
+        fn free_soon() -> Option<super::Cards> {
+            for _ in 0..500 {
+                if let Some(c) = try_cards() {
+                    return Some(c);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            None
+        }
+        for pass in 0..2 {
+            // Free and clean, as it is in use: the holder that panicked below leaves it poisoned. Another
+            // test in this process may hold the cards for a moment: the one in `main.rs` that runs
+            // `run_server_async`, which lists the devices (`log_input_devices`).
+            CARDS.clear_poison();
+            drop(free_soon().expect("free and clean, the cards"));
+            assert!(!cards_held_here(), "pass {pass}: and let go");
+            let held = cards();
+            let (done, got) = mpsc::channel();
+            let second = std::thread::spawn(move || {
+                let _cards = cards();
+                done.send(()).unwrap();
+            });
+            assert!(got.recv_timeout(Duration::from_millis(100)).is_err(), "pass {pass}: the second waits");
+            drop(held);
+            got.recv_timeout(Duration::from_secs(5)).expect("and goes once the first is done");
+            second.join().unwrap();
+            let _ = std::thread::spawn(|| {
+                let _cards = cards();
+                panic!("a holder that panics");
+            })
+            .join();
+            drop(cards());
+            let tried = free_soon().expect("free");
+            drop(cards());
+            assert!(cards_held_here(), "pass {pass}: one inside a hold leaves the cards to the holder");
+            let (done, got) = mpsc::channel();
+            let other = std::thread::spawn(move || done.send(try_cards().is_none()).unwrap());
+            assert!(got.recv_timeout(Duration::from_secs(5)).unwrap(), "pass {pass}: another thread does not get them, and does not wait");
+            other.join().unwrap();
+            drop(tried);
+            assert!(!cards_held_here(), "pass {pass}: the holder lets them go");
+            assert!(std::thread::spawn(|| free_soon().is_some()).join().unwrap(), "pass {pass}: free again");
+        }
+        fn walk(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|x| x == "rs") {
+                    let src = std::fs::read_to_string(&path).unwrap();
+                    out.push((path.display().to_string(), sdr_remote_core::source_text::without_line_comments(&sdr_remote_core::source_text::production_code(&src))));
+                }
+            }
+        }
+        // Where the function around a place begins: the last line before it that starts one, also
+        // indented in an `impl` and with any `pub(...)`.
+        fn function_start(before: &str) -> Option<usize> {
+            let mut at = before.len();
+            for line in before.lines().rev() {
+                at -= line.len();
+                let mut l = line.trim_start();
+                if let Some(rest) = l.strip_prefix("pub") {
+                    l = if rest.starts_with('(') { rest.split_once(')').map_or(rest, |(_, r)| r) } else { rest }.trim_start();
+                }
+                for word in ["const ", "async ", "unsafe ", "extern \"C\" "] {
+                    l = l.strip_prefix(word).unwrap_or(l);
+                }
+                if l.starts_with("fn ") {
+                    return Some(at);
+                }
+                at = at.saturating_sub(1);
+            }
+            None
+        }
+        // The head it finds is the one around the place, not the start of the file or another function.
+        assert_eq!(function_start("fn a() {\n    let _cards = cards();\n    x"), Some(0), "a function from its first line");
+        let two = "fn a() {\n    let _cards = cards();\n}\n\nimpl B {\n    pub(crate) fn c(&self) {\n        x";
+        assert_eq!(function_start(two), two.find("    pub(crate) fn c"), "an indented method, not the function before it");
+        let mut server = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut server);
+        assert!(server.len() > 50, "the whole server read");
+        let mut asked = 0;
+        for (file, src) in &server {
+            let what_lists = [".input_devices()", ".output_devices()", ".devices()", "default_input_device(", "default_output_device(", "audio_stream::build_input_stream_f32(", "audio_stream::build_output_stream_f32("];
+            for what in what_lists {
+                for (at, _) in src.match_indices(what) {
+                    asked += 1;
+                    let start = function_start(&src[..at]).expect("in a function");
+                    assert!(src[start..at].contains("let _cards = cards();") || src[start..at].contains("let _cards = audio::cards();"), "{what} in {file} at {at}: after the cards are taken, in its own function");
+                }
+            }
+        }
+        assert_eq!(asked, 8, "four lists of inputs and outputs, two builders, and the log at the start");
+        let audio = server.iter().find(|(f, _)| f.ends_with("audio.rs") && f.contains("yaesu")).map(|(_, s)| s.clone()).unwrap();
+        assert_eq!(audio.matches("let_go(old);").count(), 3, "closed, replaced and the holder dropped");
+        // The poll loop passes the PTT on: it only tries the cards, at the watchdog and the output's recovery.
+        let poll = server.iter().find(|(f, _)| f.ends_with("poll.rs") && f.contains("yaesu")).map(|(_, s)| s.clone()).unwrap();
+        assert_eq!(poll.matches("try_cards()").count(), 2, "the watchdog and the output's recovery try");
+        assert_eq!(poll.matches("cards()").count(), 2, "and nothing there waits for them");
+        assert_eq!(poll.matches("if let Some(_cards) = free {").count(), 2, "and builds only with them held");
+        assert_eq!(audio.matches("let _cards = cards();\n        drop(old);").count(), 1, "dropped under the cards");
+    }
+
+    /// The settings window never asks the system for its audio devices on its drawing thread: each of
+    /// the four Yaesu lists asks `available_audio_lists` on its own thread when it is opened, and the
+    /// window takes the answer in at the top of a frame (`audio_lists`). The serial ports at start too.
+    #[test]
+    fn the_settings_window_asks_the_devices_on_their_own_thread() {
+        let ui = sdr_remote_core::source_text::without_line_comments(&sdr_remote_core::source_text::production_code(include_str!("../ui/update.rs")));
+        assert_eq!(ui.matches("available_audio_inputs(").count() + ui.matches("available_audio_outputs(").count(), 0, "not on the drawing's thread");
+        assert_eq!(ui.matches("self.audio_lists.ask(crate::yaesu::available_audio_lists);").count(), 4, "each list asks when opened");
+        assert_eq!(ui.matches("available_audio_lists").count(), 4, "and nothing else asks it there");
+        assert_eq!(ui.matches("if let Some((inputs, outputs)) = self.audio_lists.take() {").count(), 1, "and the answer is taken in");
+        let start = sdr_remote_core::source_text::without_line_comments(&sdr_remote_core::source_text::production_code(include_str!("../ui/app_state.rs")));
+        assert_eq!(start.matches("lists.ask(crate::yaesu::available_audio_lists);").count(), 1, "asked at start");
+        // The serial ports the same way: asked on their own thread at start, taken in at the top of a frame.
+        assert_eq!(start.matches("list.ask(serial_port_names);").count(), 1, "the ports asked at start");
+        assert_eq!(start.matches("serial_ports::names()").count(), 1, "and only there, in the asking");
+        assert_eq!(ui.matches("if let Some(ports) = self.serial_port_list.take() {").count(), 1, "and taken in");
+    }
+
     /// Every opener hands its stream and its rate to the holder in one call,
     /// and every converter of a radio's audio follows the rate.
     #[test]
@@ -791,21 +1115,21 @@ mod device_message_tests {
         assert_eq!(rx.matches("let mut rx = RxAtRate::new(sample_rate)?;").count(), 1);
         // Both arms, to their end: the line from the builder, and a failed
         // rebuild that does not count as followed and is logged once.
-        assert!(squash(&rx).contains("if let Some(hz) = follow.changed(capture_rate.get()) { match RxAtRate::new(hz) { \
+        assert!(squash(&rx).contains("if let Some(hz) = follow.changed(block_rate) { match RxAtRate::new(hz) { \
             Ok(built) => { rx = built; follow.built(hz); \
             info!(\"Yaesu slot {} RX resamplers: {}; the sound card opened at {} Hz\", slot, rx.line(), hz); } \
             Err(e) => { if follow.failed(hz) { \
             log::error!(\"Yaesu slot {} RX resamplers for {} Hz: {:#}; the old ones stay, tried again on every block\", slot, hz, e); } } } }"),
             "the receive rebuild, whole");
         assert_eq!(rx.matches("info!(\"Yaesu slot {} RX resamplers: {}\", slot, rx.line());").count(), 1, "the start line, from the builder");
-        assert!(rx.find("if let Some(hz) = follow.changed(capture_rate.get()) {").unwrap()
+        assert!(rx.find("if let Some(hz) = follow.changed(block_rate) {").unwrap()
             < rx.find("rx.buf.push(&samples);").unwrap(), "rebuilt before the block goes in");
         assert_eq!(rx.matches("rx.buf.push(&samples);").count(), 1);
         // The transmit task: the same for its one resampler.
         let tx = code(include_str!("../tx_recover.rs"));
         assert!(squash(&tx).contains("fn to_card(hz: u32) -> anyhow::Result<Resampler> { \
             resampler(NETWORK_SAMPLE_RATE_WIDEBAND, hz, FRAME_SAMPLES_WIDEBAND, UpFilter::Long) }"));
-        assert_eq!(tx.matches("to_card(").count(), 3, "defined, the start and the rebuild");
+        assert_eq!(tx.matches("to_card(").count(), 4, "defined, the start, the rebuild and each new over");
         assert_eq!(tx.matches("let mut to_radio = match to_card(tx_rate.get()) {").count(), 1);
         assert!(squash(&tx).contains("if let Some(hz) = follow.changed(tx_rate.get()) { match to_card(hz) { \
             Ok(r) => { to_radio = r; follow.built(hz); \

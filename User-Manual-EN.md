@@ -1,4 +1,4 @@
-# ThetisLink v2.14.3: User Manual
+# ThetisLink v2.15.0: User Manual
 
 ## Table of Contents
 
@@ -22,12 +22,12 @@
 
 ## Overview
 
-ThetisLink is a remote control application for your SDR and works with two SDR programs:
+ThetisLink is a remote control application for your SDR. **ThetisLink works with every radio that Thetis or hpsdr-rs supports, and with the Yaesu FT-991A and FTX-1**: ThetisLink talks to the SDR program, not to the radio behind it, so the radio that program drives is the radio you operate. It works with two SDR programs:
 
 - **Thetis**: the reference. Everything ThetisLink does, it does with Thetis.
-- **hpsdr-rs**: a TCI server for HPSDR radios by another author, on Windows, on Linux and on a Raspberry Pi. Still in development, as hpsdr-rs itself is: the basics work, not everything ThetisLink does with Thetis works with hpsdr-rs yet (see below).
+- **hpsdr-rs**: a TCI server for HPSDR radios by another author, on Windows, on Linux and on a Raspberry Pi. Stable from hpsdr-rs 0.19.0; not everything ThetisLink does with Thetis works with hpsdr-rs yet (see below).
 
-Whatever radio that program drives is the radio you operate. Where this manual says Thetis, it means Thetis; what holds for hpsdr-rs is said there. ThetisLink consists of:
+Where this manual says Thetis, it means Thetis; what holds for hpsdr-rs is said there. ThetisLink consists of:
 
 - **ThetisLink Server**: runs beside the SDR program (Windows; Linux on a PC or a Raspberry Pi), controls the radio via TCI
 - **ThetisLink Client**: desktop client (Windows and Linux; on macOS from source, experimental) with spectrum, waterfall and full control
@@ -48,9 +48,9 @@ Optionally there is the **PA3GHM Thetis fork** with ThetisLink-specific extensio
 - Filter-preset push (`rx_filter_preset_ex`), per-RX DDC-rate push (`ddc_sample_rate_ex`)
 - Additional TCI `_ex` commands for NB2, AGC-auto, VFO-swap, FM-deviation, step/preamp att
 
-**hpsdr-rs (in development, v2.14.2).** Instead of Thetis the server can also work with hpsdr-rs, a TCI server for HPSDR
-radios by another author, on Windows, on Linux and on a Raspberry Pi. That support is still in development, as
-hpsdr-rs itself is. The server
+**hpsdr-rs (stable from 0.19.0).** Instead of Thetis the server can also work with hpsdr-rs, a TCI server for HPSDR
+radios by another author, on Windows, on Linux and on a Raspberry Pi. It works stably with ThetisLink from hpsdr-rs
+0.19.0. The server
 recognises hpsdr-rs by the line it announces itself with, and every screen then names the radio software as it is: the
 radio tab is called *hpsdr* and "Start Thetis automatically" is named after the software. Power on/off works since v2.14.3 with an hpsdr-rs
 newer than 0.16.0; holding it does not shut hpsdr-rs down. What else hpsdr-rs does not take (starting it automatically,
@@ -67,7 +67,7 @@ ThetisLink is distributed as a zip file with the following contents (the two Lin
 |---------|-------------|
 | `ThetisLink-Server.exe` | Server executable (Windows) |
 | `ThetisLink-Client.exe` | Desktop client executable |
-| `ThetisLink-2.14.3.apk` | Android client app |
+| `ThetisLink-2.15.0.apk` | Android client app |
 | `Installatie.md`, `Installatie.pdf` | Installation guide (Dutch) |
 | `User-Manual.md`, `User-Manual.pdf` | User manual (Dutch) |
 | `Technische-Referentie.md`, `Technische-Referentie.pdf` | Technical reference (Dutch) |
@@ -89,7 +89,7 @@ ThetisLink is distributed as a zip file with the following contents (the two Lin
 
 ### System requirements
 
-- **Server:** Windows 10/11 or Linux (x86_64, Raspberry Pi), with Thetis v2.10.3.15 or the PA3GHM fork on Windows, or hpsdr-rs (in development) on Windows or Linux, and an SDR that program supports
+- **Server:** Windows 10/11 or Linux (x86_64, Raspberry Pi), with Thetis v2.10.3.15 or the PA3GHM fork on Windows, or hpsdr-rs (0.19.0 or newer) on Windows or Linux, and an SDR that program supports
 - **Client:** Windows, Linux (in development) or Android 8+ (macOS from source, experimental)
 - **Network:** WiFi or LAN, UDP port 4580
 
@@ -683,6 +683,41 @@ Desktop and Android support USB MIDI controllers:
 - Encoder steps: 1 Hz, 10 Hz, 100 Hz, 500 Hz, 1 kHz
 - **MIDI PTT mode:** separate PTT mode for MIDI, independent of the spacebar PTT mode
 
+### Control panels (v2.15.0)
+
+ThetisLink drives three kinds of USB panel with keys, knobs and screens: the **MasterHub** by Cooler Master (a base with modules such as
+a keypad, knobs, a fader, a dial and a roller), the **Streonor S6 Mini** and the **Stream Dock N4 Pro**. Every radio
+function MIDI has can go on a control. Several panels can be connected at once; each has its own layers, groups and
+screens.
+
+**Setting up (desktop).** Connect the panel and open the **MIDI** tab: under **Control surfaces**, **Panel drawing**
+opens the panel in a window of its own, as it lies, with what each control does. Drag a function onto a control, or
+choose a function and touch the control on the panel. A function that does not fit the control (a position on a key,
+say) is refused with the reason.
+
+- **Layers** make a key into a menu: a layer key opens a layer of other functions, and a way back closes it.
+- **Groups** give the knobs other functions while their group key is on.
+- A **Layer carousel** turns through layers on a knob, the dial or a roller; on the N4 Pro a **Swipe carousel** puts
+  more places under its four knobs by swiping over the strip. **Add a carousel** and **Add a group** in the window ask
+  one question at a time and change nothing before **Done**.
+- Keys and screens show their function, its value or its state. Your own pictures go in a folder `icons` next to the
+  client, one `<function>.png` each; a PNG or JPEG dropped on a control in the window is put there. A key can be shown
+  the other way round: grey, with a text of its own (for example MUTE).
+- A screen can show a receiver's S-meter, spectrum or waterfall.
+
+Everything is kept in `thetislink-surfaces.conf` next to the client.
+
+**On the phone.** Connect the panel over USB OTG. In the settings, under **Control panels (USB)**, import the desktop's
+`thetislink-surfaces.conf` and, if you like, the icon folder; the tuning step of a knob click is set there too. Layouts
+are set up on the desktop. What the app does not have (the VRX, the spectrum of RX2, the recorder) says **Not available**
+on the phone.
+
+**On Linux** a panel needs read and write access to its `/dev/hidraw` device; the README in the Linux package gives the
+udev rule.
+
+**PTT on a panel.** A panel PTT lets go whenever the panel, the window, the connection or the setup wizard goes; a change
+of layer leaves it on. A key whose equipment is not there says **Not available** and does nothing.
+
 ### Theme and UI colors (v2.4.0)
 
 The desktop client has a **theme selector** in the Server tab. Besides the default style there are predefined dark variants, plus a fully customizable own theme:
@@ -715,6 +750,10 @@ Serial USB connection (19200 baud). Pull the USB cable and put it back, or start
 - Current switch position port A and B
 - 6 antenna positions with configurable labels
 - Switch buttons per port
+
+While the SDR software transmits (PTT, MOX or TUNE, also from the radio PC or another client), ThetisLink does not switch port A or B: the buttons are grey then and the server refuses it. That spares the switch contacts. A Yaesu that transmits does not count for this, unless it is the Yaesu on port B (see below), and switching by hand on the front panel always works. (v2.15.0)
+
+**Port B to a Yaesu (v2.15.0).** In the server, **On B:** chooses what port B serves: RX2 (SDR), Yaesu 1 or Yaesu 2. With a Yaesu on B, port B is not switched while that Yaesu transmits. A StockCorner on B's antenna is tuned by that Yaesu on its own carrier: press **SC Tune** in its window, then its PTT within 10 s. It tunes in FM with the power set under **Tune Yaesu:** in the server, and goes back to its mode and power afterwards. Press **SC Tune** again while it tunes to stop. While a StockCorner tunes, a new PTT and CW are refused.
 
 > **Do you also have a Morse paddle?** It uses the same kind of board and opens
 > the **first** one it finds, while the tuners and the rotor choose by serial
@@ -1128,12 +1167,28 @@ For the Yaesu transmit branch the client (desktop and Android) offers a **speech
 What you transmit goes through the chain in the client in this order:
 
 - **Yaesu:** TX gain, EQ, compressor, AGC, limiter, Opus.
-- **Thetis:** TX gain, AGC, limiter, Opus. Thetis does its own EQ and compressor.
+- **Thetis and hpsdr-rs:** TX gain, AGC, limiter, Opus. EQ and compressor are not in the
+  ThetisLink chain; the radio software does them (Thetis and hpsdr-rs both have them).
 
 **The TX gain** (on a Yaesu the slider is called **Mic gain**) is set in dB, from -24 to
-+30; all the way down is off. **How to set it:** switch
-the compressor and AGC off, speak normally, and turn the gain until the mic bar peaks around
--12 dB. Only then switch the compressor or AGC on. With the AGC on, the slider no longer sets the
++30; all the way down is off. **How to set the level, in this order:**
+
+1. Switch the compressor and AGC off and set the TX gain to **0 dB**.
+2. **Desktop:** set the recording level of the microphone in Windows (Sound, Recording,
+   Properties, Levels) so that the mic bar peaks around **-10 dB** when you speak normally. Loud
+   speech close to the microphone must not light the CLIP lamp.
+3. **Phone:** there is no Windows level; only turn the TX gain until the mic bar peaks around
+   -10 dB.
+4. Only then switch the compressor or AGC on.
+
+The mic bar and the CLIP lamp only show while you transmit: do steps 2 and 3 with PTT on, into a
+dummy load or at low power. On the phone a preset sets the TX gain when the headset or the radio
+changes; so keep the new setting in the preset (see *A profile or preset carries the chain* below).
+
+If the TX gain on the desktop has to go far from 0 dB to reach -10 dB, the Windows level is not
+right: much lower (say -10 dB) means Windows is set too high, much higher that it is too low.
+Correcting with the TX gain is allowed, but when the CLIP lamp lights, the TX gain does not help
+(see below). The -10 dB margin keeps peaks whole in the encoder. With the AGC on, the slider no longer sets the
 level, because the AGC evens it out, and a gain change then gives a dip of a few seconds. A stored
 gain keeps its meaning: with the compressor and AGC off, a profile sounds as loud as before.
 
@@ -1141,8 +1196,10 @@ gain keeps its meaning: with the compressor and AGC off, a profile sounds as lou
 clipping; the meter therefore no longer shows overdrive.
 
 **The CLIP lamp** next to the mic meter (desktop and phone) lights when the microphone itself
-reaches full scale, before ThetisLink. The TX gain does not help then: on the desktop, lower the
-recording level of the microphone in Windows until even loud speech close to it stays below 100%.
+reaches full scale, before ThetisLink and before the TX gain. The TX gain does not help then. On the
+desktop the recording level in Windows is too high: lower it until even loud speech close to the
+microphone leaves the lamp off, then set the TX gain again with the steps above. On the phone there is
+no recording level to lower: keep the microphone further from your mouth, or use another headset.
 
 **Advanced EQ (desktop, Yaesu).** The **Advanced** checkbox in the EQ panel replaces the five
 bands with twenty channels. Each channel has a filter (peak, low shelf, high shelf, low cut, high
@@ -1323,7 +1380,7 @@ On Android there is a **Smart Null** button that shows the result in dB after co
 
 The client has a built-in audio recorder and player:
 
-- **Record** button in the Server tab with per-channel checkboxes: **RX1**, **RX2**, **Yaesu 1**, **Yaesu 2**, **VRX1** and **VRX2** (v2.4.0); each box appears only when that channel is available/enabled. Select which channels you want to record
+- **Record** button in the Server tab with per-channel checkboxes: **RX1**, **RX2**, **Yaesu 1**, **Yaesu 2**, **VRX1** and **VRX2** (v2.4.0); each box appears only when that channel is available. Select which channels you want to record. While the audio of a channel is off its box is grey and it is not recorded; the tick stays and counts again once the audio is on (v2.15.0)
 - Recordings are saved as WAV files (mono) next to the client executable, with a timestamp in the filename. The sample rate follows the [RX bandwidth](#rx-bandwidth-narrowwide-v220) setting: 8 kHz (narrow) or 16 kHz (wide)
 - A recording of a Yaesu has the level of the channel itself, independent of the volume slider. Since 2.14.2 the server sets that level (see [Receive level per radio](#receive-level-per-radio-v2142)); against an older server the recording gets the same receive correction as the speaker, and how large that is depends on whether the radios are set up by the installation guide (2.13.1)
 - **Play** button plays back the last recording:
@@ -1499,6 +1556,7 @@ If the spectrum (line) and the waterfall are not in sync when panning, restart t
 
 | Version | Highlights |
 |---|---|
+| **2.15.0** | **Control panels on the desktop and the phone, and the automatic StockCorner tuner with a Yaesu on the Amplitec.** A MasterHub, a Streonor S6 Mini or a Stream Dock N4 Pro drives ThetisLink from the desktop client and from the app over USB OTG (see *Control panels*). Amplitec port B can go to a Yaesu, which then tunes the StockCorner on that antenna automatically, on its own carrier. On Linux a stop from the system closes the server's window, which lets go of the PTT and puts the radios back. Works with 2.14.3, 2.14.2, 2.14.1, 2.14.0, 2.13.1 and 2.13.2, in both directions. |
 | **2.14.3** | **Power with hpsdr-rs, a sturdier relay, and the security updates of the dependencies.** Power on/off works with hpsdr-rs, and shutting the program down is a control of its own (**Shutdown**) that hpsdr-rs does not take. A long problem report from the server arrives whole. The relay and the chat set limits before a station signs in, and the relay stops when its station registry does not open. Dependencies with a published security advisory are updated (see Security in the changelog). A program of 2.14.3 talks to one of 2.14.2, 2.14.1, 2.14.0, 2.13.1 and 2.13.2. |
 | **2.14.2** | **hpsdr-rs by its own name, the live buffers, the tuners from a client, and the chat count per station.** The server recognises hpsdr-rs, every screen calls it hpsdr, what it does not take is greyed, and transmitting through it no longer stutters at the start of an over (130 ms of reserve). The transmit and receive buffers live on the desktop and the phone. The JC-4s/JC-3s tuners with live voltage and five settings from a client. The server sets each Yaesu's receive level, with a button that sets the level. The chat count per station, the same on every client and right after the start. The phone sends the server's log with a report too, and every client asks first when it is missing. On Windows the server finds a COM port with a new number again. Works with 2.14.1, 2.14.0, 2.13.1 and 2.13.2 in both directions; stock Thetis v2.10.3.15 suffices, the fork PA3GHM TL2-18 still applies. |
 | **2.14.1** | **ThetisLink for Linux as a download, for a PC and for a Raspberry Pi.** The server and the desktop client come as a ready package for x86_64 and for 64-bit ARM (glibc 2.35 or newer), beside the ZIP; no build tools needed. An SPE amplifier on a Linux server switches on. Nothing changed on the wire; works with 2.14.0, 2.13.1 and 2.13.2. |

@@ -496,6 +496,76 @@ mod tests {
         assert!(!s.said_silent, "a new session may report it again");
     }
 
+    /// What a fresh decoder makes of the first packets of an over, after the
+    /// encoder carried a loud tone in the over before: with an encoder that ran
+    /// on, the peak of the first frames; with a fresh encoder, the same.
+    fn first_frames_after_a_tone(fresh_encoder: bool) -> f32 {
+        let mut enc = OpusEncoderWideband::new().unwrap();
+        let tone: Vec<i16> = (0..FRAME_SAMPLES_WIDEBAND)
+            .map(|i| ((i as f32 * 2.0 * std::f32::consts::PI * 1000.0 / 16000.0).sin() * 26000.0) as i16)
+            .collect();
+        for _ in 0..50 {
+            enc.encode(&tone).unwrap();
+        }
+        if fresh_encoder {
+            enc = OpusEncoderWideband::new().unwrap();
+        }
+        let silence = vec![0i16; FRAME_SAMPLES_WIDEBAND];
+        let mut dec = StreamDecoder::new().unwrap();
+        let mut peak = 0i32;
+        for _ in 0..3 {
+            let packet = enc.encode(&silence).unwrap();
+            if let Some(pcm) = dec.decode(&packet, true) {
+                peak = peak.max(pcm.iter().map(|&v| (v as i32).abs()).max().unwrap_or(0));
+            }
+        }
+        peak as f32 / 32768.0
+    }
+
+    /// An over that starts silent after one that ended in a whistle: the
+    /// server decodes each over with a fresh decoder, so an encoder that ran on
+    /// put the old tone into the first frames - the short burst at full power
+    /// at key-down (build 5 of 2.14.4). A fresh encoder per over does not.
+    #[test]
+    fn an_over_starts_clean_only_with_a_fresh_encoder() {
+        let ran_on = first_frames_after_a_tone(false);
+        let fresh = first_frames_after_a_tone(true);
+        eprintln!("first frames after a tone: encoder ran on {ran_on:.4}, fresh encoder {fresh:.4}");
+        assert!(fresh < 0.01, "a fresh encoder starts silent: {fresh}");
+        assert!(ran_on > 10.0 * fresh.max(0.001), "an encoder that ran on carries the tone over: {ran_on}");
+    }
+
+    /// An encoder and a decoder that both run on from one over to the next (the
+    /// Yaesu path until build 7 of 2.14.4) give the end of the previous over in
+    /// the next one's first frames: what was still in the codec when the
+    /// operator let go. Both fresh, nothing comes back.
+    #[test]
+    fn a_codec_pair_that_runs_on_carries_the_last_over_into_the_next() {
+        let tone: Vec<i16> = (0..FRAME_SAMPLES_WIDEBAND)
+            .map(|i| ((i as f32 * 2.0 * std::f32::consts::PI * 1000.0 / 16000.0).sin() * 26000.0) as i16)
+            .collect();
+        let silence = vec![0i16; FRAME_SAMPLES_WIDEBAND];
+        let first_silent_frame = |fresh: bool| {
+            let mut enc = OpusEncoderWideband::new().unwrap();
+            let mut dec = StreamDecoder::new().unwrap();
+            for _ in 0..50 {
+                let p = enc.encode(&tone).unwrap();
+                dec.decode(&p, true);
+            }
+            if fresh {
+                enc = OpusEncoderWideband::new().unwrap();
+                dec.reset().unwrap();
+            }
+            let p = enc.encode(&silence).unwrap();
+            let pcm = dec.decode(&p, true).unwrap();
+            pcm.iter().map(|&v| (v as i32).abs()).max().unwrap_or(0) as f32 / 32768.0
+        };
+        let ran_on = first_silent_frame(false);
+        let fresh = first_silent_frame(true);
+        assert!(ran_on > 0.5, "the pair that ran on gives the tone again: {ran_on}");
+        assert!(fresh < 0.01, "a fresh pair starts silent: {fresh}");
+    }
+
     /// Reset drops the history, so a new session does not get the old one
     /// extrapolated into it.
     #[test]
@@ -511,5 +581,37 @@ mod tests {
         assert!(!s.has_history());
         assert!(!s.wideband());
         assert!(s.conceal().is_none());
+    }
+
+    /// A voice that changes to a beep of another encoder, on the one decoder of its radio: no peak
+    /// over the beep, and the voice comes back no louder than it was. A beep beside a voice on the
+    /// other radio cannot share its encoder.
+    #[test]
+    fn a_beep_from_its_own_encoder_does_not_click() {
+        let tau = 2.0 * std::f32::consts::PI;
+        let sound = |n: usize, hz: f32, level: f32| -> Vec<i16> {
+            (0..FRAME_SAMPLES_WIDEBAND)
+                .map(|i| ((tau * hz * (n * FRAME_SAMPLES_WIDEBAND + i) as f32 / 16000.0).sin() * level * 32767.0) as i16)
+                .collect()
+        };
+        let peak = |pcm: Vec<i16>| pcm.iter().map(|&v| i32::from(v).abs()).max().unwrap_or(0) as f32 / 32768.0;
+        let mut voice = OpusEncoderWideband::new().unwrap();
+        let mut dec = StreamDecoder::new().unwrap();
+        for pass in 0..2 {
+            for n in 0..50 {
+                let pcm = dec.decode(&voice.encode(&sound(n, 300.0, 0.8)).unwrap(), true).unwrap();
+                assert!(peak(pcm) < 0.9, "pass {pass}: the voice, {n}");
+            }
+            let mut beep = OpusEncoderWideband::new().unwrap();
+            for n in 0..8 {
+                let pcm = dec.decode(&beep.encode(&sound(n, 1000.0, 0.25)).unwrap(), true).unwrap();
+                // The decoder is a few ms behind, so the first frame still has the voice's end.
+                if n > 0 {
+                    assert!(peak(pcm) < 0.35, "pass {pass}: the beep, {n}");
+                } else {
+                    assert!(peak(pcm) < 0.9, "pass {pass}: the change");
+                }
+            }
+        }
     }
 }

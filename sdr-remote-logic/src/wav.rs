@@ -104,6 +104,39 @@ impl WavWriter {
     }
 }
 
+/// Opens the file of one source of a recording and notes it under `label` in `started`; `None` with
+/// a line in the log when it does not open.
+pub fn start_recording(path: &Path, label: &str, started: &mut Vec<(String, String)>) -> Option<WavWriter> {
+    match WavWriter::new(path) {
+        Ok(w) => {
+            log::info!("Recording {label} to {}", path.display());
+            started.push((label.to_string(), path.to_string_lossy().to_string()));
+            Some(w)
+        }
+        Err(e) => {
+            log::warn!("Failed to start {label} recording: {e}");
+            None
+        }
+    }
+}
+
+/// The stamp for the files of a recording: `stamp` itself, or with a number behind it when a
+/// recording in `dir` has it already. Stopping and starting within a second would otherwise write
+/// over the recording just made.
+pub fn free_stamp(dir: &Path, stamp: &str) -> String {
+    let taken = |s: &str| {
+        let end = format!("_{s}.wav");
+        std::fs::read_dir(dir).is_ok_and(|files| files.flatten().any(|f| f.file_name().to_string_lossy().ends_with(&end)))
+    };
+    let mut free = stamp.to_string();
+    let mut n = 2;
+    while taken(&free) {
+        free = format!("{stamp}_{n}");
+        n += 1;
+    }
+    free
+}
+
 /// Read a WAV file into i16 samples. Returns (sample_rate, samples).
 /// Supports 8-bit, 16-bit, and 32-bit float PCM.
 pub fn read_wav(path: &Path) -> io::Result<(u32, Vec<i16>)> {
@@ -245,5 +278,46 @@ mod rate_change_tests {
         assert_eq!(rate, 16_000);
         assert_eq!(samples.len(), 32_000, "one second each, at the file's rate");
         let _ = std::fs::remove_file(&path);
+    }
+}
+
+#[cfg(test)]
+mod free_stamp_tests {
+    use super::free_stamp;
+
+    /// Each recording of the same second gets its own files, whatever source the earlier one had.
+    #[test]
+    fn a_second_recording_in_one_second_keeps_the_first() {
+        let dir = std::env::temp_dir().join(format!("tl-free-stamp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stamp = "20261212_120000";
+        for (source, want) in [("RX1", stamp.to_string()), ("VRX2", format!("{stamp}_2")), ("RX1", format!("{stamp}_3"))] {
+            let got = free_stamp(&dir, stamp);
+            assert_eq!(got, want);
+            std::fs::write(dir.join(format!("{source}_{got}.wav")), b"x").unwrap();
+        }
+        assert_eq!(free_stamp(&dir, "20261212_120001"), "20261212_120001");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(free_stamp(&dir, stamp), stamp, "no folder");
+    }
+}
+
+#[cfg(test)]
+mod start_recording_tests {
+    use super::start_recording;
+
+    /// A file that does not open is no recording: nothing is noted for it. Twice.
+    #[test]
+    fn only_an_open_file_is_a_recording() {
+        let dir = std::env::temp_dir().join(format!("tl-start-recording-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for _ in 0..2 {
+            let mut started = Vec::new();
+            assert!(start_recording(&dir.join("gone").join("RX1_x.wav"), "RX1", &mut started).is_none() && started.is_empty());
+            let there = dir.join("RX2_x.wav");
+            assert!(start_recording(&there, "RX2", &mut started).is_some());
+            assert_eq!(started, [("RX2".to_string(), there.to_string_lossy().to_string())]);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -6,15 +6,45 @@
 //! it callable from the parent module tree; `use super::*;` brings in the types/imports.
 
 use super::*;
+use sdr_remote_logic::panel_look::PanelView;
+use sdr_remote_logic::held_fields::{kept_in_new_session, mode_accepts, pending_freq_ends, yaesu_accepts, yaesu_power_pending_ends};
 
-/// How long after a TCI control is changed here the server's values for the
-/// controls are not taken, so the echo of an older value cannot undo the change.
-const TCI_ACCEPT_AFTER: std::time::Duration = std::time::Duration::from_millis(1000);
+/// A hold on a value set here is over and the radio says another: the hold was shorter than its
+/// readback, the radio did not take the value, or it was changed elsewhere meanwhile. Logged as
+/// the radio's value is taken, so once per difference.
+fn log_hold_over(what: &str, here: u8, radio: u8, since: Option<Instant>) {
+    if let Some(t) = since {
+        if here != radio {
+            log::info!("Hold over: {what} {here} here, the radio says {radio}, {} ms after the last change here; taken", t.elapsed().as_millis());
+        }
+    }
+}
 
-/// The same for the mode, on the same stamp: the mode follows the server
-/// sooner. It can be no longer than `TCI_ACCEPT_AFTER`, for only the controls
-/// block clears the stamp; a longer one would end there unseen.
-const MODE_ACCEPT_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+/// One step of the peak a Yaesu's window holds of its raw S reading, as the SDR's meter and the
+/// panels hold theirs (`smeter_peak_step`, so one hold time). Never cleared for a transmission: the
+/// reading is the radio's own. A new session starts it over, as it does the panels'
+/// (`start_the_peaks_over`).
+fn yaesu_peak_step(peak: &mut u16, since: &mut Instant, value: u16) {
+    let (_, restart) = sdr_remote_logic::state::smeter_peak_step(f32::from(*peak), since.elapsed().as_secs_f32(), f32::from(value), false);
+    if restart {
+        *peak = value;
+        *since = Instant::now();
+    }
+}
+
+impl SdrRemoteApp {
+    /// Every S meter's needle on the desktop starts over in a new session, as the panels' do
+    /// (`PanelMemory::new_session`): a needle of the last session is not shown next to a bar that
+    /// began again. RX1, RX2 and both Yaesu windows here, each at its first value; the VRX channels
+    /// in their own `new_session`, called in the same block.
+    fn start_the_peaks_over(&mut self) {
+        let now = Instant::now();
+        (self.smeter_peak, self.smeter_peak_time) = (sdr_remote_logic::state::SMETER_NO_DATA_DBM, now);
+        (self.rx2_smeter_peak, self.rx2_smeter_peak_time) = (sdr_remote_logic::state::SMETER_NO_DATA_DBM, now);
+        (self.yaesu_smeter_peak, self.yaesu_smeter_peak_time) = (0, now);
+        (self.yaesu2_smeter_peak, self.yaesu2_smeter_peak_time) = (0, now);
+    }
+}
 
 /// Content fingerprint of a pushed blob. Cheaper to keep than the blob itself, and
 /// all we need to know: "is this the same list I already parsed?"
@@ -115,6 +145,8 @@ impl SdrRemoteApp {
         for tx in 0..3 {
             self.release_tx_latch(tx, PttRelease::LinkGone, false);
         }
+        // Nor does a key of a panel that is still down hold anything in the next session.
+        self.surface_memory.ptt.clear();
     }
 
     /// Which sources the Thetis transmitter re-reads every frame: the spacebar
@@ -169,11 +201,11 @@ impl SdrRemoteApp {
     /// Let go of one transmitter, in `PttTarget` order: 0 Thetis, 1 and 2 the
     /// Yaesu slots. One function for all three since build 77; before that the
     /// Thetis exits were hand-written booleans at every call site.
-    fn release_tx_latch(&mut self, tx: usize, why: PttRelease, mixed: bool) {
+    pub(super) fn release_tx_latch(&mut self, tx: usize, why: PttRelease, mixed: bool) {
         let name = ["thetis", "yaesu1", "yaesu2"][tx];
         let l = if tx == 0 { self.thetis_latches } else { self.yaesu_latches[tx - 1] };
         log::info!(
-            "PTT release {} ({}{}) latches mouse={} space={} midi={} bluetooth={} wait={}",
+            "PTT release {} ({}{}) latches mouse={} space={} midi={} bluetooth={} surface={} wait={}",
             name,
             match why {
                 PttRelease::Refused => "refused by the server",
@@ -185,6 +217,7 @@ impl SdrRemoteApp {
             l.space,
             l.midi,
             l.bluetooth,
+            l.surface,
             l.needs_new_press,
         );
         // Every latch, not just the mouse: they are OR-ed into one request now,
@@ -215,7 +248,8 @@ impl SdrRemoteApp {
                 self.yaesu_ptt_last_sent[tx - 1] = false;
             }
         }
-        self.apply_ptt_spike_protection(tx != 0, false);
+        // With the link gone nothing is on any more, and the mute goes with it.
+        self.mute_playback_while(self.ptt || self.yaesu_ptt_last_sent.contains(&true));
     }
 
     /// Is the "USB lost" notice up for this radio slot?
@@ -232,25 +266,59 @@ impl SdrRemoteApp {
         )
     }
 
+    /// RX1's or RX2's (`rx2`) mode `mode` was sent from here: taken at once, the server's mode
+    /// held off for `MODE_ACCEPT_AFTER`, and the filter edges of the new mode taken again.
+    pub(super) fn mode_taken_here(&mut self, rx2: bool, mode: u8) {
+        if rx2 {
+            self.rx2_mode = mode;
+            self.rx2_filter_changed_at = None;
+        } else {
+            self.mode = mode;
+            self.filter_changed_at = None;
+        }
+        self.tci_control_changed_at = Some(Instant::now());
+    }
+
+    /// A value of radio `slot` was set from here: its readback held off for `YAESU_ACCEPT_AFTER`.
+    pub(super) fn yaesu_held_here(&mut self, slot: u8) {
+        let at = Some(Instant::now());
+        if slot == 1 { self.yaesu2_control_changed_at = at } else { self.yaesu_control_changed_at = at }
+    }
+
     pub(super) fn sync_state(&mut self) {
         let state = self.state_rx.borrow().clone();
-        // Yaesu STATE subscription (freq/s-meter/CAT) follows the OPEN window, separate
-        // from the audio checkbox -> a muted window stays live. Reset on disconnect so
+        self.state_heard = [state.rx2_heard, state.yaesu_heard, state.yaesu2_heard];
+        // What a panel reads that follows the server as it comes in: one list, the app's too
+        // (`panel_follow`). A field with a rule of its own is followed further down.
+        macro_rules! follow {
+            ($(($f:ident): $t:ty),* $(,)?) => { $(self.$f = state.$f.clone();)* };
+        }
+        sdr_remote_logic::with_server_followed_fields!(follow);
+        // The STATE subscriptions. A Yaesu's (freq/s-meter/CAT) follows the OPEN window, separate
+        // from the audio checkbox -> a muted window stays live, and a panel layer that shows
+        // something of the radio asks for it as an open window does. RX2's is only such a layer's:
+        // its sound and its spectrum bring it along. Reset on disconnect so
         // it is re-sent after reconnect (server default is off).
         // Cleared by the session counter above rather than by `!state.connected`:
         // this was a fourth path with the same weakness. After a quick restart
         // the server has forgotten the subscription while this side still
         // believes it was sent, and then the comparison below finds nothing to
         // do and the window stays dead.
-        if self.yaesu_state_sent != Some(self.yaesu_popout) {
-            let _ = self.cmd_tx.send(Command::SetControl(
-                ControlId::YaesuStateEnable, self.yaesu_popout as u16));
-            self.yaesu_state_sent = Some(self.yaesu_popout);
-        }
-        if self.yaesu2_state_sent != Some(self.yaesu2_popout) {
-            let _ = self.cmd_tx.send(Command::SetControl(
-                ControlId::Yaesu2StateEnable, self.yaesu2_popout as u16));
-            self.yaesu2_state_sent = Some(self.yaesu2_popout);
+        for (i, of) in sdr_remote_surface::StateOf::ALL.into_iter().enumerate() {
+            use sdr_remote_surface::StateOf;
+            let (name, control, window) = match of {
+                // The window of VRX2 has a key that takes the frequency of RX2.
+                StateOf::Rx2 => ("RX2", ControlId::Rx2StateEnable, self.vrx2_popout),
+                StateOf::Radio1 => ("Radio 1", ControlId::YaesuStateEnable, self.yaesu_popout),
+                StateOf::Radio2 => ("Radio 2", ControlId::Yaesu2StateEnable, self.yaesu2_popout),
+            };
+            let panel = self.surface_shows(of);
+            let want = window || panel;
+            if self.state_asked[i] != Some(want) {
+                self.state_asked[i] = Some(want);
+                let _ = self.cmd_tx.send(Command::SetControl(control, want as u16));
+                log::info!("{name} state asked for: {want} (window {window}, panel {panel})");
+            }
         }
         // Send Yaesu enable on first connect if persisted as enabled
         if state.connected && self.yaesu_enabled && !self.yaesu_enable_sent {
@@ -357,12 +425,49 @@ impl SdrRemoteApp {
             // the button was red and the engine asked for nothing.
             // The one exit for every PTT; a no-op on a first connect.
             self.release_all_ptt();
+            // A full-band row of the last session is not of now: the panels wait for this one's,
+            // as the app does. On a link that went down the view was reset already.
+            (self.full_row_at, self.rx2_full_row_at) = (None, None);
+            // What was set here in the last session may never have reached the radio: the
+            // server's values are taken again at once, and a next step goes on from those. A
+            // change made since this session began, before this frame saw it, belongs to it and
+            // keeps its hold (`kept_in_new_session`), as in the app.
+            let started = state.session_started_at;
+            let kept = |stamp: Option<Instant>| kept_in_new_session(stamp, started);
+            self.tci_control_changed_at = kept(self.tci_control_changed_at);
+            (self.filter_changed_at, self.rx2_filter_changed_at) = (kept(self.filter_changed_at), kept(self.rx2_filter_changed_at));
+            // The TX filter of this station was not set from here yet.
+            self.last_tx_follow_sent = None;
+            self.yaesu_control_changed_at = kept(self.yaesu_control_changed_at);
+            self.yaesu2_control_changed_at = kept(self.yaesu2_control_changed_at);
+            // A value waiting for its answer goes with the stamp of when it was sent.
+            fn pending<T>(value: &mut Option<T>, at: &mut Option<Instant>, started: Option<Instant>) {
+                *at = kept_in_new_session(*at, started);
+                if at.is_none() {
+                    *value = None;
+                }
+            }
+            pending(&mut self.yaesu_power_pending, &mut self.yaesu_power_pending_at, started);
+            pending(&mut self.yaesu2_power_pending, &mut self.yaesu2_power_pending_at, started);
+            pending(&mut self.pending_freq, &mut self.pending_freq_at, started);
+            pending(&mut self.rx2_pending_freq, &mut self.rx2_pending_freq_at, started);
+            pending(&mut self.yaesu_pending_freq, &mut self.yaesu_pending_freq_at, started);
+            pending(&mut self.yaesu2_pending_freq, &mut self.yaesu2_pending_freq_at, started);
+            // What the panels hold of the last session, in the one place every front-end calls.
+            sdr_remote_logic::panel_frame::new_session(self);
+            self.start_the_peaks_over();
+            // The last session's spectrum is not this one's: a panel takes none of it as new, and
+            // the next one to come is taken (the engine cleared its own copy, so that is this
+            // session's).
+            self.spectrum_bins_at = None;
+            for spectrum in [&mut self.rx1_spectrum, &mut self.rx2_spectrum, &mut self.vrx1_spectrum, &mut self.vrx2_spectrum] {
+                spectrum.new_session();
+            }
             self.vrx_state_sync_pending = true;
             self.yaesu_enable_sent = false;
             self.yaesu2_enable_sent = false;
             self.yaesu2_autoread_at = None;
-            self.yaesu_state_sent = None;
-            self.yaesu2_state_sent = None;
+            self.state_asked = [None; 3];
             log::info!(
                 "new session {}: asking for VRX and Yaesu again",
                 state.session_generation
@@ -511,6 +616,12 @@ impl SdrRemoteApp {
         // 2026-09-03 with the network pulled mid-transmission.
         if was_connected && !state.connected {
             self.release_all_ptt();
+            // A rotor heading chosen on a panel is for this session only.
+            self.surface_rotor_target = None;
+        }
+        // An Ultrabeam frequency being chosen is for the antenna as it was there.
+        if !state.connected || !state.ub_connected {
+            self.ub_chosen = None;
         }
         // A refusal means this client is not transmitting, so the local
         // optimistic PTT has to come back down. Showing a "blocked" label while
@@ -623,17 +734,14 @@ impl SdrRemoteApp {
         self.playback_level_vrx1 = state.playback_level_vrx1;
         self.playback_level_vrx2 = state.playback_level_vrx2;
         self.yaesu_mic_level = state.yaesu_mic_level;
+        self.yaesu_mic_levels = state.yaesu_mic_levels;
         self.mic_input_clip = state.mic_input_clip;
         // Clear pending freq: must be at least 200ms old AND (exact match or >1s stale)
         if let Some(pf) = self.pending_freq {
-            let age_ms = self.pending_freq_at.map_or(u128::MAX, |t| t.elapsed().as_millis());
-            if age_ms >= 200 {
-                let server_delta = (state.frequency_hz as i64 - pf as i64).unsigned_abs();
-                if server_delta == 0 || age_ms > 1000 {
-                    self.pending_freq = None;
-                    self.pending_freq_at = None;
-                    self.rx1_force_full_tuning = false;
-                }
+            if pending_freq_ends(pf, self.pending_freq_at, state.frequency_hz, Instant::now()) {
+                self.pending_freq = None;
+                self.pending_freq_at = None;
+                self.rx1_force_full_tuning = false;
             }
         }
         // Accept server frequency only when no pending change
@@ -651,23 +759,17 @@ impl SdrRemoteApp {
             }
         }
         // Accept mode from server only if no recent local change
-        let mode_accept = self.tci_control_changed_at
-            .map_or(true, |t| t.elapsed() > MODE_ACCEPT_AFTER);
+        let mode_accept = mode_accepts(self.tci_control_changed_at, Instant::now());
+        // The controls block below may clear the stamp; RX2's mode further down logs against it.
+        let mode_held_since = self.tci_control_changed_at;
+        if mode_accept {
+            log_hold_over("RX1 mode", self.mode, state.mode, mode_held_since);
+        }
         if mode_accept && state.mode != self.mode {
             self.filter_changed_at = None; // accept new filter values on mode change
             self.mode = state.mode;
         }
-        self.smeter = state.smeter;
-        let (peak, restart) = sdr_remote_logic::state::smeter_peak_step(
-            self.smeter_peak,
-            self.smeter_peak_time.elapsed().as_secs_f32(),
-            state.smeter,
-            state.smeter_tx || state.other_tx,
-        );
-        self.smeter_peak = peak;
-        if restart {
-            self.smeter_peak_time = Instant::now();
-        }
+        sdr_remote_logic::state::smeter_peak_hold(&mut self.smeter_peak, &mut self.smeter_peak_time, state.smeter, state.smeter_tx || state.other_tx);
         // Reset zoom on reconnect or power ON. Span is reset to 0 so the first
         // spectrum packet triggers zoom calculation. Use `was_connected`
         // snapshot - see comment above on connected-state mutation.
@@ -698,7 +800,6 @@ impl SdrRemoteApp {
             self.nb_enable = false;
             self.nb_level = 0;
             self.anf_on = false;
-            self.rx2_nb_enable = false;
             self.rx2_nb_level = 0;
             self.rx2_anf_on = false;
             self.ddc_sample_rate_rx1 = 0;
@@ -718,39 +819,34 @@ impl SdrRemoteApp {
         }
         self.power_on = state.power_on;
         self.tx_profile = state.tx_profile;
-        // If server sends TX profile names (TCI mode), override local config
-        if !state.tx_profile_names.is_empty() {
-            let server_profiles: Vec<(u8, String)> = state.tx_profile_names.iter()
-                .enumerate()
-                .map(|(i, n)| (i as u8, n.clone()))
-                .collect();
-            if server_profiles != self.tx_profiles {
-                self.tx_profiles = server_profiles;
-            }
+        // The radio software's TX profiles in this connection (TCI mode); the
+        // engine forgets them with the session, so a list of another server
+        // is never used here. Without one there is nothing to choose: a place
+        // in a hand-written list means another profile in the radio software.
+        if state.tx_profile_names != self.server_tx_profile_names {
+            self.server_tx_profile_names = state.tx_profile_names.clone();
+            self.tx_profiles = self.server_tx_profile_names.iter().enumerate().map(|(i, n)| (i as u8, n.clone())).collect();
         }
-        self.nr_level = state.nr_level;
         self.anf_on = state.anf_on;
-        self.drive_level = state.drive_level;
         // Once the server has said it, 0 % included: a 0 is a volume.
         if state.rx_volume_synced {
             self.rx_volume = state.rx_af_gain as f32 / 100.0;
         }
         self.audio_error = state.audio_error;
         self.mic_missing = state.mic_missing.clone();
-        self.agc_enabled = state.agc_enabled;
-        self.other_tx = state.other_tx;
         self.server_tx = state.server_tx;
-        self.smeter_tx = state.smeter_tx;
+        self.radio_transmits = state.radio_transmits();
+        self.tune_watts = state.tune_meter.watts();
+        self.smeter_after_tx = state.tune_meter.after_watts();
         self.tx_window_open = state.tx_window_open;
         self.auto_ref_paused = state.auto_ref_paused;
-        if !state.playing { self.playing = false; }
+        self.sync_recording_and_playing(state.recording, state.playing);
         if !state.last_recorded.is_empty() && state.last_recorded != self.last_recorded {
             self.last_recorded = state.last_recorded.clone();
             // Everything just recorded starts ticked: it was asked for a
             // moment ago, so wanting to hear it is the safe assumption.
             self.play_ticked = vec![true; self.last_recorded.len()];
         }
-        self.thetis_swr_x100 = state.thetis_swr_x100;
         // Only a server that is answering may change these two. Between
         // sessions the shared RadioState still carries its constructor default
         // - both `true` - so copying them while disconnected would overwrite
@@ -775,10 +871,7 @@ impl SdrRemoteApp {
                     self.rx2_enabled_pending = Some((Instant::now(), false));
                     let _ = self.cmd_tx.send(Command::SetRx2Enabled(false));
                 }
-                if self.rx2_spectrum_enabled {
-                    self.rx2_spectrum_enabled = false;
-                    let _ = self.cmd_tx.send(Command::EnableRx2Spectrum(false));
-                }
+                self.rx2_spectrum_enabled = false;
                 self.rx2_popout = false;
                 if self.vrx2_enabled { self.toggle_vrx_audio(VrxChannel::Vrx2); }
                 if self.vrx2_high_res_spectrum { self.toggle_vrx_spectrum(VrxChannel::Vrx2); }
@@ -804,55 +897,18 @@ impl SdrRemoteApp {
             self.filter_high_hz = state.filter_high_hz;
         }
         self.thetis_starting = state.thetis_starting;
-        self.radio_is_hpsdr_rs = state.radio_is_hpsdr_rs;
         self.radio_name_is_hpsdr_rs = state.radio_name_is_hpsdr_rs;
         self.server_signed_agc_gain = state.server_signed_agc_gain;
         self.live_buffers.feed(&state, Instant::now());
-        // The TUNE button follows Thetis (2.13.3 build 1), not its own last
-        // press: after a link that dropped, or with a second client, it showed
-        // TUNE off over a carrier that was on. A second after a press of our
-        // own, so the button does not flick back before the server heard it.
-        // The rule, the PA bypass and the PA after a TUNE that ended
-        // elsewhere: `sdr_remote_logic::tune_button`, via `tick_thetis_tune`.
-        self.tick_thetis_tune(&state);
+        // The TUNE button follows the server: `tick_thetis_tune`, from `frame_ptt_with`.
         // TCI controls: the server's values are not taken within
-        // `TCI_ACCEPT_AFTER` of a change made here.
-        let tci_accept = self.tci_control_changed_at
-            .map_or(true, |t| t.elapsed() > TCI_ACCEPT_AFTER);
+        // `TCI_ACCEPT_AFTER` of a change made here. The fields and the rule are the app's too
+        // (`tci_window`); the stamp is shared with the mode's shorter hold above, so only this
+        // block clears it.
+        let tci_accept = sdr_remote_logic::tci_window::accepts(self.tci_control_changed_at, Instant::now());
         if tci_accept {
             self.tci_control_changed_at = None;
-            self.agc_mode = state.agc_mode;
-            self.agc_gain = state.agc_gain;
-            self.agc_auto_rx1 = state.agc_auto_rx1;
-            self.agc_auto_rx2 = state.agc_auto_rx2;
-            self.rit_enable = state.rit_enable;
-            self.rit_offset = state.rit_offset;
-            self.xit_enable = state.xit_enable;
-            self.xit_offset = state.xit_offset;
-            self.sql_enable = state.sql_enable;
-            self.sql_level = state.sql_level;
-            self.nb_enable = state.nb_enable;
-            self.nb_level = state.nb_level;
-            self.cw_keyer_speed = state.cw_keyer_speed;
-            self.vfo_lock = state.vfo_lock;
-            self.binaural = state.binaural;
-            self.apf_enable = state.apf_enable;
-            self.rx2_agc_mode = state.rx2_agc_mode;
-            self.rx2_agc_gain = state.rx2_agc_gain;
-            self.rx2_sql_enable = state.rx2_sql_enable;
-            self.rx2_sql_level = state.rx2_sql_level;
-            self.rx2_nb_enable = state.rx2_nb_enable;
-            self.rx2_nb_level = if state.rx2_nb_enable { self.rx2_nb_level.max(1) } else { 0 };
-            self.rx2_binaural = state.rx2_binaural;
-            self.rx2_apf_enable = state.rx2_apf_enable;
-            self.rx2_vfo_lock = state.rx2_vfo_lock;
-            self.mute = state.mute;
-            self.rx_mute = state.rx_mute;
-            self.nf_enable = state.nf_enable;
-            self.rx2_nf_enable = state.rx2_nf_enable;
-            self.rx_balance = -state.rx_balance; // Negate: TCI +40=left, slider -40=left
-            self.tune_drive = state.tune_drive;
-            self.mon_volume = state.mon_volume;
+            sdr_remote_logic::tci_window_take!(self, state);
             self.ddc_sample_rate_rx1 = state.ddc_sample_rate_rx1;
             // Match the zoom to the receiver, the moment its width is known.
             //
@@ -896,9 +952,11 @@ impl SdrRemoteApp {
                 self.adopt_opening_zoom_rx2(self.ddc_sample_rate_rx2 as u32 * 1000);
             }
         }
-        // Spectrum
-        if state.spectrum_sequence != self.last_spectrum_seq && !state.spectrum_bins.is_empty() {
+        // Spectrum. The first of a session is taken whatever its sequence: the server of a new
+        // session may count from where the last one's stood.
+        if (state.spectrum_sequence != self.last_spectrum_seq || self.spectrum_bins_at.is_none()) && !state.spectrum_bins.is_empty() {
             self.spectrum_bins = state.spectrum_bins;
+            self.spectrum_bins_at = Some(Instant::now());
             self.spectrum_center_hz = state.spectrum_center_hz;
             self.spectrum_span_hz = state.spectrum_span_hz;
             self.spectrum_ref_level = state.spectrum_ref_level;
@@ -964,7 +1022,7 @@ impl SdrRemoteApp {
                 sequence: state.spectrum_sequence,
             });
         }
-        if state.rx2_spectrum_sequence != self.rx2_spectrum.sequence()
+        if self.rx2_spectrum.takes(state.rx2_spectrum_sequence)
             && !state.rx2_spectrum_bins.is_empty()
         {
             self.rx2_spectrum.ingest(SpectrumSnapshot {
@@ -1009,7 +1067,7 @@ impl SdrRemoteApp {
         }
         // VRX's own extracted spectrum → typed input of the channel type.
         // The ChannelSpectrum pushes into its own waterfall itself.
-        if state.vrx1_extracted_sequence != self.vrx1_spectrum.sequence()
+        if self.vrx1_spectrum.takes(state.vrx1_extracted_sequence)
             && !state.vrx1_extracted_bins.is_empty()
         {
             self.vrx1_spectrum.ingest(SpectrumSnapshot {
@@ -1020,7 +1078,7 @@ impl SdrRemoteApp {
                 sequence: state.vrx1_extracted_sequence,
             });
         }
-        if state.vrx2_extracted_sequence != self.vrx2_spectrum.sequence()
+        if self.vrx2_spectrum.takes(state.vrx2_extracted_sequence)
             && !state.vrx2_extracted_bins.is_empty()
         {
             self.vrx2_spectrum.ingest(SpectrumSnapshot {
@@ -1068,15 +1126,18 @@ impl SdrRemoteApp {
         // for AM/SAM/FM so a symmetric band doesn't collapse to zero width.
         // Rate-limited to ~7/s so a spectrum drag doesn't spam Thetis with
         // tx_filter_band_ex; the dedupe still guarantees the final value lands.
-        if self.tx_filter_follow_rx && self.tx_filter_supported {
+        // Not from the edges of the last session: the server said both in this one.
+        if self.tx_filter_follow_rx && self.tx_filter_supported && state.rx1_filter_heard {
             let cur = (self.filter_low_hz, self.filter_high_hz);
             if self.last_tx_follow_sent != Some(cur) {
                 let ready = self.tx_follow_last_send_at
                     .map_or(true, |t| t.elapsed().as_millis() >= 150);
-                if ready {
+                let (tlo, thi) = sdr_remote_core::filter_fit::tx_band_from_edges(cur.0, cur.1);
+                // A filter without width is no filter yet: the server says 0 and 0 until its
+                // radio software has said its own, which can come after the TX filter's.
+                if ready && thi > tlo {
                     self.last_tx_follow_sent = Some(cur);
                     self.tx_follow_last_send_at = Some(Instant::now());
-                    let (tlo, thi) = sdr_remote_core::filter_fit::tx_band_from_edges(cur.0, cur.1);
                     let _ = self.cmd_tx.send(Command::SetTxFilter(tlo, thi));
                 }
             }
@@ -1262,6 +1323,10 @@ impl SdrRemoteApp {
         self.amplitec_connected = state.amplitec_connected;
         self.amplitec_switch_a = state.amplitec_switch_a;
         self.amplitec_switch_b = state.amplitec_switch_b;
+        self.amplitec_b_on_air = state.amplitec_b_on_air;
+        self.tuner_a_none = state.tuner_a_none;
+        self.tune_ptt = state.tune_ptt;
+        self.tune_at = state.tune_at;
         if !state.amplitec_labels.is_empty() {
             self.amplitec_labels = state.amplitec_labels;
         }
@@ -1292,14 +1357,13 @@ impl SdrRemoteApp {
         // Tuner state
         let old_tuner_state = self.tuner_state;
         self.tuner_available = state.tuner_available;
-        self.tuner_connected = state.tuner_connected;
         self.tuner_state = state.tuner_state;
-        self.tuner_can_tune = state.tuner_can_tune;
         self.tuners_live = state.tuners_live.clone();
         // No tuners (the link went, another server): a slider that was held
         // when it went does not keep its own value into the next session.
         if self.tuners_live.is_empty() {
             self.tuner_edit = None;
+            self.surface_tuner_turned_at = None;
         }
         // Track tune frequency: on real tune (TUNING -> DONE_OK) or first
         // done-state after connect (tune_freq still 0). Ignores the fake
@@ -1310,11 +1374,10 @@ impl SdrRemoteApp {
         }
 
         // SPE Expert state
-        self.spe_connected = state.spe_connected;
-        self.spe_state = state.spe_state;
         self.spe_band = state.spe_band;
         self.spe_ptt = state.spe_ptt;
         self.spe_power_w = state.spe_power_w;
+        self.spe_held_power_w = state.spe_held_power_w;
         self.spe_swr_x10 = state.spe_swr_x10;
         self.spe_temp = state.spe_temp;
         self.spe_warning = state.spe_warning;
@@ -1326,27 +1389,14 @@ impl SdrRemoteApp {
         self.spe_current_x10 = state.spe_current_x10;
         self.spe_atu_bypassed = state.spe_atu_bypassed;
         self.spe_available = state.spe_available;
-        self.spe_active = state.spe_active;
 
         // RF2K-S Amplifier state
-        self.rf2k_connected = state.rf2k_connected;
-        self.rf2k_operate = state.rf2k_operate;
-        self.rf2k_band = state.rf2k_band;
-        self.rf2k_frequency_khz = state.rf2k_frequency_khz;
-        self.rf2k_temperature_x10 = state.rf2k_temperature_x10;
         self.rf2k_voltage_x10 = state.rf2k_voltage_x10;
-        self.rf2k_current_x10 = state.rf2k_current_x10;
-        self.rf2k_forward_w = state.rf2k_forward_w;
         self.rf2k_reflected_w = state.rf2k_reflected_w;
-        self.rf2k_swr_x100 = state.rf2k_swr_x100;
         self.rf2k_max_forward_w = state.rf2k_max_forward_w;
         self.rf2k_max_reflected_w = state.rf2k_max_reflected_w;
         self.rf2k_max_swr_x100 = state.rf2k_max_swr_x100;
-        self.rf2k_error_state = state.rf2k_error_state;
         self.rf2k_error_text = state.rf2k_error_text.clone();
-        self.rf2k_antenna_type = state.rf2k_antenna_type;
-        self.rf2k_antenna_number = state.rf2k_antenna_number;
-        self.rf2k_tuner_mode = state.rf2k_tuner_mode;
         self.rf2k_tuner_setup = state.rf2k_tuner_setup.clone();
         self.rf2k_tuner_l_nh = state.rf2k_tuner_l_nh;
         self.rf2k_tuner_c_pf = state.rf2k_tuner_c_pf;
@@ -1355,7 +1405,6 @@ impl SdrRemoteApp {
         self.rf2k_max_power_w = state.rf2k_max_power_w;
         self.rf2k_device_name = state.rf2k_device_name.clone();
         self.rf2k_available = state.rf2k_available;
-        self.rf2k_active = state.rf2k_active;
         // Debug
         self.rf2k_debug_available = state.rf2k_debug_available;
         self.rf2k_bias_pct_x10 = state.rf2k_bias_pct_x10;
@@ -1377,7 +1426,6 @@ impl SdrRemoteApp {
 
         // UltraBeam
         self.ub_connected = state.ub_connected;
-        self.ub_frequency_khz = state.ub_frequency_khz;
         self.ub_band = state.ub_band;
         self.ub_direction = state.ub_direction;
         self.ub_off_state = state.ub_off_state;
@@ -1386,15 +1434,11 @@ impl SdrRemoteApp {
         self.ub_fw_major = state.ub_fw_major;
         self.ub_fw_minor = state.ub_fw_minor;
         self.ub_available = state.ub_available;
-        self.ub_elements_mm = state.ub_elements_mm;
         self.ub_operation = state.ub_operation;
         self.ub_freq_min_mhz = state.ub_freq_min_mhz;
         self.ub_freq_max_mhz = state.ub_freq_max_mhz;
 
         // Rotor
-        self.rotor_connected = state.rotor_connected;
-        self.rotor_angle_x10 = state.rotor_angle_x10;
-        self.rotor_rotating = state.rotor_rotating;
         self.rotor_target_x10 = state.rotor_target_x10;
         self.rotor_available = state.rotor_available;
         // Yaesu
@@ -1416,15 +1460,13 @@ impl SdrRemoteApp {
             state.yaesu_freq_a,
         );
         self.yaesu_freq_b = state.yaesu_freq_b;
-        self.yaesu_mode = state.yaesu_mode;
-        self.yaesu_smeter = state.yaesu_smeter;
-        if state.yaesu_smeter >= self.yaesu_smeter_peak {
-            self.yaesu_smeter_peak = state.yaesu_smeter;
-            self.yaesu_smeter_peak_time = Instant::now();
-        } else if self.yaesu_smeter_peak_time.elapsed().as_secs_f32() > 2.0 {
-            self.yaesu_smeter_peak = state.yaesu_smeter;
-            self.yaesu_smeter_peak_time = Instant::now();
+        if yaesu_accepts(self.yaesu_control_changed_at, Instant::now()) {
+            if state.yaesu_connected {
+                log_hold_over("radio 1 mode", self.yaesu_mode, state.yaesu_mode, self.yaesu_control_changed_at);
+            }
+            self.yaesu_mode = state.yaesu_mode;
         }
+        yaesu_peak_step(&mut self.yaesu_smeter_peak, &mut self.yaesu_smeter_peak_time, state.yaesu_smeter);
         {
             // The radio's own TX flag is read for display only.
             //
@@ -1454,15 +1496,13 @@ impl SdrRemoteApp {
             state.yaesu2_freq_a,
         );
         self.yaesu2_freq_b = state.yaesu2_freq_b;
-        self.yaesu2_mode = state.yaesu2_mode;
-        self.yaesu2_smeter = state.yaesu2_smeter;
-        if state.yaesu2_smeter >= self.yaesu2_smeter_peak {
-            self.yaesu2_smeter_peak = state.yaesu2_smeter;
-            self.yaesu2_smeter_peak_time = Instant::now();
-        } else if self.yaesu2_smeter_peak_time.elapsed().as_secs_f32() > 2.0 {
-            self.yaesu2_smeter_peak = state.yaesu2_smeter;
-            self.yaesu2_smeter_peak_time = Instant::now();
+        if yaesu_accepts(self.yaesu2_control_changed_at, Instant::now()) {
+            if state.yaesu2_connected {
+                log_hold_over("radio 2 mode", self.yaesu2_mode, state.yaesu2_mode, self.yaesu2_control_changed_at);
+            }
+            self.yaesu2_mode = state.yaesu2_mode;
         }
+        yaesu_peak_step(&mut self.yaesu2_smeter_peak, &mut self.yaesu2_smeter_peak_time, state.yaesu2_smeter);
         {
             // The radio's own TX flag is read for display only.
             //
@@ -1478,55 +1518,52 @@ impl SdrRemoteApp {
             self.yaesu2_held_by_other = state.yaesu2_held_by_other;
         }
         self.yaesu2_power_on = state.yaesu2_power_on;
-        self.yaesu2_split = state.yaesu2_split;
-        self.yaesu2_scan = state.yaesu2_scan;
-        self.yaesu2_tuner_state = state.yaesu2_tuner_state;
         self.yaesu2_hi_swr = state.yaesu2_hi_swr;
-        self.yaesu2_feature_levels = state.yaesu2_feature_levels;
+        if yaesu_accepts(self.yaesu2_control_changed_at, Instant::now()) {
+            if state.yaesu2_connected {
+                for (i, what) in [(6, "radio 2 AGC"), (7, "radio 2 pre-amp")] {
+                    log_hold_over(what, self.yaesu2_feature_levels[i], state.yaesu2_feature_levels[i], self.yaesu2_control_changed_at);
+                }
+            }
+            self.yaesu2_feature_levels = state.yaesu2_feature_levels;
+        }
         self.yaesu2_clar_offset = state.yaesu2_feature_freqs[3] as i16; // clarifier-offset
         // yaesu2_feature_toggles is synced behind the debounce (optimistic toggles).
-        self.yaesu2_vfo_select = state.yaesu2_vfo_select;
         self.yaesu2_memory_channel = state.yaesu2_memory_channel;
         // Slider-sync with debounce (1s after local change), like slot 0.
-        let yaesu2_accept = self.yaesu2_control_changed_at
-            .map_or(true, |t| t.elapsed().as_millis() > 1000);
+        let yaesu2_accept = yaesu_accepts(self.yaesu2_control_changed_at, Instant::now());
         if state.yaesu2_connected && yaesu2_accept {
             self.yaesu2_control_changed_at = None;
             self.yaesu2_squelch = state.yaesu2_squelch as u16;
             self.yaesu2_rf_gain = state.yaesu2_rf_gain as u16;
-            match self.yaesu2_power_pending {
-                Some(p) if state.yaesu2_tx_power as u16 == p => {
-                    self.yaesu2_rf_power = p; self.yaesu2_power_pending = None;
-                }
-                Some(_) if self.yaesu2_power_pending_at.map_or(true, |t| t.elapsed().as_millis() >= 3000) => {
-                    self.yaesu2_rf_power = state.yaesu2_tx_power as u16; self.yaesu2_power_pending = None;
-                }
-                Some(_) => {}
-                None => { self.yaesu2_rf_power = state.yaesu2_tx_power as u16; }
+            let radio = state.yaesu2_tx_power as u16;
+            if self.yaesu2_power_pending.is_some_and(|sent| yaesu_power_pending_ends(sent, self.yaesu2_power_pending_at, radio, Instant::now())) {
+                self.yaesu2_power_pending = None;
+            }
+            if self.yaesu2_power_pending.is_none() {
+                self.yaesu2_rf_power = radio;
             }
             for j in 0..4 { self.yaesu_level_sliders[1][j] = state.yaesu2_feature_levels[8 + j] as i32; }
             for j in 0..3 { self.yaesu_freq_sliders[1][j] = state.yaesu2_feature_freqs[j] as i32; }
             self.yaesu2_feature_toggles = state.yaesu2_feature_toggles;
         }
+        // The block below clears the stamp; the levels further down log against it.
+        let yaesu_held_since = self.yaesu_control_changed_at;
         // Sync slider values from radio - debounce 1s after local change
-        let yaesu_accept = self.yaesu_control_changed_at
-            .map_or(true, |t| t.elapsed().as_millis() > 1000);
+        let yaesu_accept = yaesu_accepts(self.yaesu_control_changed_at, Instant::now());
         if state.yaesu_connected && yaesu_accept {
             self.yaesu_control_changed_at = None;
             self.yaesu_squelch = state.yaesu_squelch as u16;
             self.yaesu_rf_gain = state.yaesu_rf_gain as u16;
             // Power: only accept the readback once the radio confirms OUR last-sent
-            // value (or after a 3s timeout) - otherwise the slow 991A-
-            // PC readback bounces the slider back and forth.
-            match self.yaesu_power_pending {
-                Some(p) if state.yaesu_tx_power as u16 == p => {
-                    self.yaesu_rf_power = p; self.yaesu_power_pending = None;
-                }
-                Some(_) if self.yaesu_power_pending_at.map_or(true, |t| t.elapsed().as_millis() >= 3000) => {
-                    self.yaesu_rf_power = state.yaesu_tx_power as u16; self.yaesu_power_pending = None;
-                }
-                Some(_) => {} // wait for confirmation, keep the local slider value
-                None => { self.yaesu_rf_power = state.yaesu_tx_power as u16; }
+            // value (or after a timeout, `yaesu_power_pending_ends`) - otherwise the slow
+            // 991A-PC readback bounces the slider back and forth.
+            let radio = state.yaesu_tx_power as u16;
+            if self.yaesu_power_pending.is_some_and(|sent| yaesu_power_pending_ends(sent, self.yaesu_power_pending_at, radio, Instant::now())) {
+                self.yaesu_power_pending = None;
+            }
+            if self.yaesu_power_pending.is_none() {
+                self.yaesu_rf_power = radio;
             }
             for j in 0..4 { self.yaesu_level_sliders[0][j] = state.yaesu_feature_levels[8 + j] as i32; }
             for j in 0..3 { self.yaesu_freq_sliders[0][j] = state.yaesu_feature_freqs[j] as i32; }
@@ -1538,10 +1575,16 @@ impl SdrRemoteApp {
         self.yaesu_loading = [state.yaesu_loading, state.yaesu2_loading];
         self.yaesu_split_active = state.yaesu_split;
         self.yaesu_scan_active = state.yaesu_scan;
-        self.yaesu_tuner_state = state.yaesu_tuner_state;
         self.yaesu_hi_swr = state.yaesu_hi_swr;
         self.pa_drive_warning = state.pa_drive_warning;
-        self.yaesu_feature_levels = state.yaesu_feature_levels;
+        if yaesu_accepts(self.yaesu_control_changed_at, Instant::now()) {
+            if state.yaesu_connected {
+                for (i, what) in [(6, "radio 1 AGC"), (7, "radio 1 pre-amp")] {
+                    log_hold_over(what, self.yaesu_feature_levels[i], state.yaesu_feature_levels[i], yaesu_held_since);
+                }
+            }
+            self.yaesu_feature_levels = state.yaesu_feature_levels;
+        }
         self.yaesu_clar_offset = state.yaesu_feature_freqs[3] as i16; // clarifier-offset
         // yaesu_feature_toggles is synced behind the debounce (optimistic toggles).
         self.yaesu_in_memory_mode = state.yaesu_vfo_select == 1 || state.yaesu_vfo_select == 2; // 1=Memory, 2=MemTune (not 3=VFO B)
@@ -1737,34 +1780,29 @@ impl SdrRemoteApp {
         // State is only updated when Thetis pushes TCI notifications via
         // ControlPacket from server, which the engine writes into RadioState.
         // Until then, keep client-local values.
-        // Clear RX2 pending freq: must be at least 200ms old AND (exact match or >1s stale)
+        // Clear RX2 pending freq by RX1's rule (`pending_freq_ends`).
         if let Some(pf) = self.rx2_pending_freq {
-            let age_ms = self.rx2_pending_freq_at.map_or(u128::MAX, |t| t.elapsed().as_millis());
-            if age_ms >= 200 {
-                let server_delta = (state.frequency_rx2_hz as i64 - pf as i64).unsigned_abs();
-                if server_delta == 0 || age_ms > 1000 {
-                    self.rx2_pending_freq = None;
-                    self.rx2_pending_freq_at = None;
-                    self.rx2_force_full_tuning = false;
-                }
+            if pending_freq_ends(pf, self.rx2_pending_freq_at, state.frequency_rx2_hz, Instant::now()) {
+                self.rx2_pending_freq = None;
+                self.rx2_pending_freq_at = None;
+                self.rx2_force_full_tuning = false;
             }
         }
         // Accept server frequency only when no pending change
         if self.rx2_pending_freq.is_none() {
             self.rx2_frequency_hz = state.frequency_rx2_hz;
         }
-        if state.mode_rx2 != self.rx2_mode {
+        // RX2's mode on the window RX1's took above (the controls block may have cleared the stamp since).
+        if mode_accept {
+            log_hold_over("RX2 mode", self.rx2_mode, state.mode_rx2, mode_held_since);
+        }
+        if mode_accept && state.mode_rx2 != self.rx2_mode {
             self.rx2_filter_changed_at = None; // accept new filter values on mode change
+            self.rx2_mode = state.mode_rx2;
         }
-        self.rx2_mode = state.mode_rx2;
         self.rx2_smeter = state.smeter_rx2;
-        if state.smeter_rx2 >= self.rx2_smeter_peak {
-            self.rx2_smeter_peak = state.smeter_rx2;
-            self.rx2_smeter_peak_time = Instant::now();
-        } else if self.rx2_smeter_peak_time.elapsed().as_secs_f32() > 2.0 {
-            self.rx2_smeter_peak = state.smeter_rx2;
-            self.rx2_smeter_peak_time = Instant::now();
-        }
+        // Cleared while the SDR transmits, as RX1's and as the panels clear RX2's.
+        sdr_remote_logic::state::smeter_peak_hold(&mut self.rx2_smeter_peak, &mut self.rx2_smeter_peak_time, state.smeter_rx2, state.smeter_tx || state.other_tx);
         // Sync RX2 Vol from Thetis ZZLB (same as RX1 Vol syncs from ZZLA)
         if state.rx2_af_gain != self.rx2_af_gain_display {
             log::info!("UI: RX2 AF gain {} -> {}, slider {:.0}% -> {:.0}%",
@@ -1781,7 +1819,6 @@ impl SdrRemoteApp {
             self.rx2_filter_low_hz = state.filter_rx2_low_hz;
             self.rx2_filter_high_hz = state.filter_rx2_high_hz;
         }
-        self.rx2_nr_level = state.rx2_nr_level;
         self.rx2_anf_on = state.rx2_anf_on;
         // RX2 spectrum (view)
         if state.rx2_spectrum_sequence != self.rx2_last_spectrum_seq && !state.rx2_spectrum_bins.is_empty() {
@@ -1926,6 +1963,31 @@ impl TxFilterSeed {
 }
 
 #[cfg(test)]
+mod yaesu_peak_tests {
+    use std::time::{Duration, Instant};
+
+    /// A Yaesu window's peak holds for the panels' hold time and no longer, and a higher reading
+    /// takes it at once. Twice, on the same peak.
+    #[test]
+    fn a_yaesu_peak_holds_as_the_panels_hold_theirs() {
+        let hold = Duration::from_secs_f32(sdr_remote_logic::state::SMETER_PEAK_HOLD_S);
+        let (mut peak, mut since) = (0u16, Instant::now());
+        for pass in 0..2 {
+            super::yaesu_peak_step(&mut peak, &mut since, 120);
+            assert_eq!(peak, 120, "pass {pass}: a higher reading at once");
+            super::yaesu_peak_step(&mut peak, &mut since, 50);
+            assert_eq!(peak, 120, "pass {pass}: held");
+            since = Instant::now() - hold + Duration::from_millis(200);
+            super::yaesu_peak_step(&mut peak, &mut since, 50);
+            assert_eq!(peak, 120, "pass {pass}: still within the hold time");
+            since = Instant::now() - hold - Duration::from_millis(200);
+            super::yaesu_peak_step(&mut peak, &mut since, 50);
+            assert_eq!(peak, 50, "pass {pass}: let go after it");
+        }
+    }
+}
+
+#[cfg(test)]
 mod tx_filter_seed_tests {
     use super::TxFilterSeed;
 
@@ -2003,18 +2065,30 @@ mod agc_gain_back_tests {
     #[test]
     fn the_screen_takes_the_agc_gain_as_the_engine_read_it() {
         let src = &sdr_remote_core::source_text::production_code(include_str!("sync_state.rs"));
-        assert_eq!(src.matches("            self.agc_gain = state.agc_gain;\n").count(), 1);
-        assert_eq!(src.matches("            self.rx2_agc_gain = state.rx2_agc_gain;\n").count(), 1);
+        // Both gains in the list of the TCI window, which this block takes as it comes.
+        for f in ["agc_gain", "rx2_agc_gain"] {
+            assert!(sdr_remote_logic::tci_window::WINDOWED.contains(&f), "{f}");
+        }
+        assert_eq!(src.matches("            sdr_remote_logic::tci_window_take!(self, state);\n").count(), 1);
         // The floor the server allows comes with it, outside the window, and
         // every control spans the one range.
         assert_eq!(src.matches("        self.server_signed_agc_gain = state.server_signed_agc_gain;\n").count(), 1);
-        assert_eq!(src.matches("let tci_accept = self.tci_control_changed_at\n            .map_or(true, |t| t.elapsed() > TCI_ACCEPT_AFTER);").count(), 1);
-        assert_eq!(super::TCI_ACCEPT_AFTER, std::time::Duration::from_millis(1000));
-        assert_eq!(src.matches("let mode_accept = self.tci_control_changed_at\n            .map_or(true, |t| t.elapsed() > MODE_ACCEPT_AFTER);").count(), 1);
-        assert_eq!(super::MODE_ACCEPT_AFTER, std::time::Duration::from_millis(500));
-        assert!(super::MODE_ACCEPT_AFTER <= super::TCI_ACCEPT_AFTER, "only the controls block clears the stamp");
+        assert_eq!(src.matches("let tci_accept = sdr_remote_logic::tci_window::accepts(self.tci_control_changed_at, Instant::now());").count(), 1);
+        assert_eq!(sdr_remote_logic::panel_step::TCI_ACCEPT_AFTER, std::time::Duration::from_millis(1000));
+        assert_eq!(src.matches("let mode_accept = mode_accepts(self.tci_control_changed_at, Instant::now());").count(), 1);
+        // RX1's and RX2's frequency hold end by the one rule of the holds (`pending_freq_ends`, its
+        // edges tested there), the phone's too.
+        let code = &sdr_remote_core::source_text::production_code(include_str!("sync_state.rs"));
+        assert_eq!(code.matches("if pending_freq_ends(pf, self.pending_freq_at, state.frequency_hz, Instant::now()) {").count(), 1, "RX1");
+        assert_eq!(code.matches("if pending_freq_ends(pf, self.rx2_pending_freq_at, state.frequency_rx2_hz, Instant::now()) {").count(), 1, "RX2");
+        assert!(!code.contains("age_ms >= 200"), "no copy of the rule");
+        assert_eq!(sdr_remote_logic::held_fields::MODE_ACCEPT_AFTER, std::time::Duration::from_millis(500));
+        assert!(sdr_remote_logic::held_fields::MODE_ACCEPT_AFTER <= sdr_remote_logic::panel_step::TCI_ACCEPT_AFTER, "only the controls block clears the stamp");
         let screen = &sdr_remote_core::source_text::production_code(include_str!("thetis_screen.rs"));
-        let midi = &sdr_remote_core::source_text::production_code(include_str!("midi_screen.rs"));
+        // MIDI: the screen and the executor it calls (build 28; in sdr-remote-logic since build 49).
+        let midi = &(sdr_remote_core::source_text::production_code(include_str!("midi_screen.rs"))
+            + &sdr_remote_core::source_text::production_code(include_str!("../../../sdr-remote-logic/src/radio_function.rs"))
+            + &sdr_remote_core::source_text::production_code(include_str!("../../../sdr-remote-logic/src/radio_state.rs")));
         assert_eq!(screen.matches("let range = sdr_remote_core::agc_gain_range(self.server_signed_agc_gain);").count(), 1, "one slider for both receivers");
         // The slider's field and control on one line, and the send stamped: a
         // receiver's slider cannot set the other one, nor lose its window.
@@ -2043,8 +2117,8 @@ mod agc_gain_back_tests {
         let rx2 = screen.find("self.agc_gain_slider(ui, true);").expect("RX2 draws the slider");
         assert!(rx1 < rx2, "RX1's group comes first");
         assert_eq!(screen.matches("self.agc_gain_slider(ui, ").count(), 2);
-        assert_eq!(midi.matches("let range = sdr_remote_core::agc_gain_range(self.server_signed_agc_gain);").count(), 1, "the MIDI knob");
-        for (name, text) in [("thetis_screen.rs", screen), ("midi_screen.rs", midi)] {
+        assert_eq!(midi.matches("let range = sdr_remote_core::agc_gain_range(self.server_signed_agc_gain());").count(), 1, "the MIDI knob");
+        for (name, text) in [("thetis_screen.rs", screen), ("midi_screen.rs + logic radio_function.rs + radio_state.rs", midi)] {
             assert_eq!(text.matches("agc_gain_floor").count(), 0, "{name}: no range of its own");
             assert_eq!(text.matches("AGC_GAIN_DB").count(), 0, "{name}: no range of its own");
         }

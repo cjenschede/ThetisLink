@@ -169,9 +169,21 @@ pub struct ServerApp {
     amplitec_port: String,
     amplitec_enabled: bool,
     serial_ports: Vec<String>,
+    /// The serial ports, asked on their own thread at start (`serial_port_names`).
+    serial_port_list: sdr_remote_core::background_fetch::BackgroundFetch<Vec<String>>,
+    /// The system's audio devices for the Yaesu lists, asked on their own thread
+    /// (`available_audio_lists`) at start and when a list is opened: the window keeps drawing
+    /// while the system answers.
+    audio_lists: sdr_remote_core::background_fetch::BackgroundFetch<(Vec<String>, Vec<String>)>,
+    audio_inputs: Vec<String>,
+    audio_outputs: Vec<String>,
     mode: Mode,
     shutdown_tx: Option<watch::Sender<bool>>,
     server_thread: Option<std::thread::JoinHandle<()>>,
+    /// Since when the server stopped by the Settings button is going (`old_server`), and whether
+    /// the start was given free while it still went.
+    stopping_since: Option<std::time::Instant>,
+    stopping_given_free: bool,
     log_buffer: LogBuffer,
     // Amplitec window
     yaesu: Option<Arc<crate::yaesu::YaesuRadio>>,
@@ -183,6 +195,10 @@ pub struct ServerApp {
     // clients (which show it read-only). None = no cap.
     amplitec_max_w: [Option<u16>; 6],
     amplitec_tx_blocked: [bool; 6],
+    // The radio on port B (`crate::amplitec_b`), server-editable as the table above.
+    amplitec_b_radio: u8,
+    // The power a Yaesu on port B tunes with (`crate::yaesu::tune_carrier`).
+    amplitec_tune_watts: u8,
     amplitec_log: VecDeque<(String, String)>,
     last_switch_a: u8,
     last_switch_b: u8,
@@ -215,15 +231,13 @@ pub struct ServerApp {
     rf2k: Option<Arc<Rf2k>>,
     show_rf2k_window: bool,
     rf2k_window_pos: Option<[f32; 2]>,
-    rf2k_peak_power: u16,
-    rf2k_peak_time: std::time::Instant,
+    rf2k_held_power: sdr_remote_core::held_power::HeldPower,
     // Log visibility per device window
     show_amplitec_log: bool,
     show_tuner_log: bool,
     show_spe_log: bool,
     // SPE peak hold
-    spe_peak_power: u16,
-    spe_peak_time: std::time::Instant,
+    spe_held_power: sdr_remote_core::held_power::HeldPower,
     // Shared drive level from CAT (updated by network loop)
     drive_level: Arc<AtomicU8>,
     // Window positions
@@ -377,6 +391,13 @@ pub enum StatusView {
 /// auto-restart flow in `update()` *after* all Drop handlers have run
 /// and the cpal/USB handles have been released.
 fn spawn_replacement_and_exit() -> ! {
+    // A stop from outside during the restart: the restart has stopped the server and waited for
+    // it and for the radios' threads (RESTART_SERVER_WAIT + RESTART_RADIO_WAIT, together above the
+    // put back's wait), so end here rather than start a new process.
+    if crate::exit_signal::STOP.asked() {
+        log::info!("Auto-restart: stopped from outside meanwhile, no new process");
+        std::process::exit(0);
+    }
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => {
@@ -422,11 +443,12 @@ fn spawn_replacement_and_exit() -> ! {
 
 impl Drop for ServerApp {
     fn drop(&mut self) {
-        // The window was closed - the one way out since the Exit button went
-        // (2026-09-19). The 991A must not be left in USB mode or on PC KEYING
-        // RTS: the server's own end puts
+        // The window was closed: the way out from the window itself, also
+        // when a stop from outside closed it (`exit_signal`); the server's end
+        // lists the others. The 991A must not be left in USB mode
+        // or on PC KEYING RTS: the server's own end puts
         // each Yaesu back and says so ("put back before exit"); this waits.
         self.save_window_positions();
-        self.stop_server_and_wait(std::time::Duration::from_millis(2500));
+        self.stop_server_and_wait(startup::CLOSE_SERVER_WAIT);
     }
 }

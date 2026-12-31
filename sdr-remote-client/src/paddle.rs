@@ -29,8 +29,10 @@ use std::time::{Duration, Instant};
 
 use mcp2221_hal::gpio::{GpioDirection, LogicLevel};
 use sdr_remote_logic::commands::Command;
-use sdr_remote_logic::cw_keyer::{Contacts, Edge, Keyer, KeyerSettings};
+use sdr_remote_logic::cw_keyer::{Contacts, Edge, KeyGate, Keyer, KeyerSettings};
 use sdr_remote_logic::sidetone::Sidetone;
+
+use crate::surface_look;
 
 /// A key-up longer than a word gap plus this margin ends a run; the next
 /// key-down starts a new one, anchored afresh on the server.
@@ -82,6 +84,8 @@ pub struct PaddleManager {
     /// The keyer's settings, shared with the reader thread, which picks up a
     /// change at its next read.
     settings: Arc<Mutex<KeyerSettings>>,
+    /// Nothing is keyed while this is set (`KeyGate`), nor is the sidetone.
+    off: Arc<AtomicBool>,
     /// The sidetone, keyed from the reader thread on every edge: the shortest
     /// path from contact to ear there is, no hop over the UI thread.
     sidetone: Arc<Sidetone>,
@@ -108,6 +112,7 @@ impl PaddleManager {
             event_rx: rx,
             event_tx: tx,
             settings: Arc::new(Mutex::new(settings)),
+            off: Arc::default(),
             sidetone,
             cmd_tx,
             reader: None,
@@ -122,6 +127,17 @@ impl PaddleManager {
 
     pub fn set_status(&mut self, s: PaddleStatus) {
         self.status = s;
+    }
+
+    /// Keys nothing while `off`; after it only what is pressed anew. Takes effect at the reader's
+    /// next read, and a key that is down then comes up.
+    pub fn set_off(&self, off: bool) {
+        self.off.store(off, Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    pub fn is_off(&self) -> bool {
+        self.off.load(Ordering::SeqCst)
     }
 
     pub fn settings(&self) -> KeyerSettings {
@@ -145,6 +161,7 @@ impl PaddleManager {
         let running = Arc::new(AtomicBool::new(true));
         let flag = Arc::clone(&running);
         let settings = Arc::clone(&self.settings);
+        let off = Arc::clone(&self.off);
         let sidetone = Arc::clone(&self.sidetone);
         let cmd_tx = self.cmd_tx.clone();
         let tx = self.event_tx.clone();
@@ -155,7 +172,7 @@ impl PaddleManager {
                 for old in retired {
                     let _ = old.join();
                 }
-                run(running, settings, sidetone, cmd_tx, tx)
+                run(running, settings, off, sidetone, cmd_tx, tx)
             })
             .expect("spawn the paddle reader");
         self.reader = Some((flag, handle));
@@ -223,6 +240,42 @@ fn sleep_unless_stopped(running: &AtomicBool, d: Duration) {
     }
 }
 
+/// USB vendor and product of an MCP2221, which `MCP2221::connect` looks for by itself. Written out:
+/// fixed by its maker, and only the upstream API of the crate is used here (`open_board`).
+const BOARD: (u16, u16) = (0x04d8, 0x00dd);
+
+/// A board that could be read for so long worked.
+const WORKED: Duration = Duration::from_secs(10);
+
+/// What a round without an open board does.
+#[derive(Debug, PartialEq)]
+enum Look {
+    /// The list says it is not there; nothing is searched.
+    NotThere,
+    Open,
+    Wait,
+}
+
+/// The board is opened only while the system's list has it, or there is no list to go by, and then
+/// at the pace of `Looking`.
+fn look_now(looking: &mut surface_look::Looking, list: surface_look::DeviceList) -> Look {
+    let there = surface_look::lists(&list, BOARD.0, BOARD.1);
+    let known = list.is_some();
+    match looking.now(list, there) {
+        _ if known && !there => Look::NotThere,
+        true => Look::Open,
+        false => Look::Wait,
+    }
+}
+
+/// A board that worked is looked for as at the start; one that opens and cannot be read keeps the
+/// pace of the search.
+fn was_open(looking: &mut surface_look::Looking, so_long: Duration) {
+    if so_long >= WORKED {
+        *looking = surface_look::Looking::default();
+    }
+}
+
 /// Open the first board and put GP0, GP1 and GP2 into GPIO input mode.
 ///
 /// Only the upstream API of the crate is used here (no `list_devices`, no
@@ -261,12 +314,15 @@ impl Drop for KeyLift {
 fn run(
     running: Arc<AtomicBool>,
     settings: Arc<Mutex<KeyerSettings>>,
+    off: Arc<AtomicBool>,
     sidetone: Arc<Sidetone>,
     cmd_tx: tokio::sync::mpsc::UnboundedSender<Command>,
     tx: mpsc::Sender<PaddleEvent>,
 ) {
     let _lift = KeyLift(Arc::clone(&sidetone));
     let mut lost_reported = false;
+    let mut looking = surface_look::Looking::default();
+    let mut gate = KeyGate::default();
     // The previous edge's time, for the length of the state each edge ends.
     let mut last_edge_ms: Option<u64> = None;
     let forward = |edge: Edge, last: &mut Option<u64>, dot_ms: u64, cmd_tx: &tokio::sync::mpsc::UnboundedSender<Command>| {
@@ -277,7 +333,17 @@ fn run(
         let _ = cmd_tx.send(Command::CwEdge { down: edge.down, prev_len_ms, run_start });
     };
     while running.load(Ordering::SeqCst) {
-        let dev = match open_board() {
+        // Opening searches the whole bus, and that breaks off a write to a panel; without the board
+        // in the list there is nothing to search for. The list is none of that (`surface_look`).
+        let dev = match look_now(&mut looking, surface_look::device_list()) {
+            Look::Wait => {
+                sleep_unless_stopped(&running, RECONNECT_DELAY);
+                continue;
+            }
+            Look::NotThere => Err("no MCP2221 in the device list".to_string()),
+            Look::Open => open_board(),
+        };
+        let dev = match dev {
             Ok(x) => x,
             Err(why) => {
                 if !lost_reported {
@@ -333,7 +399,7 @@ fn run(
                 b: closed(values.gp1),
                 straight: closed(values.gp2),
             };
-            for edge in keyer.sample(contacts, now_ms) {
+            for edge in gate.sample(off.load(Ordering::SeqCst), &mut keyer, contacts, now_ms) {
                 // The ear first, then the radio, the log last.
                 sidetone.set_key(edge.down);
                 forward(edge, &mut last_edge_ms, keyer.dot_ms(), &cmd_tx);
@@ -353,6 +419,7 @@ fn run(
                 window_started = Instant::now();
             }
         }
+        was_open(&mut looking, opened.elapsed());
         sleep_unless_stopped(&running, RECONNECT_DELAY);
     }
 }
@@ -360,6 +427,49 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bus is not searched for a board the system's list does not have, not after a change
+    /// either; one in the list that does not open is tried at the pace of `Looking`, and without a
+    /// list always. Twice.
+    #[test]
+    fn only_a_board_in_the_list_is_opened() {
+        let mut looking = surface_look::Looking::default();
+        let mut rounds = |list: Option<&str>, n: u32, other: Look| {
+            let looks: Vec<Look> = (0..n).map(|_| look_now(&mut looking, list.map(String::from))).collect();
+            assert!(looks.iter().all(|l| *l == Look::Open || *l == other), "{list:?}: {looks:?}");
+            (0..n).filter(|&i| looks[i as usize] == Look::Open).collect::<Vec<u32>>()
+        };
+        for _ in 0..2 {
+            assert_eq!(rounds(Some("a panel"), 60, Look::NotThere), [0u32; 0], "not there, and said so");
+            assert_eq!(rounds(Some("another panel"), 60, Look::NotThere), [0u32; 0], "a change of something else");
+            assert_eq!(rounds(Some("vid_04d8&pid_00dd"), 31, Look::Wait), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 19, 29, 30]);
+            assert_eq!(rounds(None, 5, Look::Open), [0, 1, 2, 3, 4], "no list to go by");
+        }
+    }
+
+    /// A board that was read for ten seconds is looked for at once when it goes; one that opens and
+    /// cannot be read keeps the pace, so the bus is not searched every round. Twice.
+    #[test]
+    fn a_board_that_worked_is_looked_for_at_once() {
+        let list = || Some("vid_04d8&pid_00dd".to_string());
+        let mut looking = surface_look::Looking::default();
+        for _ in 0..2 {
+            for _ in 0..12 {
+                look_now(&mut looking, list());
+            }
+            was_open(&mut looking, Duration::from_millis(9_999));
+            assert_eq!(look_now(&mut looking, list()), Look::Wait, "it could not be read");
+            was_open(&mut looking, Duration::from_secs(10));
+            assert_eq!(look_now(&mut looking, list()), Look::Open, "it worked");
+            looking = surface_look::Looking::default();
+        }
+        let src = include_str!("paddle.rs");
+        let reader = &src[..src.find("mod tests {").unwrap()];
+        assert_eq!(reader.matches("was_open(&mut looking, opened.elapsed());").count(), 1, "the reader says how long it read");
+        // Every sample goes through the gate, and the gate looks at the switch each time.
+        assert_eq!(reader.matches("for edge in gate.sample(off.load(Ordering::SeqCst), &mut keyer, contacts, now_ms) {").count(), 1);
+        assert_eq!(reader.matches("keyer.sample(").count(), 0, "not past it");
+    }
 
     /// The board has no pull-ups and the daughter board holds a pin high, so
     /// low is closed - and a pin that is not a GPIO input at all, or that is

@@ -216,6 +216,42 @@ impl RogerTone {
     }
 }
 
+/// Which Yaesu radios the microphone goes to in this frame, and which one the roger beep; their
+/// levels go the same way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RadiosOfFrame {
+    pub voice: [bool; 2],
+    pub beep: [bool; 2],
+}
+
+/// A roger beep belongs to one channel (`roger`: 0 the SDR, 1 and 2 the radios) and goes only there -
+/// otherwise the other radio beeps along without anything having been ended. It stands in for the
+/// microphone on that channel and on no other: who still transmits there goes on being heard.
+///
+/// The microphone: with multi-TX to EVERY keyed slot, and without it to that one. It was always that
+/// one, with slot 1 as the winner, and then the other one sat transmitting without modulation.
+pub fn radios_of_frame(roger: Option<u8>, multi_tx: bool, keyed: [bool; 2]) -> RadiosOfFrame {
+    let beep = [roger == Some(1), roger == Some(2)];
+    let talks = [keyed[0] && !beep[0], keyed[1] && !beep[1]];
+    let voice = if multi_tx { talks } else { [talks[0] && !talks[1], talks[1]] };
+    RadiosOfFrame { voice, beep }
+}
+
+/// For how many ticks in a row the microphone gave nothing, while a beep waits for its frames.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct QuietMicrophone(u8);
+
+impl QuietMicrophone {
+    /// One tick: whether the beep's frames are filled up with silence. The beep is written into the
+    /// frames of the microphone, so it does not go out without any. While somebody still talks
+    /// through the same frames only when the microphone has stopped: silence in between would be
+    /// heard in the voice, and a frame now and then comes a tick late.
+    pub fn fill_up(&mut self, came: bool, talks: bool) -> bool {
+        self.0 = if came { 0 } else { self.0.saturating_add(1) };
+        !talks || self.0 > 5
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,5 +420,46 @@ mod tests {
         let full = peak(1.0);
         let quarter = peak(0.25);
         assert!((quarter / full - 0.25).abs() < 0.02, "{quarter} vs {full}");
+    }
+
+    /// A beep goes to its own radio, also while the other is keyed already; a voice to every keyed
+    /// one with multi-TX, else to one.
+    #[test]
+    fn a_frame_goes_to_the_radio_it_is_for() {
+        for multi in [false, true] {
+            for keyed in [[true, false], [false, true], [true, true]] {
+                let [one, two] = keyed;
+                assert_eq!(radios_of_frame(Some(1), multi, keyed), RadiosOfFrame { voice: [false, two], beep: [true, false] }, "{multi} {keyed:?}");
+                assert_eq!(radios_of_frame(Some(2), multi, keyed), RadiosOfFrame { voice: [one, false], beep: [false, true] }, "{multi} {keyed:?}");
+                assert_eq!(radios_of_frame(Some(0), multi, keyed), radios_of_frame(None, multi, keyed), "{multi} {keyed:?}: that of the SDR is no business of theirs");
+            }
+        }
+        let voice = |multi, keyed| radios_of_frame(None, multi, keyed);
+        let only = |voice| RadiosOfFrame { voice, beep: [false, false] };
+        assert_eq!(voice(true, [true, true]), only([true, true]));
+        assert_eq!(voice(true, [false, true]), only([false, true]));
+        assert_eq!(voice(true, [true, false]), only([true, false]));
+        assert_eq!(voice(false, [false, true]), only([false, true]));
+        assert_eq!(voice(false, [true, false]), only([true, false]));
+        assert_eq!(voice(false, [true, true]), only([false, true]), "one, the last slot");
+    }
+
+    /// With nobody on the microphone the beep's frames are filled up at once; into a voice that goes
+    /// on silence comes only once the microphone has stopped. Twice.
+    #[test]
+    fn no_silence_goes_into_a_voice_beside_a_beep() {
+        let mut q = QuietMicrophone::default();
+        for pass in 0..2 {
+            assert!(q.fill_up(true, false) && q.fill_up(false, false), "pass {pass}: nobody else");
+            q.fill_up(true, true);
+            for _ in 0..10 {
+                assert!(!q.fill_up(false, true) && !q.fill_up(false, true) && !q.fill_up(true, true), "pass {pass}: a frame late");
+            }
+            let filled: Vec<bool> = (0..8).map(|_| q.fill_up(false, true)).collect();
+            assert_eq!(filled, [false, false, false, false, false, true, true, true], "pass {pass}: the microphone stopped");
+            for _ in 0..1000 {
+                assert!(q.fill_up(false, true), "pass {pass}: and stays away");
+            }
+        }
     }
 }

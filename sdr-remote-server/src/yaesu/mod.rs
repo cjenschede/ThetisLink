@@ -13,8 +13,9 @@ mod memory;
 use memory::*;
 mod audio;
 use audio::{build_capture_stream, build_output_stream};
-pub use audio::{available_audio_inputs, available_audio_outputs, OpenRate, RateFollower};
-use audio::StreamHolder;
+pub use audio::{available_audio_lists, OpenRate, RateFollower};
+use audio::{try_cards, StreamHolder};
+pub(crate) use audio::{capture_block_line, BlockRange};
 mod cat;
 use cat::*;
 mod ex_menu;
@@ -25,6 +26,7 @@ mod poll;
 mod tone_store;
 pub mod tx_timing;
 pub mod line_ptt;
+pub mod tune_carrier;
 use poll::*;
 
 /// Radio model for the dual-radio abstraction.
@@ -153,20 +155,51 @@ impl RadioModel {
     }
 }
 
+/// How many radios' threads run in this process. A radio's thread holds its port and its sound cards
+/// until it ends, which is a pass of its loop after the radio is dropped; the settings screen waits for
+/// none to be left before it starts a new server, so the new radios find their port and cards free.
+pub fn radio_threads_running() -> usize {
+    RADIO_THREADS.load(std::sync::atomic::Ordering::Acquire)
+}
+
+static RADIO_THREADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// One radio's thread counted (`radio_threads_running`): from before it is spawned, so there is no
+/// moment it runs uncounted, until it has let go of everything it held.
+struct RadioThread(&'static std::sync::atomic::AtomicUsize);
+
+impl RadioThread {
+    fn counted() -> Self {
+        Self::counted_in(&RADIO_THREADS)
+    }
+
+    fn counted_in(count: &'static std::sync::atomic::AtomicUsize) -> Self {
+        count.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        RadioThread(count)
+    }
+}
+
+impl Drop for RadioThread {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
 /// Log all available audio input devices (once at startup). Helps the
 /// operator pick the right device per radio (`yaesu_audio` / `yaesu2_audio`)
 /// and makes edge-case 6 visible (two identically named "USB Audio CODEC").
 pub fn log_input_devices() {
     use cpal::traits::{DeviceTrait, HostTrait};
+    let _cards = audio::cards();
     let host = cpal::default_host();
     let mut empty = 0;
 
     // Outputs as well as inputs. It only counted the inputs, and the output is
     // the way TO the radio - the direction that carries the transmission.
-    for (kind, devs) in [
-        ("input", host.input_devices().map(|d| d.collect::<Vec<_>>())),
-        ("output", host.output_devices().map(|d| d.collect::<Vec<_>>())),
-    ] {
+    // One kind at a time: a device listed keeps its card open while it lives, so the inputs are gone
+    // before the outputs are listed, or a card in the first list would drop out of the second.
+    for kind in ["input", "output"] {
+        let devs = if kind == "input" { host.input_devices().map(|d| d.collect::<Vec<_>>()) } else { host.output_devices().map(|d| d.collect::<Vec<_>>()) };
         match devs {
             Ok(devs) => {
                 let names: Vec<String> = devs.iter().filter_map(|d| d.name().ok()).collect();
@@ -382,8 +415,9 @@ pub struct YaesuRadio {
     status: Arc<Mutex<YaesuState>>,
     /// Persistent audio RX channel - sender cloned into each new cpal capture stream.
     /// The receiver is taken once by the network audio loop and stays valid forever.
-    _rx_audio_tx_keepalive: tokio::sync::mpsc::Sender<Vec<f32>>,
-    pub audio_rx: Mutex<Option<tokio::sync::mpsc::Receiver<Vec<f32>>>>,
+    _rx_audio_tx_keepalive: crate::queue_report::QuietTx<(u32, Vec<f32>)>,
+    /// Each block with the rate its stream captured it at.
+    pub audio_rx: Mutex<Option<crate::queue_report::QuietRx<(u32, Vec<f32>)>>>,
     /// The rate the capture opened at; the receive loop follows it.
     pub capture_rate: OpenRate,
     /// Persistent TX audio sender - used by the network TX decode task.
@@ -550,6 +584,15 @@ pub(crate) fn release_on_reopen(ptt_commanded: bool) -> bool {
     ptt_commanded
 }
 
+/// When a port that came back owes its radio the mode of an auto-DATA press that ended while it
+/// was away (the time-out release let it go without the radio hearing it): then that mode is
+/// written back (`YaesuCmd::AutoDataModeBack`), and no PTT-off: we did not key this radio. Only when not keyed by us (`release_on_reopen`
+/// does that one, along the same way) and only for a press of ours: `auto_dfm_active` is set by
+/// our PTT alone.
+pub(crate) fn mode_back_on_reopen(ptt_commanded: bool, auto_dfm_active: bool) -> bool {
+    !ptt_commanded && auto_dfm_active
+}
+
 /// When a port that has stayed away means the radio has stopped by itself.
 ///
 /// The radio's own TX time-out is the only brake left once the cable is gone,
@@ -572,6 +615,43 @@ pub(crate) fn release_on_timeout(
 }
 
 #[cfg(test)]
+mod radio_thread_tests {
+    use super::RadioThread;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// A radio's thread counts from before it is spawned until it has let go: the count goes up with
+    /// it and down when it ends. The only spawn of a radio's thread is counted. Twice.
+    #[test]
+    fn a_radio_s_thread_counts_until_it_ends() {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        for pass in 0..2 {
+            let counted = RadioThread::counted_in(&COUNT);
+            assert_eq!(COUNT.load(Ordering::Acquire), 1, "pass {pass}: counted before it runs");
+            let (go, wait) = std::sync::mpsc::channel::<()>();
+            let thread = std::thread::spawn(move || {
+                let _counted = counted;
+                wait.recv().ok();
+            });
+            assert_eq!(COUNT.load(Ordering::Acquire), 1, "pass {pass}: while it runs");
+            go.send(()).unwrap();
+            thread.join().unwrap();
+            assert_eq!(COUNT.load(Ordering::Acquire), 0, "pass {pass}: and not after it ended");
+            // The count the start button reads: no test here builds a radio, so it starts at none.
+            assert_eq!(super::radio_threads_running(), 0, "pass {pass}: none to begin with");
+            let real = RadioThread::counted();
+            assert_eq!(super::radio_threads_running(), 1, "pass {pass}: the count the start button reads");
+            drop(real);
+            assert_eq!(super::radio_threads_running(), 0, "pass {pass}: and down again");
+        }
+        let src = sdr_remote_core::source_text::without_line_comments(&sdr_remote_core::source_text::production_code(include_str!("mod.rs")));
+        assert_eq!(src.matches("RadioThread::counted()").count(), 1, "one place counts");
+        assert_eq!(src.matches("let counted = RadioThread::counted();\n            std::thread::spawn(move || {").count(), 1, "the radio's thread, from before its spawn");
+        assert_eq!(src.matches("let _counted = counted;").count(), 1, "held by the thread");
+        assert_eq!(src.matches("yaesu_reconnect_thread(").count(), 1, "and it is the only one");
+    }
+}
+
+#[cfg(test)]
 mod safety_release_tests {
     use super::*;
     use std::time::Duration;
@@ -580,6 +660,54 @@ mod safety_release_tests {
     fn a_port_that_returns_releases_only_what_we_were_keying() {
         assert!(release_on_reopen(true));
         assert!(!release_on_reopen(false));
+    }
+
+    #[test]
+    fn a_port_that_returns_puts_back_the_mode_of_a_press_that_ended_away() {
+        assert!(mode_back_on_reopen(false, true), "let go by the time-out while auto-DATA was on");
+        assert!(!mode_back_on_reopen(true, true), "still keyed by us: the release does it");
+        assert!(!mode_back_on_reopen(false, false), "nothing of ours");
+        assert!(!mode_back_on_reopen(true, false));
+
+        // And the port's way back reads it, beside the release and the same way.
+        let poll = sdr_remote_core::source_text::production_code(include_str!("poll.rs"));
+        assert_eq!(poll.matches("            } else if super::mode_back_on_reopen(keyed_by_us, auto_dfm) {").count(), 1);
+        assert_eq!(poll.matches("(st.ptt_commanded, st.auto_dfm_active)").count(), 1);
+        let at = poll.find("super::mode_back_on_reopen(keyed_by_us, auto_dfm)").unwrap();
+        assert!(poll[at..at + 600].contains("let _ = self_tx.send(YaesuCmd::AutoDataModeBack);"), "its mode back");
+        assert!(!poll[at..at + 600].contains("SetPtt(false)"), "and no PTT-off to a radio we did not key");
+        assert_eq!(poll.matches("            if super::release_on_reopen(keyed_by_us) {").count(), 1, "the release reads our key alone");
+        // The mode is written by one block, for the PTT-off and for this command; a radio swap in
+        // between leaves nothing owed.
+        assert_eq!(poll.matches("write_auto_dfm_mode_back(&mut port, status, model, prefix, ").count(), 2);
+        let arm = poll.find("                    YaesuCmd::AutoDataModeBack => {").unwrap();
+        assert!(poll[arm..arm + 300].contains("st.auto_dfm_active && !st.ptt_commanded && !st.reported_tx()"), "owed, and over no transmission");
+        assert!(poll[arm..arm + 500].contains("if owed && !write_auto_dfm_mode_back(&mut port, status, model, prefix, \"mode back\") {"));
+        // The PTT-off of an auto-DATA press: its TX0 first, the TX transition, then the shared block.
+        assert_eq!(
+            poll.matches("if let Err(e) = port.write_all(b\"TX0;\") {\n                                warn!(\"{} auto-DATA pre-MD TX0 failed: {}\", prefix, e);\n                                return;\n                            }\n                            std::thread::sleep(Duration::from_millis(100));\n                            if !write_auto_dfm_mode_back(&mut port, status, model, prefix, \"after PTT-off\") {").count(),
+            1
+        );
+        // The shared block writes the mode and no TX0, and forgets the press.
+        let block = &poll[poll.find("fn write_auto_dfm_mode_back(").unwrap()..];
+        let block = &block[..block.find("\n}\n").unwrap()];
+        assert!(!block.contains("TX0"), "no PTT-off of its own");
+        assert!(block.contains("let restore = format!(\"MD0{};\", saved_mode);"));
+        assert!(block.contains("    s.auto_dfm_active = false;\n"), "the press forgotten");
+    }
+
+    /// The tune of a Yaesu on B over while its PTT keys it: let go as the time-out does (the counter
+    /// tells the client, the release through the queue), and only when we key it.
+    #[test]
+    fn a_tune_that_is_over_lets_its_ptt_go_as_the_time_out_does() {
+        let poll = sdr_remote_core::source_text::production_code(include_str!("poll.rs"));
+        let arm = &poll[poll.find("                    YaesuCmd::TuneOverRelease => {").unwrap()..];
+        let arm = &arm[..arm.find("                    YaesuCmd::AutoDataModeBack => {").unwrap()];
+        assert!(arm.contains("if st.ptt_commanded {"), "only when we key it");
+        let bump = arm.find("st.auto_release = st.auto_release.wrapping_add(1);").unwrap();
+        let release = arm.find("let _ = self_tx.send(YaesuCmd::SetPtt(false));").unwrap();
+        assert!(bump < release, "the client told, then the release");
+        assert!(arm.contains("drop(st);"), "the lock let go before the queue");
     }
 
     #[test]
@@ -626,6 +754,16 @@ mod safety_release_tests {
     }
 }
 
+/// While ThetisLink does not key the radio: no PO reading, and the highest of the transmission that
+/// ended, once, for its log line (`Some(0)` when the radio only answered 000).
+pub(super) fn po_transmission_ended(st: &mut YaesuState) -> Option<u8> {
+    if st.ptt_commanded {
+        return None;
+    }
+    st.po = 0;
+    st.po_peak.take()
+}
+
 #[derive(Clone, Debug)]
 pub struct YaesuState {
     pub connected: bool,
@@ -660,6 +798,12 @@ pub struct YaesuState {
     /// which is the moment this has to survive.
     pub ptt_commanded: bool,
     pub smeter: u16,        // Raw S-meter value (0-255)
+    /// The radio's PO meter (`RM5`, 0-255 of its full scale, not watts), read while
+    /// ThetisLink has it keyed (`ptt_commanded`); 0 otherwise.
+    pub po: u8,
+    /// The highest `po` of the transmission going on, for the log line at its end; `None`
+    /// while no `RM5` answer came in it.
+    pub po_peak: Option<u8>,
     pub af_gain: u8,        // 0-255
     pub tx_power: u8,       // 0-100
     /// FTX-1 power-head (from `PC` response): 0 = none/991A (`PC{nnn}`),
@@ -797,6 +941,13 @@ pub struct YaesuState {
     /// `YAESU_LOADING_*` bits: what the serial thread is still reading from
     /// the radio (or is reading now). Written by the poll loop only.
     pub loading: u8,
+    /// This radio hangs on Amplitec port B and B is on an antenna marked receive-only
+    /// (`crate::amplitec_b::yaesu_on_rx_only`). Written by the network loop's equipment tick.
+    pub on_rx_only_antenna: bool,
+    /// What the radio had before the tune with its own carrier set it to FM and the tune power
+    /// (`tune_carrier`): put back by `YaesuCmd::TuneCarrierRestore`, or at exit. Here and not in
+    /// the poll loop, which loses its own when it restarts.
+    pub tune_carrier_saved: Option<tune_carrier::TuneCarrierSaved>,
 }
 
 impl Default for YaesuState {
@@ -836,6 +987,8 @@ impl Default for YaesuState {
             squelch_open: true, // open by default (no gating until RI says otherwise)
             hi_swr: false,
             swr_meter_raw: 0,
+            po: 0,
+            po_peak: None,
             max_pwr_hf: 0,
             max_pwr_50: 0,
             max_pwr_144: 0,
@@ -855,6 +1008,8 @@ impl Default for YaesuState {
             cw_keyed_at: None,
             walking_channels: false,
             loading: 0,
+            on_rx_only_antenna: false,
+            tune_carrier_saved: None,
         }
     }
 }
@@ -887,7 +1042,13 @@ impl YaesuState {
         self.filled_memory_channels.clear();
         self.tot_minutes = 0;
         self.max_pwr_hf = 0;
+        // The power and its head are read together: both unread, so a tune sets nothing in the
+        // other model's form; and what an earlier radio had is not put back on this one.
         self.power_head = 0;
+        self.tx_power = 0;
+        self.tune_carrier_saved = None;
+        // An auto-DATA mode of the old radio is not written to this one at its first PTT-off.
+        self.auto_dfm_active = false;
     }
 
     /// Is this radio on the air by any account the server has: what the radio
@@ -920,8 +1081,13 @@ impl YaesuState {
     /// 40 s: a transmission started then could not be stopped.
     /// So no PTT and no CW begins while it loads; the other way
     /// round, no long read begins while it transmits (`on_the_air`, poll.rs).
+    /// Nor on a receive-only antenna of Amplitec port B (`on_rx_only_antenna`): a voice PTT, a
+    /// CW run and the radio's own tuner all ask here.
     /// Letting go is never refused.
     pub fn tx_start_refusal(&self) -> Option<&'static str> {
+        if self.on_rx_only_antenna {
+            return Some(crate::amplitec_b::RX_ONLY_REFUSAL);
+        }
         sdr_remote_core::protocol::yaesu_loading_blocks_tx(self.loading)
             .then_some("the radio is still loading its settings")
     }
@@ -947,6 +1113,19 @@ impl YaesuState {
             if now.saturating_duration_since(t) >= CW_KEYED_GRACE {
                 self.cw_keyed_at = None;
             }
+        }
+    }
+
+    /// What the set and the restore of the tune with the radio's own carrier read
+    /// (`tune_carrier`).
+    pub fn tune_carrier_now(&self) -> tune_carrier::RadioNow {
+        tune_carrier::RadioNow {
+            mode_char: self.mode_char,
+            watts: self.tx_power,
+            power_head: self.power_head,
+            in_memory: self.vfo_select == 1,
+            memory_channel: self.memory_channel,
+            max_watts: self.tx_power_max(),
         }
     }
 
@@ -1008,10 +1187,20 @@ pub enum YaesuCmd {
     SetSsbRouting(bool),
     SetAfGain(u8),     // 0-255
     SetTxPower(u8),    // 0-100
+    /// For the tune with the radio's own carrier (`tune_carrier`): to FM and this power, what it
+    /// had kept once.
+    TuneCarrierSet(u8),
+    /// After that tune: back to what it had, if it was set.
+    TuneCarrierRestore,
+    /// The mode an auto-DATA press still owes the radio, without a PTT-off (`mode_back_on_reopen`).
+    AutoDataModeBack,
+    /// The tune of a Yaesu on B is over and its PTT keys it still (`crate::amplitec_b::CarrierStep::Release`):
+    /// let it go as the time-out does, the client told. Nothing when we do not key it.
+    TuneOverRelease,
     SetPower(bool),
     /// The server is stopping: put back what this session changed on the radio
     /// (today the 991A's USB transmit routing), then answer on the channel.
-    /// See `YaesuRadio::restore_before_exit` for why this is a command with
+    /// See `YaesuRadio::ask_restore_before_exit` for why this is a command with
     /// an answer and not something that happens when the radio is dropped.
     RestoreBeforeExit(std::sync::mpsc::Sender<()>),
     /// A CW run is about to key this radio through PC KEYING: read menu 060,
@@ -1028,8 +1217,9 @@ pub trait ExitRadio {
     fn transmitting(&self) -> bool;
     /// Key it off, through the ordinary PTT-off.
     fn unkey(&self);
-    /// Put back what the session changed; true when the radio confirmed.
-    fn put_back(&self, wait: std::time::Duration) -> bool;
+    /// Ask it to put back what the session changed: the answer comes on the receiver, `None` when
+    /// it could not be asked. Asking does not wait, so all radios are asked at once.
+    fn ask_put_back(&self) -> Option<std::sync::mpsc::Receiver<()>>;
 }
 
 impl ExitRadio for YaesuRadio {
@@ -1042,31 +1232,57 @@ impl ExitRadio for YaesuRadio {
     fn unkey(&self) {
         self.send_command(YaesuCmd::SetPtt(false));
     }
-    fn put_back(&self, wait: std::time::Duration) -> bool {
-        self.restore_before_exit(wait)
+    fn ask_put_back(&self) -> Option<std::sync::mpsc::Receiver<()>> {
+        self.ask_restore_before_exit()
     }
 }
+
+/// How long a command with an answer waits to sit behind a menu batch of the FTX-1 scan. Measured
+/// from the code: settle 250 ms + batch 150 + one read_ftx1_ex_value of 3x715+60 = 2205, so ~2.6 s.
+/// At 1000 a first CW stroke in the first minute after connecting was refused, with a reason
+/// naming the wrong cause. Since a batch gives way between items and between attempts the wait is
+/// one attempt (~0.7 s); 3000 is kept as the margin. Used by `prepare_cw_keying` and, through
+/// `PUT_BACK_WAIT`, by the put back at exit.
+pub const MENU_BATCH_WAIT: std::time::Duration = std::time::Duration::from_millis(3000);
+
+/// What the server's end gives all its radios together to be put back (`put_back_before_exit`):
+/// the same line held by the FTX-1's menu scan (`MENU_BATCH_WAIT`). The ways out of the window
+/// wait for it (`ui::startup`; a test there holds them to it).
+pub const PUT_BACK_WAIT: std::time::Duration = MENU_BATCH_WAIT;
 
 /// The last thing the server does with its radios. Two passes: every radio
 /// that is transmitting is unkeyed first, and only then is each one put back
 /// and waited for - one radio that does not answer must not keep another on
 /// the air for the length of its wait. A Yaesu is keyed by
 /// a CAT command, so one left keyed at exit transmits until its own time-out,
-/// which on a 991A is often off.
-pub fn put_back_before_exit(radios: &[&dyn ExitRadio], wait: std::time::Duration) {
+/// which on a 991A is often off. All radios are asked at once and waited for together, to one
+/// deadline `wait` after the asking: each has its own serial thread, so one that does not answer
+/// takes nothing from another, and a way out that waits for the server knows how long. (Asked one
+/// after another, each with a whole `wait`, the second was cut off by the exit when the first was
+/// off.) Returns per slot whether it confirmed, in the order given.
+pub fn put_back_before_exit(radios: &[&dyn ExitRadio], wait: std::time::Duration) -> Vec<(u8, bool)> {
     for r in radios {
         if r.transmitting() {
             r.unkey();
             warn!("[radio{}] was transmitting at exit: PTT off first", r.exit_slot());
         }
     }
-    for r in radios {
-        if r.put_back(wait) {
-            info!("[radio{}] put back before exit: confirmed", r.exit_slot());
+    let asked: Vec<_> = radios.iter().map(|r| (r.exit_slot(), r.ask_put_back())).collect();
+    let until = std::time::Instant::now() + wait;
+    let mut confirmed = Vec::with_capacity(asked.len());
+    for (slot, answer) in asked {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        let yes = answer.is_some_and(|rx| rx.recv_timeout(left).is_ok());
+        if yes {
+            info!("[radio{slot}] put back before exit: confirmed");
         } else {
-            warn!("[radio{}] put back before exit: not confirmed within {} ms (radio off, or its serial thread busy with a long read?)", r.exit_slot(), wait.as_millis());
+            // Not always after the whole wait: a thread without its port drops the command, and then
+            // this ends at once.
+            warn!("[radio{slot}] put back before exit: not confirmed (no answer in the {} ms wait, or the command dropped: radio off, or its serial thread busy with a long read?)", wait.as_millis());
         }
+        confirmed.push((slot, yes));
     }
+    confirmed
 }
 
 #[cfg(test)]
@@ -1131,6 +1347,9 @@ mod exit_order_tests {
     use std::cell::RefCell;
     use std::time::Duration;
 
+    /// How long after it is asked a `Fake` that answers does.
+    const ANSWER_AFTER: Duration = Duration::from_millis(50);
+
     struct Fake<'a> {
         slot: u8,
         keyed: bool,
@@ -1147,9 +1366,22 @@ mod exit_order_tests {
         fn unkey(&self) {
             self.log.borrow_mut().push(format!("unkey {}", self.slot));
         }
-        fn put_back(&self, wait: Duration) -> bool {
-            self.log.borrow_mut().push(format!("put back {} ({} ms)", self.slot, wait.as_millis()));
-            self.answers
+        fn ask_put_back(&self) -> Option<std::sync::mpsc::Receiver<()>> {
+            self.log.borrow_mut().push(format!("put back {}", self.slot));
+            let (tx, rx) = std::sync::mpsc::channel();
+            if self.answers {
+                // As a radio's thread: the answer comes a while after the asking, not with it.
+                std::thread::spawn(move || {
+                    std::thread::sleep(ANSWER_AFTER);
+                    tx.send(()).ok();
+                });
+            } else {
+                // Not answering, as a radio that is off: the sender stays, so the wait runs out.
+                std::mem::forget(tx);
+            }
+            // What the test stands on: when the asking returns, the answer is not there yet.
+            assert!(rx.try_recv().is_err(), "the answer is not in the channel when the asking returns");
+            Some(rx)
         }
     }
 
@@ -1159,18 +1391,82 @@ mod exit_order_tests {
         let r0 = Fake { slot: 0, keyed: false, answers: false, log: &log }; // off, will not answer
         let r1 = Fake { slot: 1, keyed: true, answers: true, log: &log };
         put_back_before_exit(&[&r0, &r1], Duration::from_millis(1));
-        assert_eq!(*log.borrow(), vec!["unkey 1", "put back 0 (1 ms)", "put back 1 (1 ms)"]);
+        assert_eq!(*log.borrow(), vec!["unkey 1", "put back 0", "put back 1"]);
     }
 
-    /// Every radio is put back, not only until one confirms, and each gets
-    /// the wait it was given.
+    /// Every radio is put back, not only until one confirms.
     #[test]
-    fn every_radio_is_put_back_with_the_wait_given() {
+    fn every_radio_is_put_back() {
         let log = RefCell::new(Vec::new());
         let r0 = Fake { slot: 0, keyed: true, answers: true, log: &log };
         let r1 = Fake { slot: 1, keyed: true, answers: true, log: &log };
         put_back_before_exit(&[&r0, &r1], Duration::from_millis(1000));
-        assert_eq!(*log.borrow(), vec!["unkey 0", "unkey 1", "put back 0 (1000 ms)", "put back 1 (1000 ms)"]);
+        assert_eq!(*log.borrow(), vec!["unkey 0", "unkey 1", "put back 0", "put back 1"]);
+    }
+
+    /// All radios are asked at once and waited for together: the whole takes no longer than the wait
+    /// (so a way out that waits for it sees it end), and one that does not answer takes nothing from
+    /// another, also when it is asked first. Each answers a while after it is asked (`ANSWER_AFTER`),
+    /// as a radio's thread does, so a second asked only after the first's wait would be cut off: the
+    /// result says who confirmed. Each of the four: both answering, neither, and the silent one first
+    /// or last. Twice.
+    #[test]
+    fn all_radios_are_asked_at_once_and_waited_for_together() {
+        let wait = Duration::from_millis(500);
+        assert!(ANSWER_AFTER >= Duration::from_millis(20), "an answer that comes a while after the asking");
+        for pass in 0..2 {
+            for (a0, a1) in [(false, false), (false, true), (true, false), (true, true)] {
+                let log = RefCell::new(Vec::new());
+                let r0 = Fake { slot: 0, keyed: false, answers: a0, log: &log };
+                let r1 = Fake { slot: 1, keyed: false, answers: a1, log: &log };
+                let at = std::time::Instant::now();
+                let got = put_back_before_exit(&[&r0, &r1], wait);
+                let took = at.elapsed();
+                assert_eq!(got, vec![(0, a0), (1, a1)], "pass {pass}: {a0} {a1}: who confirmed");
+                assert_eq!(*log.borrow(), vec!["put back 0", "put back 1"], "pass {pass}: {a0} {a1}: both asked");
+                let silent = !a0 || !a1;
+                assert!(took < wait + Duration::from_millis(150), "pass {pass}: {a0} {a1}: within the wait ({took:?})");
+                assert!(!silent || took >= wait, "pass {pass}: {a0} {a1}: and the wait is waited ({took:?})");
+                assert!(silent || took < wait, "pass {pass}: {a0} {a1}: and not when both answered ({took:?})");
+            }
+        }
+        // A radio whose serial thread is gone (it cannot be asked), and one that goes away without
+        // answering: not confirmed, and no wait for either.
+        struct Gone(std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>);
+        impl ExitRadio for Gone {
+            fn exit_slot(&self) -> u8 { 1 }
+            fn transmitting(&self) -> bool { false }
+            fn unkey(&self) {}
+            fn ask_put_back(&self) -> Option<std::sync::mpsc::Receiver<()>> { self.0.lock().unwrap().take() }
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        drop(tx);
+        for (what, answer) in [("gone", None), ("went away", Some(rx))] {
+            let r = Gone(std::sync::Mutex::new(answer));
+            let at = std::time::Instant::now();
+            assert_eq!(put_back_before_exit(&[&r], Duration::from_secs(5)), vec![(1, false)], "{what}: not confirmed");
+            assert!(at.elapsed() < Duration::from_secs(1), "{what}: no wait ({:?})", at.elapsed());
+        }
+        let main = sdr_remote_core::source_text::without_line_comments(&sdr_remote_core::source_text::production_code(include_str!("../main.rs")));
+        assert_eq!(main.matches("yaesu::put_back_before_exit(&refs, yaesu::PUT_BACK_WAIT);").count(), 1, "the server's end gives them PUT_BACK_WAIT");
+    }
+
+    /// The wait behind a menu batch covers what was measured (~2.6 s). The put back and the CW
+    /// keying wait by it: `prepare_cw_keying` takes no wait from its caller, and its own body
+    /// waits by the constant, by no number of its own.
+    #[test]
+    fn the_waits_behind_a_menu_batch_are_one() {
+        assert!(super::MENU_BATCH_WAIT >= Duration::from_millis(2600), "the measured menu batch");
+        assert_eq!(super::PUT_BACK_WAIT, super::MENU_BATCH_WAIT, "the put back waits the same");
+        let net = sdr_remote_core::source_text::without_line_comments(&sdr_remote_core::source_text::production_code(include_str!("../network.rs")));
+        assert_eq!(net.matches("prepare_cw_keying(").count(), 1, "one CW preparation");
+        let me = sdr_remote_core::source_text::without_line_comments(&sdr_remote_core::source_text::production_code(include_str!("mod.rs")));
+        let cw = &me[me.find("pub fn prepare_cw_keying(&self)").expect("the CW preparation")..];
+        let cw = &cw[..cw.find("\n    }\n").expect("its end")];
+        assert!(cw.contains("let wait = MENU_BATCH_WAIT;"), "the CW keying waits by MENU_BATCH_WAIT");
+        assert!(!cw.contains("from_millis(") && !cw.contains("from_secs("), "and by no number of its own");
+        assert_eq!(cw.matches("let wait").count(), 1, "one wait");
+        assert!(cw.contains("rx.recv_timeout(wait)"), "and waits by it, not by something made of it");
     }
 
     #[test]
@@ -1178,42 +1474,7 @@ mod exit_order_tests {
         let log = RefCell::new(Vec::new());
         let r0 = Fake { slot: 0, keyed: false, answers: true, log: &log };
         put_back_before_exit(&[&r0], Duration::from_millis(1));
-        assert_eq!(*log.borrow(), vec!["put back 0 (1 ms)"]);
-    }
-}
-
-/// Send a request that carries its own answer channel, and wait up to `wait`
-/// for the answer. False when the request could not be sent, or no answer
-/// came in time - a radio that is off, or a serial thread that is between
-/// connections, never answers, and the caller says so in the log.
-pub(crate) fn ask_and_wait(send: impl FnOnce(std::sync::mpsc::Sender<()>) -> bool, wait: std::time::Duration) -> bool {
-    let (tx, rx) = std::sync::mpsc::channel();
-    if !send(tx) {
-        return false;
-    }
-    rx.recv_timeout(wait).is_ok()
-}
-
-#[cfg(test)]
-mod ask_and_wait_tests {
-    use super::ask_and_wait;
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn an_answer_in_time_is_a_yes_silence_or_no_listener_is_a_no() {
-        assert!(ask_and_wait(|ack| ack.send(()).is_ok(), Duration::from_millis(200)), "answered at once");
-        let t = Instant::now();
-        assert!(!ask_and_wait(|ack| { std::mem::forget(ack); true }, Duration::from_millis(50)), "nobody answers");
-        let waited = t.elapsed();
-        assert!(waited >= Duration::from_millis(50), "and it waited the time it was given");
-        assert!(waited < Duration::from_secs(1), "and no longer: in headless mode this is the only brake on shutdown ({waited:?})");
-        let t = Instant::now();
-        // The request could not be sent, and the answer channel is still held
-        // somewhere: no wait at all - not the five seconds (the
-        // early return was only equivalent for today's caller).
-        assert!(!ask_and_wait(|ack| { std::mem::forget(ack); false }, Duration::from_secs(5)));
-        assert!(t.elapsed() < Duration::from_secs(1), "no wait for a request that never left ({:?})", t.elapsed());
-        assert!(!ask_and_wait(|ack| { drop(ack); true }, Duration::from_millis(50)), "the thread went away without answering");
+        assert_eq!(*log.borrow(), vec!["put back 0"]);
     }
 }
 
@@ -1346,8 +1607,9 @@ impl YaesuRadio {
         let alive = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let (cmd_tx, cmd_rx) = mpsc::channel();
 
-        // Create persistent audio RX channel (capture -> network loop)
-        let (rx_audio_tx, rx_audio_rx) = tokio::sync::mpsc::channel::<Vec<f32>>(64);
+        // Create persistent audio RX channel (capture -> network loop). The
+        // capture callback only counts a full queue; the loop says it.
+        let (rx_audio_tx, rx_audio_rx) = crate::queue_report::quiet_channel::<(u32, Vec<f32>)>(64);
 
         // Create persistent TX audio channel (network -> output)
         let (tx_audio_tx, tx_audio_rx) = tokio::sync::mpsc::channel::<Vec<f32>>(64);
@@ -1511,7 +1773,10 @@ impl YaesuRadio {
             // The loop's own sender, so the PTT watchdog can release through the
             // normal command path instead of a second copy of that logic.
             let self_tx = cmd_tx.clone();
+            let counted = RadioThread::counted();
             std::thread::spawn(move || {
+                // Dropped after the thread's own: its port and its streams are let go by then.
+                let _counted = counted;
                 yaesu_reconnect_thread(
                     cmd_rx, self_tx, status, memory_data, menu_data,
                     port_name, baud, audio_device, output_device,
@@ -1551,31 +1816,19 @@ impl YaesuRadio {
         let _ = self.cmd_tx.send(cmd);
     }
 
-    /// Ask the serial thread to put back what this session changed on the
-    /// radio, and wait up to `wait` for it to say it has. Returns whether it
-    /// did.
-    ///
-    /// Why a command with an answer: the restore used to hang on the command
-    /// channel closing when the radio was dropped. It never closes - the
-    /// serial thread holds a sender of its own, for the PTT watchdog (commit
-    /// cc67ff42) - and the thread's `alive` check returns without a restore.
-    /// So the Exit button, written for exactly this (a 991A left in USB mode
-    /// after shutdown), restored nothing: "command channel closed" appears in
-    /// no server log (found 2026-09-18, building CW keying of the 991A, which
-    /// needs the same thing for menu 060).
     /// Ask the serial thread to make the radio ready for CW keying through
-    /// PC KEYING (menu 060 to RTS), and wait up to `wait` for the answer.
-    pub fn prepare_cw_keying(&self, wait: std::time::Duration) -> Result<(), String> {
+    /// PC KEYING (menu 060 to RTS), and wait up to `MENU_BATCH_WAIT` for the answer.
+    pub fn prepare_cw_keying(&self) -> Result<(), String> {
+        let wait = MENU_BATCH_WAIT;
         let (tx, rx) = std::sync::mpsc::channel();
         if self.cmd_tx.send(YaesuCmd::PrepareCwKeying(tx)).is_err() {
             return Err("the radio's serial thread is gone".into());
         }
         rx.recv_timeout(wait).unwrap_or_else(|_| {
             // Not "radio off or port away": the commonest cause by far is a
-            // serial thread in the middle of a long read - a menu batch of the
-            // FTX-1 scan held the line for ~2.6 s (since build 284 one attempt,
-            // ~0.7 s - but a long read it still is). Naming only the two causes
-            // that need a cable sent people to the shack for a queue.
+            // serial thread in the middle of a long read, such as a menu batch
+            // of the FTX-1 scan (its measurement is on MENU_BATCH_WAIT). Naming only the
+            // two causes that need a cable sent people to the shack for a queue.
             Err(format!(
                 "the radio did not answer within {} ms: it may be off, its port away, or its serial thread busy with a long read",
                 wait.as_millis()
@@ -1583,8 +1836,17 @@ impl YaesuRadio {
         })
     }
 
-    pub fn restore_before_exit(&self, wait: std::time::Duration) -> bool {
-        ask_and_wait(|ack| self.cmd_tx.send(YaesuCmd::RestoreBeforeExit(ack)).is_ok(), wait)
+    /// Ask the serial thread to put back what the session changed; the answer comes on the receiver,
+    /// `None` when the thread is gone.
+    ///
+    /// Why a command with an answer: the restore used to hang on the command channel closing when
+    /// the radio was dropped. It never closes - the serial thread holds a sender of its own, for the
+    /// PTT watchdog - and the thread's `alive` check returns without a restore. So a way out written
+    /// for exactly this (a 991A left in USB mode after shutdown) restored nothing, and "command
+    /// channel closed" appeared in no server log.
+    pub fn ask_restore_before_exit(&self) -> Option<std::sync::mpsc::Receiver<()>> {
+        let (ack, rx) = std::sync::mpsc::channel();
+        self.cmd_tx.send(YaesuCmd::RestoreBeforeExit(ack)).ok().map(|_| rx)
     }
 
     /// Write one EX/menu setting, in the CAT dialect THIS radio speaks.
@@ -1745,6 +2007,12 @@ mod channel_walk_tests {
         assert_eq!(s.tx_start_refusal(), None, "the menus load in the gaps: no wait worth refusing for");
         s.loading = 0;
         assert_eq!(s.tx_start_refusal(), None, "done: free again");
+        for _ in 0..2 {
+            s.on_rx_only_antenna = true;
+            assert_eq!(s.tx_start_refusal(), Some(crate::amplitec_b::RX_ONLY_REFUSAL), "on a receive-only antenna of B");
+            s.on_rx_only_antenna = false;
+            assert_eq!(s.tx_start_refusal(), None, "off it again");
+        }
     }
 
     #[test]
@@ -1815,6 +2083,9 @@ mod channel_walk_tests {
         s.tot_minutes = 10;
         s.max_pwr_hf = 100;
         s.power_head = 3;
+        s.tx_power = 50;
+        s.tune_carrier_saved = Some(crate::yaesu::tune_carrier::TuneCarrierSaved { mode_char: '2', watts: 50, memory_channel: 0 });
+        s.auto_dfm_active = true;
         // And something the poll loop refreshes, which must NOT be cleared:
         // blanking it would make the screen flicker for no reason.
         s.vfo_a_freq = 14_070_000;
@@ -1828,6 +2099,11 @@ mod channel_walk_tests {
         assert!(s.filled_memory_channels.is_empty());
         assert_eq!(s.tot_minutes, 0, "the other radio's transmit time-out is not this radio's deadline");
         assert_eq!((s.max_pwr_hf, s.power_head), (0, 0));
+        // The power goes with its head, though the poll refreshes it: read apart they would make a
+        // tune write the other model's form.
+        assert_eq!(s.tx_power, 0, "the power unread with its head");
+        assert_eq!(s.tune_carrier_saved, None, "the old radio's original is not put back on this one");
+        assert!(!s.auto_dfm_active, "nor its auto-DATA mode");
         assert_eq!((s.vfo_a_freq, s.mode), (14_070_000, 3), "what the poll refreshes is left alone");
     }
 

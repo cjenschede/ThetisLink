@@ -16,13 +16,7 @@ use egui::{Color32, RichText};
 use super::coverage;
 use super::{ControlContext, UiDensity, UiEvent};
 
-/// Full mode-set (popouts). (mode_val, label) - mode_val comes from the
-/// TCI-protocol: 0=LSB, 1=USB, 3=CW-L, 4=CW-U, 5=FM, 6=AM, 7=DIGU, 9=DIGL,
-/// 10=SAM (synchronous AM, AM-variant).
-pub(crate) const MODES_EXTENDED: &[(u8, &str)] = &[
-    (0, "LSB"), (1, "USB"), (3, "CW-L"), (4, "CW-U"),
-    (6, "AM"), (10, "SAM"), (5, "FM"), (7, "DIGU"), (9, "DIGL"),
-];
+pub(crate) use sdr_remote_logic::radio_names::MODES_EXTENDED;
 
 /// Basic-screen mode-set (Tab::Radio): only the most-used voice-modes.
 pub(crate) const MODES_BASIC: &[(u8, &str)] = &[

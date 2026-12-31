@@ -113,7 +113,7 @@ impl SdrRemoteApp {
 
     /// The latches of a transmitter in `PttTarget` order (0 Thetis, 1 and 2 the
     /// Yaesu slots), with the sources that transmitter re-reads every frame.
-    fn tx_latches(&mut self, target: u8) -> (&mut sdr_remote_logic::ptt_intent::Latches, &'static [PttSource]) {
+    pub(super) fn tx_latches(&mut self, target: u8) -> (&mut sdr_remote_logic::ptt_intent::Latches, &'static [PttSource]) {
         if target == BLE_TARGET_THETIS {
             let r = self.thetis_resampled_sources();
             (&mut self.thetis_latches, r)

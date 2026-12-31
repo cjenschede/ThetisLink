@@ -484,6 +484,16 @@ srv_tx_measurement_hover:
   nl: "Schrijft de aankomst van elk zendpakket naar tl-servermeting-*.csv naast het serverlog. Geldt vanaf de volgende start."
   de: "Schreibt die Ankunft jedes Sendepakets in tl-servermeting-*.csv neben dem Serverprotokoll. Gilt ab dem nächsten Start."
   fr: "Écrit l'arrivée de chaque paquet d'émission dans tl-servermeting-*.csv à côté du journal du serveur. Prend effet au prochain démarrage."
+srv_stopping:
+  en: "The server is stopping..."
+  nl: "De server wordt gestopt..."
+  de: "Der Server wird gestoppt..."
+  fr: "Le serveur s'arrête..."
+srv_stopping_late:
+  en: "The server has not stopped yet: a radio may miss its port or sound card at first"
+  nl: "De server is nog niet gestopt: een radio kan zijn poort of geluidskaart eerst missen"
+  de: "Der Server ist noch nicht gestoppt: ein Funkgerät kann seinen Port oder seine Soundkarte zuerst verpassen"
+  fr: "Le serveur n'est pas encore arrêté : une radio peut d'abord manquer son port ou sa carte son"
 srv_save_start:
   en: "Save & Start"
   nl: "Opslaan & starten"
@@ -594,6 +604,36 @@ srv_port_b_rx:
   nl: "Poort B (RX)"
   de: "Port B (RX)"
   fr: "Port B (RX)"
+srv_port_b_yaesu:
+  en: "Port B (TX+RX, Yaesu %{n})"
+  nl: "Poort B (TX+RX, Yaesu %{n})"
+  de: "Port B (TX+RX, Yaesu %{n})"
+  fr: "Port B (TX+RX, Yaesu %{n})"
+srv_b_radio:
+  en: "On B:"
+  nl: "Aan B:"
+  de: "An B:"
+  fr: "Sur B :"
+srv_tune_watts:
+  en: "Tune Yaesu:"
+  nl: "Tune Yaesu:"
+  de: "Tune Yaesu:"
+  fr: "Accord Yaesu :"
+srv_tune_watts_tip:
+  en: "The Yaesu on B tunes its StockCorner in FM with this power, and goes back to its mode and power afterwards"
+  nl: "De Yaesu op B tunet zijn StockCorner in FM met dit vermogen, en gaat daarna terug naar zijn mode en vermogen"
+  de: "Der Yaesu an B stimmt seinen StockCorner in FM mit dieser Leistung ab und kehrt danach zu seiner Betriebsart und Leistung zurück"
+  fr: "Le Yaesu sur B accorde son StockCorner en FM avec cette puissance, puis revient à son mode et à sa puissance"
+srv_b_radio_rx2:
+  en: "RX2 (SDR)"
+  nl: "RX2 (SDR)"
+  de: "RX2 (SDR)"
+  fr: "RX2 (SDR)"
+srv_b_radio_yaesu:
+  en: "Yaesu %{n}"
+  nl: "Yaesu %{n}"
+  de: "Yaesu %{n}"
+  fr: "Yaesu %{n}"
 srv_rename:
   en: "Rename..."
   nl: "Hernoem..."

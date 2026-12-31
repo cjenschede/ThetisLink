@@ -26,8 +26,9 @@ pub const SMETER_PEAK_HOLD_S: f32 = 2.0;
 /// carries watts (`in_tx`: `smeter_tx` or `other_tx`) the needle is cleared:
 /// a held 50 W was drawn as +50 dBm and stood at the end of the scale for two
 /// seconds after every release. The phone's
-/// `SmeterBar` has the same rule in Kotlin - two languages, so two places;
-/// this one is tested.
+/// `SmeterBar` has the same rule in Kotlin, with the same hold time - two
+/// languages, so two places; a test of the app reads its hold time against
+/// `SMETER_PEAK_HOLD_S`.
 pub fn smeter_peak_step(peak: f32, held_s: f32, value: f32, in_tx: bool) -> (f32, bool) {
     if in_tx {
         (SMETER_NO_DATA_DBM, true)
@@ -35,6 +36,16 @@ pub fn smeter_peak_step(peak: f32, held_s: f32, value: f32, in_tx: bool) -> (f32
         (value, true)
     } else {
         (peak, false)
+    }
+}
+
+/// `smeter_peak_step` on a needle kept as its peak and the moment its hold began: the form the
+/// desktop's meters of RX1, RX2 and the VRX channels step in, once per reading.
+pub fn smeter_peak_hold(peak: &mut f32, since: &mut std::time::Instant, value: f32, in_tx: bool) {
+    let (stepped, restart) = smeter_peak_step(*peak, since.elapsed().as_secs_f32(), value, in_tx);
+    *peak = stepped;
+    if restart {
+        *since = std::time::Instant::now();
     }
 }
 
@@ -238,6 +249,8 @@ pub struct RadioState {
     pub playback_level_vrx1: f32,
     pub playback_level_vrx2: f32,
     pub yaesu_mic_level: f32,
+    /// The microphone as each radio gets it; 0 for one this client does not transmit on.
+    pub yaesu_mic_levels: [f32; 2],
     /// The microphone reached full scale before any processing, in the last
     /// 1.5 s of transmitting: it clips before ThetisLink (the level set in the
     /// operating system is too high). Thetis and both Yaesu radios.
@@ -357,6 +370,8 @@ pub struct RadioState {
     /// The Thetis meter carries watts now (`ptt_button::meter_shows_tx`);
     /// what every meter that draws `smeter` chooses its scale on (build 169).
     pub smeter_tx: bool,
+    /// The power of a Tune of the radio software on that meter.
+    pub tune_meter: crate::tune_meter::TuneMeter,
     /// Our own Thetis transmission is still going on as far as the screens
     /// know (`MeterWindow::open`): what the spectrum's transmit settings and
     /// the mode buttons wait for (build 172).
@@ -444,6 +459,10 @@ pub struct RadioState {
     /// differs from the one you last acted on cannot be missed however slowly
     /// you look (2026-08-16).
     pub session_generation: u64,
+    /// When the session of `session_generation` began. A change made here since then belongs to
+    /// it, also when a front-end sees the new number only after it sent that change
+    /// (`held_fields::kept_in_new_session`).
+    pub session_started_at: Option<std::time::Instant>,
     /// What the SERVER says this client is subscribed to, from the heartbeat.
     ///
     /// Not a wish and not a command: the other side's answer, put here so both
@@ -479,7 +498,7 @@ pub struct RadioState {
     pub rx2_agc_gain: i16,
     pub rx2_sql_enable: bool,
     pub rx2_sql_level: u8,
-    pub rx2_nb_enable: bool,
+    pub rx2_nb_level: u8, // 0=off, 1=NB1, 2=NB2
     pub rx2_binaural: bool,
     pub rx2_apf_enable: bool,
     pub rx2_vfo_lock: bool,
@@ -541,6 +560,8 @@ pub struct RadioState {
     pub amplitec_connected: bool,
     pub amplitec_switch_a: u8,  // 0=unknown, 1-6
     pub amplitec_switch_b: u8,
+    /// The Yaesu on port B transmits, as the server says: port B does not switch.
+    pub amplitec_b_on_air: bool,
     pub amplitec_labels: String,  // comma-separated: "a1,a2,...,a6,b1,...,b6" (empty = not received)
     /// Amplitec power-cap table per Amplitec-A position (index 0 = A-1).
     /// 0 = no cap. Server pushes on connect and on change.
@@ -560,6 +581,15 @@ pub struct RadioState {
     pub tuners_live: Vec<sdr_remote_core::tuner_settings::TunerLive>,
     pub tuner_state: u8,        // 0=Idle, 1=Tuning, 2=DoneOk, 3=Timeout, 4=Aborted
     pub tuner_can_tune: bool,   // Amplitec switch A on JC-4s position
+    /// Port A's antenna has no StockCorner and no tune of B's is shown: the Tune key is grey
+    /// (`TunerShows::a_no_tuner`; false from a server of before build 173).
+    pub tuner_a_none: bool,
+    /// The transmitter whose PTT shows "Tune" (0 Thetis, 1 Yaesu 1, 2 Yaesu 2): from the PTT that
+    /// decided a tune until it is over (`TunerShows::tune_ptt`).
+    pub tune_ptt: Option<u8>,
+    /// Where the Tune key goes (`TunerShows::tune_at`, `tune_key_at`); none from a server of before
+    /// build 195.
+    pub tune_at: Option<sdr_remote_core::protocol::TuneAt>,
 
     // SPE Expert 1.3K-FA power amplifier
     pub spe_connected: bool,
@@ -567,6 +597,8 @@ pub struct RadioState {
     pub spe_band: u8,         // band code
     pub spe_ptt: bool,
     pub spe_power_w: u16,
+    /// That power as the screens say it.
+    pub spe_held_power_w: u16,
     pub spe_swr_x10: u16,
     pub spe_temp: u8,
     pub spe_warning: u8,
@@ -589,6 +621,8 @@ pub struct RadioState {
     pub rf2k_voltage_x10: u16,
     pub rf2k_current_x10: u16,
     pub rf2k_forward_w: u16,
+    /// That power as the screens say it.
+    pub rf2k_held_power_w: u16,
     pub rf2k_reflected_w: u16,
     pub rf2k_swr_x100: u16,
     pub rf2k_max_forward_w: u16,
@@ -661,6 +695,8 @@ pub struct RadioState {
     pub yaesu_freq_b: u64,
     pub yaesu_mode: u8,
     pub yaesu_smeter: u16,
+    /// Radio 1's PO meter while ThetisLink keys it (0-255 of its scale, 0 = none).
+    pub yaesu_po: u8,
     pub yaesu_tx_active: bool,
     pub yaesu_power_on: bool,
     pub yaesu_af_gain: u8,
@@ -670,6 +706,14 @@ pub struct RadioState {
     pub yaesu_tx_power_max: u8,
     /// What the server is still reading from this radio (`YAESU_LOADING_*`).
     pub yaesu_loading: u8,
+    /// Whether the state of RX2 and of each Yaesu came in this session: the server sends them only
+    /// to who asks, and until then the fields hold the last session's or their start values.
+    pub rx2_heard: bool,
+    pub yaesu_heard: bool,
+    pub yaesu2_heard: bool,
+    /// Whether the server said both edges of RX1's filter in this session. Until then they are the
+    /// last session's, to show but not to set anything from.
+    pub rx1_filter_heard: bool,
     pub yaesu_squelch: u8,
     pub yaesu_rf_gain: u8,
     pub yaesu_mic_gain: u8,
@@ -721,6 +765,8 @@ pub struct RadioState {
     pub yaesu2_freq_b: u64,
     pub yaesu2_mode: u8,
     pub yaesu2_smeter: u16,
+    /// Radio 2's PO meter, as `yaesu_po`.
+    pub yaesu2_po: u8,
     pub yaesu2_tx_active: bool,
     /// Slot 0 is held by a different client - from the server's ownership
     /// table, not from the radio. See `held_by_other` in the protocol.
@@ -835,6 +881,7 @@ impl Default for RadioState {
             playback_level_vrx1: 0.0,
             playback_level_vrx2: 0.0,
             yaesu_mic_level: 0.0,
+            yaesu_mic_levels: [0.0; 2],
             mic_input_clip: false,
             frequency_hz: 0,
             mode: 0,
@@ -871,6 +918,7 @@ impl Default for RadioState {
             server_tx: false,
             radio_on_air: false,
             smeter_tx: false,
+            tune_meter: Default::default(),
             tx_window_open: false,
             auto_ref_paused: false,
             recording: false,
@@ -896,6 +944,7 @@ impl Default for RadioState {
             dx_spots_enabled: true,
             dx_cluster_available: true,
             session_generation: 0,
+            session_started_at: None,
             server_subs: None,
             full_spectrum_enabled: true,
             rx1_enabled: true,
@@ -914,7 +963,7 @@ impl Default for RadioState {
             rx2_agc_gain: 80,
             rx2_sql_enable: false,
             rx2_sql_level: 0,
-            rx2_nb_enable: false,
+            rx2_nb_level: 0,
             rx2_binaural: false,
             rx2_apf_enable: false,
             rx2_vfo_lock: false,
@@ -957,6 +1006,7 @@ impl Default for RadioState {
             amplitec_connected: false,
             amplitec_switch_a: 0,
             amplitec_switch_b: 0,
+            amplitec_b_on_air: false,
             amplitec_labels: String::new(),
             amplitec_power_max_w: [0; 6],
             amplitec_power_tx_blocked: [false; 6],
@@ -966,11 +1016,15 @@ impl Default for RadioState {
             tuners_live: Vec::new(),
             tuner_state: 0,
             tuner_can_tune: false,
+            tuner_a_none: false,
+            tune_ptt: None,
+            tune_at: None,
             spe_connected: false,
             spe_state: 0,
             spe_band: 0,
             spe_ptt: false,
             spe_power_w: 0,
+            spe_held_power_w: 0,
             spe_swr_x10: 10,
             spe_temp: 0,
             spe_warning: b'N',
@@ -991,6 +1045,7 @@ impl Default for RadioState {
             rf2k_voltage_x10: 0,
             rf2k_current_x10: 0,
             rf2k_forward_w: 0,
+            rf2k_held_power_w: 0,
             rf2k_reflected_w: 0,
             rf2k_swr_x100: 100,
             rf2k_max_forward_w: 0,
@@ -1054,11 +1109,16 @@ impl Default for RadioState {
             yaesu_freq_b: 0,
             yaesu_mode: 1,
             yaesu_smeter: 0,
+            yaesu_po: 0,
             yaesu_tx_active: false,
             yaesu_power_on: false,
             yaesu_tx_power_max: 0,
             yaesu2_tx_power_max: 0,
             yaesu_loading: 0,
+            rx2_heard: false,
+            yaesu_heard: false,
+            yaesu2_heard: false,
+            rx1_filter_heard: false,
             yaesu2_loading: 0,
             yaesu_af_gain: 0,
             yaesu_tx_power: 0,
@@ -1087,6 +1147,7 @@ impl Default for RadioState {
             yaesu2_freq_b: 0,
             yaesu2_mode: 1,
             yaesu2_smeter: 0,
+            yaesu2_po: 0,
             yaesu2_tx_active: false,
             yaesu_held_by_other: false,
             yaesu2_held_by_other: false,
@@ -1167,6 +1228,21 @@ pub fn smeter_source_mask(source: u8) -> u16 {
     }
 }
 
+/// What of RX2 was taken over in this session. Its frequency and its mode come in packets of their
+/// own, and only with both is there something to go on from (`RadioState::rx2_heard`). Its other
+/// values come again many times a second, so one that is lost is there right after.
+#[derive(Default)]
+pub(crate) struct Rx2Said {
+    pub frequency: bool,
+    pub mode: bool,
+}
+
+impl Rx2Said {
+    pub(crate) fn all(&self) -> bool {
+        self.frequency && self.mode
+    }
+}
+
 impl RadioState {
     /// Whether this server takes `id`: everything, except the fine spectrum
     /// view from a server that has not said it takes it. The engine's one
@@ -1183,6 +1259,73 @@ impl RadioState {
         self.other_tx = flags.held_by_other();
         self.server_tx = flags.ptt();
         self.radio_on_air = flags.radio_on_air();
+    }
+
+    /// An S-meter packet, of whichever kind: the meter, and its flags. Returns the reading.
+    pub fn take_smeter(&mut self, packet: &sdr_remote_core::protocol::SmeterPacket) -> f32 {
+        let mut reading = packet.level as f32 / 10.0;
+        // With the server's PTT the packet carries watts.
+        if !packet.flags.ptt() {
+            reading = self.tune_meter.signal(0, reading);
+        }
+        self.smeter = self.tune_meter.reading(reading);
+        self.take_smeter_flags(packet.flags);
+        reading
+    }
+
+    /// An S-meter packet of RX2, of whichever kind. Returns the reading.
+    pub fn take_smeter_rx2(&mut self, packet: &sdr_remote_core::protocol::SmeterPacket) -> f32 {
+        let reading = packet.level as f32 / 10.0;
+        // A reading from during a transmission does not stand in for one after it. Its own packet
+        // says so since 2.14.4-dev build 88; the one of RX1, sent before it, also for an older server
+        // and when this one came first.
+        let tx = packet.flags.ptt() || self.server_tx;
+        self.smeter_rx2 = if tx { reading } else { self.tune_meter.signal(1, reading) };
+        self.smeter_rx2
+    }
+
+    /// One tick of the Thetis meter: what it shows and whether it is watts. The SWR belongs to the
+    /// watts and goes with them, so the next transmission does not start with that of the last.
+    pub fn step_meter(&mut self, own_tx: bool, now: std::time::Instant) {
+        self.smeter_tx = self.tune_meter.step(own_tx, &mut self.smeter, now);
+        if !self.smeter_tx {
+            self.thetis_swr_x100 = 100;
+        }
+    }
+
+    /// One tick of the amplifiers' power on the screens; one that is not there has none. `held` is the
+    /// engine's, for the SPE and the RF2K-S: the state goes out every tick and carries the numbers only.
+    pub fn hold_amplifier_power(&mut self, held: &mut [crate::held_power::HeldPower; 2], now: std::time::Instant) {
+        let [spe, rf2k] = held;
+        self.spe_held_power_w = spe.take(if self.spe_connected { self.spe_power_w } else { 0 }, now);
+        self.rf2k_held_power_w = rf2k.take(if self.rf2k_connected { self.rf2k_forward_w } else { 0 }, now);
+    }
+
+    /// One tick of the microphone levels: that of a transmitter this client does not key is 0. Between
+    /// two frames of one that it does key, the last measured stands.
+    pub fn quiet_microphones(&mut self, thetis: bool, radios: [bool; 2]) {
+        if !thetis {
+            self.capture_level = 0.0;
+        }
+        for (level, on) in self.yaesu_mic_levels.iter_mut().zip(radios) {
+            if !on {
+                *level = 0.0;
+            }
+        }
+        if radios == [false; 2] {
+            self.yaesu_mic_level = 0.0;
+        }
+    }
+
+    /// A frame of the radios was measured: the microphone's and the roger beep's level, each on the
+    /// radios it goes to. The one meter for both radios is the microphone's while anyone hears it.
+    pub fn take_radio_microphone(&mut self, to: crate::roger::RadiosOfFrame, voice: f32, beep: f32) {
+        self.yaesu_mic_level = if to.voice.contains(&true) { voice } else { beep };
+        self.yaesu_mic_levels = [0, 1].map(|slot| match (to.voice[slot], to.beep[slot]) {
+            (true, _) => voice,
+            (false, true) => beep,
+            (false, false) => 0.0,
+        });
     }
 
     /// Whether the radio software is on the air as far as the loss figure
@@ -1230,6 +1373,10 @@ impl RadioState {
     /// field of this struct: the transmit flags (locals of its loop) and the
     /// recent CW edges.
     pub fn forget_session(&mut self) -> SessionForgotten {
+        // Every receiver's spectrum: a front-end takes the first of a new session whatever its
+        // number, so one left here would come in as the new session's, published with its number
+        // before any spectrum of it came.
+        self.forget_spectra();
         // The RX1 volume is the next session's to say; until it does, no
         // screen follows it and the engine sends none.
         self.rx_volume_synced = false;
@@ -1237,6 +1384,13 @@ impl RadioState {
         self.server_tx = false;
         self.radio_on_air = false;
         self.smeter_tx = false;
+        self.tune_meter.forget(&mut self.smeter);
+        // The audio levels too: a bar that starts over in a new session would otherwise take
+        // the last level of the old one as its first peak.
+        (self.capture_level, self.playback_level) = (0.0, 0.0);
+        // The power itself too: a status without its watts would start the next one on it.
+        (self.spe_held_power_w, self.spe_power_w) = (0, 0);
+        (self.rf2k_held_power_w, self.rf2k_forward_w) = (0, 0);
         self.tx_window_open = false;
         self.auto_ref_paused = false;
         self.yaesu_tx_active = false;
@@ -1249,6 +1403,10 @@ impl RadioState {
         self.yaesu_rx_gain_on_server = false;
         self.radios_known = false;
         self.yaesu_loading = 0;
+        self.rx2_heard = false;
+        self.yaesu_heard = false;
+        self.yaesu2_heard = false;
+        self.rx1_filter_heard = false;
         self.yaesu2_loading = 0;
         self.yaesu_held_by_other = false;
         self.yaesu2_held_by_other = false;
@@ -1289,6 +1447,10 @@ impl RadioState {
         // Back to the default, like `radios_known` above.
         self.rx2_present = true;
         self.dx_cluster_available = true;
+        // The TX profiles are the last radio software's: a place in its list
+        // is another profile in the next one's (build 19).
+        self.tx_profile_names.clear();
+        self.tx_profile = 0;
         // Which radio software the next server has is its own to say.
         self.radio_is_hpsdr_rs = false;
         self.radio_name_is_hpsdr_rs = false;
@@ -1324,12 +1486,20 @@ impl RadioState {
         // (`amplitecConnected || amplitecSwitchA > 0`); 0 is "unknown".
         self.amplitec_switch_a = 0;
         self.amplitec_switch_b = 0;
+        self.amplitec_b_on_air = false;
         self.tuner_connected = false;
         self.tuners_live.clear();
+        // The last server's tune is not this one's: no "Tune" on a PTT key, no grey key.
+        self.tuner_a_none = false;
+        self.tune_ptt = None;
+        self.tune_at = None;
         self.spe_connected = false;
         self.rf2k_connected = false;
         self.ub_connected = false;
         self.rotor_connected = false;
+        // A power reading of the old session's transmission.
+        self.yaesu_po = 0;
+        self.yaesu2_po = 0;
         SessionForgotten(())
     }
 
@@ -1344,6 +1514,24 @@ impl RadioState {
         self.link_down(forgotten);
         self.connect_status = ConnectStatus::Disconnected;
         self.engine_dead = true;
+    }
+
+    /// Forgets the spectrum of every receiver, when a link goes or a new session begins: a
+    /// front-end takes the first spectrum of a new session whatever its number, so an old one left
+    /// here would come in as new.
+    pub fn forget_spectra(&mut self) {
+        self.spectrum_bins.clear();
+        self.full_spectrum_bins.clear();
+        self.spectrum_sequence = 0;
+        self.full_spectrum_sequence = 0;
+        self.rx2_spectrum_bins.clear();
+        self.rx2_full_spectrum_bins.clear();
+        self.rx2_spectrum_sequence = 0;
+        self.rx2_full_spectrum_sequence = 0;
+        self.vrx1_extracted_bins.clear();
+        self.vrx1_extracted_sequence = 0;
+        self.vrx2_extracted_bins.clear();
+        self.vrx2_extracted_sequence = 0;
     }
 
     /// The link is down: the one place that takes `connected` away, and it
@@ -1391,6 +1579,39 @@ mod forget_session_tests {
         let sync = include_str!("../../sdr-remote-client/src/ui/sync_state.rs");
         assert_eq!(sync.matches("(1, state.ddc_centre_rx1_khz, &mut self.ddc_centre_rx1_hz),").count(), 1);
         assert_eq!(sync.matches("(2, state.ddc_centre_rx2_khz, &mut self.ddc_centre_rx2_hz),").count(), 1);
+    }
+
+    /// What was heard of RX2 and each Yaesu is the session's, and a lost session forgets all three.
+    /// Of a Yaesu it is set by its own packet and by nothing else; of RX2 by its frequency and mode
+    /// together (`a_new_session_takes_what_the_server_says` in the tests of the engine).
+    #[test]
+    fn a_lost_session_has_heard_no_receiver_or_radio() {
+        let mut s = RadioState::default();
+        assert!(!s.rx2_heard && !s.yaesu_heard && !s.yaesu2_heard);
+        (s.rx2_heard, s.yaesu_heard, s.yaesu2_heard) = (true, true, true);
+        let _ = s.forget_session();
+        assert!(!s.rx2_heard && !s.yaesu_heard && !s.yaesu2_heard);
+        let engine = include_str!("engine.rs").replace("\r\n", "\n");
+        for (packet, flag) in [("YaesuState(ys)", "yaesu_heard |= ys.freq_a > 0;"), ("YaesuState2(ys)", "yaesu2_heard |= ys.freq_a > 0;")] {
+            let set = format!("state.{flag}");
+            assert_eq!(engine.matches(&set).count(), 1, "{flag}");
+            let arm = &engine[engine.find(&format!("Ok(Packet::{packet}) => {{")).unwrap()..];
+            let end = arm[1..].find("Ok(Packet::").map_or(arm.len(), |e| e + 1);
+            assert!(arm[..end].contains(&set), "{flag} by {packet}");
+        }
+    }
+
+    /// The audio levels are the session's: a lost session starts them over, so that a bar that
+    /// starts over in the next one does not take the last level of this one as its first peak.
+    /// Twice, as a second lost session after a first.
+    #[test]
+    fn a_lost_session_starts_the_levels_over() {
+        let mut s = RadioState::default();
+        for pass in 0..2 {
+            (s.capture_level, s.playback_level) = (0.8, 0.6);
+            let _ = s.forget_session();
+            assert_eq!((s.capture_level, s.playback_level), (0.0, 0.0), "pass {pass}");
+        }
     }
 
     /// Every tuner's live state from the tuner packet, a setting sent as its
@@ -1481,16 +1702,30 @@ mod forget_session_tests {
         s.amplitec_connected = true;
         s.amplitec_switch_a = 3;
         s.amplitec_switch_b = 2;
+        s.amplitec_b_on_air = true;
         s.tuner_connected = true;
+        s.tuner_a_none = true;
+        s.tune_ptt = Some(0);
+        s.tune_at = Some(sdr_remote_core::protocol::TuneAt { sdr: false, yaesu: Some(2) });
         s.spe_connected = true;
         s.rf2k_connected = true;
         s.ub_connected = true;
         s.rotor_connected = true;
         s.path = Some(sdr_remote_core::path::PathKind::RelayCoupling);
+        s.tx_profile_names = vec!["rode usb".into(), "nieuw1".into()];
+        s.tx_profile = 3;
         s.ptt_denial.apply_refusal([true, false, false], sdr_remote_core::protocol::DeniedTarget::Thetis, false);
+
+        let now = std::time::Instant::now();
+        s.smeter = -73.0;
+        s.tune_meter.power(50.0, now);
+        s.smeter_tx = s.tune_meter.step(false, &mut s.smeter, now);
+        assert!(s.smeter_tx && s.smeter == 50.0);
 
         s.forget_session().replaced_by_a_new_session();
 
+        assert_eq!((s.smeter_tx, s.smeter, s.tune_meter.watts()), (false, -73.0, None), "the watts of a Tune of the last server");
+        assert!(!s.tune_meter.step(false, &mut s.smeter, now), "nor at the next tick");
         assert!(
             s.rx2_present && s.dx_cluster_available,
             "what the last server lacked is not what the next one lacks: RX2 and the spots stayed hidden"
@@ -1507,12 +1742,20 @@ mod forget_session_tests {
             ("amplitec_connected", s.amplitec_connected),
             ("amplitec_switch_a", s.amplitec_switch_a != 0),
             ("amplitec_switch_b", s.amplitec_switch_b != 0),
+            ("amplitec_b_on_air", s.amplitec_b_on_air),
             ("tuner_connected", s.tuner_connected),
+            ("tuner_a_none", s.tuner_a_none),
+            ("tune_ptt", s.tune_ptt.is_some()),
+            ("tune_at", s.tune_at.is_some()),
             ("spe_connected", s.spe_connected),
             ("rf2k_connected", s.rf2k_connected),
             ("ub_connected", s.ub_connected),
             ("rotor_connected", s.rotor_connected),
             ("path", s.path.is_some()),
+            // A place in the last radio software's list is another profile in
+            // the next one's (build 19).
+            ("tx_profile_names", !s.tx_profile_names.is_empty()),
+            ("tx_profile", s.tx_profile != 0),
         ] {
             assert!(
                 !still_set,
@@ -1592,6 +1835,28 @@ mod recording_list_tests {
         assert_eq!(super::smeter_peak_step(super::SMETER_NO_DATA_DBM, 0.1, -95.0, false), (-95.0, true));
         assert_eq!(super::SMETER_PEAK_HOLD_S, 2.0);
     }
+
+    /// The needle kept with its moment steps as `smeter_peak_step` says, its moment set again on
+    /// every restart and left on a hold; twice over the same needle.
+    #[test]
+    fn a_kept_needle_steps_as_the_step_says() {
+        use std::time::{Duration, Instant};
+        let (mut peak, mut since) = (super::SMETER_NO_DATA_DBM, Instant::now());
+        for pass in 0..2 {
+            super::smeter_peak_hold(&mut peak, &mut since, -80.0, false);
+            assert_eq!(peak, -80.0, "pass {pass}: a higher signal");
+            let held_at = Instant::now() - Duration::from_millis(500);
+            since = held_at;
+            super::smeter_peak_hold(&mut peak, &mut since, -90.0, false);
+            assert_eq!((peak, since), (-80.0, held_at), "pass {pass}: held, its moment kept");
+            since = Instant::now() - Duration::from_secs_f32(super::SMETER_PEAK_HOLD_S + 0.1);
+            super::smeter_peak_hold(&mut peak, &mut since, -90.0, false);
+            assert_eq!(peak, -90.0, "pass {pass}: let go after the hold");
+            assert!(since.elapsed() < Duration::from_millis(200), "pass {pass}: and held again from now");
+            super::smeter_peak_hold(&mut peak, &mut since, 50.0, true);
+            assert_eq!(peak, super::SMETER_NO_DATA_DBM, "pass {pass}: watts: cleared");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1624,5 +1889,205 @@ mod rx_volume_follow_tests {
         assert_eq!(vm.matches("rxVolumeSynced = s.rxVolumeSynced,").count(), 1);
         let label = include_str!("../../sdr-remote-android/android/app/src/main/java/com/sdrremote/ui/components/StatsPanel.kt");
         assert_eq!(label.matches("(sliderToValue(pos.value) * 100).roundToInt()").count(), 1, "the phone rounds as the motor does");
+    }
+}
+
+#[cfg(test)]
+mod meter_tests {
+    /// The number of an amplifier holds its highest, the power itself goes on; none of one that is
+    /// not there, nor of the session before. Twice.
+    #[test]
+    fn an_amplifier_keeps_its_peak_in_sight() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let mut s = super::RadioState::default();
+        let mut h: [crate::held_power::HeldPower; 2] = Default::default();
+        for pass in 0..2u64 {
+            let at = |ms: u64| start + Duration::from_millis(pass * 20_000 + ms);
+            let held = |s: &super::RadioState| (s.rf2k_held_power_w, s.spe_held_power_w);
+            (s.rf2k_connected, s.spe_connected) = (true, false);
+            (s.rf2k_forward_w, s.spe_power_w) = (800, 600);
+            s.hold_amplifier_power(&mut h, at(0));
+            assert_eq!(held(&s), (800, 0), "pass {pass}");
+            s.spe_connected = true;
+            s.hold_amplifier_power(&mut h, at(10));
+            (s.rf2k_forward_w, s.spe_power_w) = (20, 0);
+            s.hold_amplifier_power(&mut h, at(2_900));
+            assert_eq!((held(&s), s.rf2k_forward_w), ((800, 600), 20), "pass {pass}");
+            s.hold_amplifier_power(&mut h, at(3_100));
+            assert_eq!(held(&s), (20, 0), "pass {pass}");
+            (s.rf2k_forward_w, s.spe_power_w) = (900, 700);
+            s.hold_amplifier_power(&mut h, at(3_200));
+            assert_eq!(held(&s), (900, 700), "pass {pass}");
+            s.forget_session().replaced_by_a_new_session();
+            assert_eq!(held(&s), (0, 0), "pass {pass}: the session gone");
+            h = Default::default();
+            (s.rf2k_connected, s.spe_connected) = (true, true);
+            s.hold_amplifier_power(&mut h, at(3_300));
+            assert_eq!(held(&s), (0, 0), "pass {pass}: there again, and no power said yet");
+        }
+    }
+
+    /// From one transmitter straight to another: each has its own microphone level, 0 until a frame
+    /// of its own was measured. Twice.
+    #[test]
+    fn a_microphone_level_is_of_the_transmitter_that_is_on() {
+        use crate::roger::RadiosOfFrame;
+        let heard = |s: &mut super::RadioState, level: f32, voice| s.take_radio_microphone(RadiosOfFrame { voice, beep: [false; 2] }, level, 0.0);
+        let mut s = super::RadioState::default();
+        for pass in 0..2 {
+            s.quiet_microphones(false, [true, false]);
+            heard(&mut s, 0.9, [true, false]);
+            s.quiet_microphones(false, [true, false]);
+            assert_eq!((s.yaesu_mic_levels, s.yaesu_mic_level), ([0.9, 0.0], 0.9), "pass {pass}: it stands between frames");
+            s.quiet_microphones(false, [false, true]);
+            assert_eq!(s.yaesu_mic_levels, [0.0; 2], "pass {pass}: the other, no frame yet");
+            heard(&mut s, 0.1, [false, true]);
+            assert_eq!(s.yaesu_mic_levels, [0.0, 0.1], "pass {pass}");
+            heard(&mut s, 0.2, [true, true]);
+            assert_eq!(s.yaesu_mic_levels, [0.2; 2], "pass {pass}: both, one chain");
+            s.take_radio_microphone(RadiosOfFrame { voice: [false, true], beep: [true, false] }, 0.6, 0.25);
+            assert_eq!((s.yaesu_mic_levels, s.yaesu_mic_level), ([0.25, 0.6], 0.6), "pass {pass}: a beep and a voice");
+            s.take_radio_microphone(RadiosOfFrame { voice: [false; 2], beep: [false, true] }, 0.6, 0.25);
+            assert_eq!((s.yaesu_mic_levels, s.yaesu_mic_level), ([0.0, 0.25], 0.25), "pass {pass}: the beep alone");
+            s.capture_level = 0.7;
+            s.quiet_microphones(true, [false; 2]);
+            assert_eq!((s.capture_level, s.yaesu_mic_levels, s.yaesu_mic_level), (0.7, [0.0; 2], 0.0), "pass {pass}");
+            s.quiet_microphones(false, [true, false]);
+            assert_eq!(s.capture_level, 0.0, "pass {pass}: the SDR stopped, a radio goes on");
+        }
+    }
+
+    /// The meters and so the dial after an over: the power, one reading, none, and the next. Nothing
+    /// between the first reading and the next, on either receiver; the watts are no reading. Twice.
+    #[test]
+    fn the_s_meter_does_not_go_back_after_the_first_reading() {
+        use sdr_remote_core::protocol::{Flags, SmeterPacket};
+        let start = std::time::Instant::now();
+        let at = |ms: u64| start + std::time::Duration::from_millis(ms);
+        let rx = |level| SmeterPacket { level, flags: Flags::NONE };
+        let mut s = crate::state::RadioState::default();
+        for pass in 0..2u64 {
+            let t = pass * 10_000;
+            s.take_smeter(&SmeterPacket { level: 455, flags: Flags::PTT });
+            s.take_smeter_rx2(&rx(-900));
+            s.step_meter(true, at(t));
+            assert_eq!(s.smeter, 45.5, "pass {pass}: watts");
+            // Of RX2 from during the over, after its last tick in watts.
+            assert_eq!(s.take_smeter_rx2(&rx(-620)), -62.0, "pass {pass}: shown meanwhile");
+            s.step_meter(false, at(t + 10));
+            s.take_smeter(&SmeterPacket { level: 455, flags: Flags::PTT });
+            (s.take_smeter(&rx(-2000)), s.take_smeter_rx2(&rx(-2000)));
+            assert_eq!((s.smeter, s.smeter_rx2), (-200.0, -200.0), "pass {pass}: not the watts as a signal, the last ones late");
+            for (level, shows) in [(-730, -73.0), (-2000, -73.0), (-2000, -73.0), (-810, -81.0)] {
+                assert_eq!((s.take_smeter(&rx(level)), s.take_smeter_rx2(&rx(level))), (shows, shows), "pass {pass}: {level}");
+                s.step_meter(false, at(t + 100));
+                assert_eq!((s.smeter, s.smeter_rx2), (shows, shows), "pass {pass}: {level}");
+            }
+            s.step_meter(false, at(t + 2_000));
+            (s.take_smeter(&rx(-2000)), s.take_smeter_rx2(&rx(-2000)));
+            assert_eq!((s.smeter, s.smeter_rx2), (-200.0, -200.0), "pass {pass}: the radio software gone, later");
+        }
+    }
+
+    /// A reading of RX2 that says it is from a transmission is not kept, also when the packet of RX1
+    /// that says so was lost, or came after it, or came before it saying the over had ended. A server
+    /// that does not flag RX2 is read through RX1 as before. Twice.
+    #[test]
+    fn a_reading_of_rx2_from_a_transmission_is_not_kept_without_rx1() {
+        use sdr_remote_core::protocol::{Flags, SmeterPacket};
+        let start = std::time::Instant::now();
+        let at = |ms: u64| start + std::time::Duration::from_millis(ms);
+        let pkt = |level, ptt: bool| SmeterPacket { level, flags: if ptt { Flags::PTT } else { Flags::NONE } };
+        let mut s = crate::state::RadioState::default();
+        for pass in 0..2u64 {
+            let t = pass * 10_000;
+            // After an over: RX1 says it ended, then a late packet of RX2 from during it.
+            s.take_smeter(&pkt(455, true));
+            s.step_meter(true, at(t));
+            s.take_smeter(&pkt(-2000, false));
+            s.step_meter(false, at(t + 10));
+            assert_eq!(s.take_smeter_rx2(&pkt(-620, true)), -62.0, "pass {pass}: shown when it comes");
+            s.take_smeter_rx2(&pkt(-2000, false));
+            assert_eq!(s.smeter_rx2, -200.0, "pass {pass}: the late one from the over is not kept");
+            // A reading after it is kept, and the next empty one shows it.
+            s.take_smeter_rx2(&pkt(-730, false));
+            assert_eq!(s.take_smeter_rx2(&pkt(-2000, false)), -73.0, "pass {pass}: the one after the over");
+            // An older server: no flag on RX2, RX1 tells.
+            s.take_smeter(&pkt(455, true));
+            s.step_meter(true, at(t + 100));
+            s.take_smeter_rx2(&pkt(-500, false));
+            s.take_smeter(&pkt(-2000, false));
+            s.step_meter(false, at(t + 200));
+            assert_eq!(s.take_smeter_rx2(&pkt(-2000, false)), -200.0, "pass {pass}: an older server, through RX1: not the -50 of the over");
+            s.step_meter(false, at(t + 5_000));
+            s.take_smeter_rx2(&pkt(-2000, false));
+        }
+    }
+
+    /// The SWR stays with the watts it belongs to: it goes when the meter is an S-meter again, after
+    /// our own over and after a Tune. Twice.
+    #[test]
+    fn the_swr_goes_with_the_watts() {
+        let mut s = crate::state::RadioState::default();
+        let now = std::time::Instant::now();
+        for pass in 0..2 {
+            s.step_meter(true, now);
+            s.thetis_swr_x100 = 250;
+            s.step_meter(true, now);
+            assert_eq!((s.smeter_tx, s.thetis_swr_x100), (true, 250), "pass {pass}: during the over");
+            s.step_meter(false, now);
+            assert_eq!((s.smeter_tx, s.thetis_swr_x100), (false, 100), "pass {pass}: over");
+            s.tune_meter.power(50.0, now);
+            s.thetis_swr_x100 = 180;
+            s.step_meter(false, now);
+            assert_eq!((s.smeter_tx, s.thetis_swr_x100, s.smeter), (true, 180, 50.0), "pass {pass}: of a Tune");
+            s.tune_meter.tunes(false, now);
+            s.step_meter(false, now);
+            assert_eq!((s.smeter_tx, s.thetis_swr_x100), (false, 100), "pass {pass}: its end");
+            s.tune_meter = Default::default();
+        }
+    }
+}
+
+#[cfg(test)]
+mod forget_spectra_tests {
+    use super::RadioState;
+
+    /// Every receiver's spectrum forgotten, its number back to 0; twice. And the engine forgets them
+    /// only this way: with the session (`forget_session`, on every way one is lost or replaced, and
+    /// before a new one is numbered), and at the first heartbeat. A list of its own on one path is
+    /// how RX2's and the VRXs' came to be left over.
+    #[test]
+    fn every_receivers_spectrum_is_forgotten_in_one_place() {
+        let mut s = RadioState::default();
+        // The forgetting itself, a session forgotten (lost, or replaced before a new one is
+        // numbered), and the engine that stopped.
+        let ways: [(&str, fn(&mut RadioState)); 3] = [
+            ("forget_spectra", |s| s.forget_spectra()),
+            ("forget_session", |s| {
+                let _ = s.forget_session();
+            }),
+            ("engine_stopped", |s| s.engine_stopped()),
+        ];
+        for pass in 0..2 {
+            for (way, forget) in ways {
+                (s.spectrum_bins, s.spectrum_sequence, s.full_spectrum_bins, s.full_spectrum_sequence) = (vec![1], 1, vec![1], 1);
+                (s.rx2_spectrum_bins, s.rx2_spectrum_sequence, s.rx2_full_spectrum_bins, s.rx2_full_spectrum_sequence) = (vec![1], 1, vec![1], 1);
+                (s.vrx1_extracted_bins, s.vrx1_extracted_sequence, s.vrx2_extracted_bins, s.vrx2_extracted_sequence) = (vec![1], 1, vec![1], 1);
+                forget(&mut s);
+                let empty = [&s.spectrum_bins, &s.full_spectrum_bins, &s.rx2_spectrum_bins, &s.rx2_full_spectrum_bins, &s.vrx1_extracted_bins, &s.vrx2_extracted_bins];
+                assert!(empty.iter().all(|b| b.is_empty()), "pass {pass}, {way}");
+                let numbers = [s.spectrum_sequence, s.full_spectrum_sequence, s.rx2_spectrum_sequence, s.rx2_full_spectrum_sequence, s.vrx1_extracted_sequence, s.vrx2_extracted_sequence];
+                assert_eq!(numbers, [0; 6], "pass {pass}, {way}");
+            }
+        }
+        // Every way a session is lost or replaced goes through `forget_session` (`session_lost!`);
+        // the first heartbeat of a session forgets once more, and nothing else in the engine.
+        let engine = include_str!("engine.rs");
+        assert_eq!(engine.matches("state.forget_spectra();").count(), 1, "the heartbeat's");
+        for own in ["state.spectrum_bins.clear()", "state.rx2_spectrum_bins.clear()", "state.vrx1_extracted_bins.clear()", "state.vrx2_extracted_bins.clear()"] {
+            assert_eq!(engine.matches(own).count(), 0, "{own}");
+        }
     }
 }

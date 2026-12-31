@@ -146,14 +146,8 @@ fn scroll_notch(ui: &egui::Ui, response: &egui::Response) -> Option<bool> {
     (scroll.abs() > 0.1).then_some(scroll > 0.0)
 }
 
-/// "Nice" grid steps (1, 2, 5 × 10^n) for about `lines` lines over `span`.
-fn nice_step(span: f64, lines: f64) -> f64 {
-    let raw = span / lines;
-    let pow = 10.0f64.powf(raw.log10().floor());
-    let n = raw / pow;
-    let nice = if n < 1.5 { 1.0 } else if n < 3.5 { 2.0 } else if n < 7.5 { 5.0 } else { 10.0 };
-    nice * pow
-}
+// The grid's lines, their edges and their values' decimals: one rule with the panels' screens.
+use sdr_remote_surface::screen::{mhz_decimals, Grid, GRID_LINE, GRID_TEXT};
 
 /// The span label: tenths of a kHz below 100, hundredths below 1.
 fn span_label(span_khz: f64) -> String {
@@ -168,6 +162,9 @@ fn span_label(span_khz: f64) -> String {
 
 /// The reference level a panel's rows allow, dB. MIDI keeps to the same.
 pub(crate) const REF_DB_RANGE: std::ops::RangeInclusive<f32> = -90.0..=0.0;
+
+/// One step of those two, the knob's and MIDI's too.
+const DB_STEP: f64 = sdr_remote_logic::radio_function::VIEW_DB_STEP as f64;
 
 /// The range (dB from the reference to the bottom) a panel's rows allow.
 pub(crate) const RANGE_DB_RANGE: std::ops::RangeInclusive<f32> = 20.0..=130.0;
@@ -259,21 +256,21 @@ pub(crate) fn spectrum_view_rows(ui: &mut egui::Ui, c: ViewControls) -> ViewChan
         ui.label(rust_i18n::t!("main_ref_label").to_string());
         if *auto_ref {
             let mut shown = *ref_db;
-            ui.add_enabled(false, egui::Slider::new(&mut shown, REF_DB_RANGE).suffix(" dB").step_by(5.0))
+            ui.add_enabled(false, egui::Slider::new(&mut shown, REF_DB_RANGE).suffix(" dB").step_by(DB_STEP))
                 .on_disabled_hover_text(rust_i18n::t!("main_hover_ref").to_string());
         } else {
-            let resp = ui.add(egui::Slider::new(ref_db, REF_DB_RANGE).suffix(" dB").step_by(5.0))
+            let resp = ui.add(egui::Slider::new(ref_db, REF_DB_RANGE).suffix(" dB").step_by(DB_STEP))
                 .on_hover_text(rust_i18n::t!("main_hover_ref").to_string());
-            let scrolled = helpers::slider_wheel(ui, &resp, ref_db, REF_DB_RANGE, 5.0);
+            let scrolled = helpers::slider_wheel(ui, &resp, ref_db, REF_DB_RANGE, DB_STEP);
             ch.ref_db = resp.changed() || scrolled;
         }
         ch.auto_ref = ui.checkbox(auto_ref, rust_i18n::t!("main_auto").to_string())
             .on_hover_text(rust_i18n::t!("main_hover_auto_ref").to_string())
             .changed();
         ui.label(rust_i18n::t!("main_range_label").to_string());
-        let resp = ui.add(egui::Slider::new(range_db, RANGE_DB_RANGE).suffix(" dB").step_by(5.0))
+        let resp = ui.add(egui::Slider::new(range_db, RANGE_DB_RANGE).suffix(" dB").step_by(DB_STEP))
             .on_hover_text(rust_i18n::t!("main_hover_range").to_string());
-        let scrolled = helpers::slider_wheel(ui, &resp, range_db, RANGE_DB_RANGE, 5.0);
+        let scrolled = helpers::slider_wheel(ui, &resp, range_db, RANGE_DB_RANGE, DB_STEP);
         ch.range_db = resp.changed() || scrolled;
         ch.fill = helpers::spectrum_fill_field(ui, fill_percent);
     });
@@ -305,7 +302,7 @@ pub(crate) fn spectrum_view_rows(ui: &mut egui::Ui, c: ViewControls) -> ViewChan
         let scrolled = helpers::slider_wheel(ui, &resp, pan, -max_pan..=max_pan, (max_pan as f64 * 0.1).max(0.0001));
         ch.pan = resp.changed() || scrolled;
         ui.label(rust_i18n::t!("main_wf_label").to_string());
-        let resp = ui.add(egui::Slider::new(wf_contrast, WF_CONTRAST_RANGE).logarithmic(true).custom_formatter(|v, _| format!("{:.1}", v)))
+        let resp = ui.add(egui::Slider::new(wf_contrast, WF_CONTRAST_RANGE).logarithmic(true).custom_formatter(|v, _| sdr_remote_logic::radio_state::contrast_text(v as f32)))
             .on_hover_text(rust_i18n::t!("main_hover_wf").to_string());
         let scrolled = helpers::slider_wheel(ui, &resp, wf_contrast, WF_CONTRAST_RANGE, 0.1);
         ch.wf_contrast = resp.changed() || scrolled;
@@ -378,18 +375,6 @@ pub(crate) const SPECTRUM_FILL_DEFAULT: u8 = 15;
 pub(crate) const FILTER_BAND_RGB: [u8; 3] = [25, 30, 55];
 pub(crate) const FILTER_EDGE_RGBA: [u8; 4] = [200, 200, 0, 120];
 pub(crate) const VFO_LINE_RGBA: [u8; 4] = [255, 50, 50, 180];
-
-/// The decimals of a frequency in MHz that show a step of `step_hz`: none for
-/// 1 MHz, one more per decade below it, six (1 Hz) at most.
-pub(crate) fn mhz_decimals(step_hz: f64) -> usize {
-    let mut d = 0;
-    let mut unit = 1_000_000.0;
-    while d < 6 && step_hz < unit * 0.999 {
-        unit /= 10.0;
-        d += 1;
-    }
-    d
-}
 
 /// The decimals of the VFO label: as the axis, but at least kHz.
 pub(crate) fn vfo_mhz_decimals(tick_spacing_hz: f64) -> usize {
@@ -508,17 +493,14 @@ pub(crate) fn spectrum_plot(ui: &mut egui::Ui, panel: &SpectrumPanel, plot_heigh
     let bins_start_hz = panel.bins_center_hz - visible_span / 2.0;
     let ref_db = panel.ref_db;
     let range_db = panel.range_db;
-    let floor_db = ref_db - range_db;
     let x_of = |hz: f64| rect.min.x + ((hz - start_hz) / visible_span) as f32 * rect.width();
     let hz_of = |x: f32| start_hz + ((x - rect.min.x) / rect.width()) as f64 * visible_span;
     let marker = panel.marker_hz as f64;
 
-    let tick_spacing_hz = nice_step(visible_span, 7.0);
-    let db_spacing = nice_step(range_db as f64, 6.0) as f32;
-    let first_tick = (start_hz / tick_spacing_hz).ceil() as i64;
-    let last_tick = (end_hz / tick_spacing_hz).floor() as i64;
-    let first_db_tick = (floor_db / db_spacing).ceil() as i32;
-    let last_db_tick = (ref_db / db_spacing).floor() as i32;
+    // The grid's lines and where they stand: one rule with the panels' screens.
+    let grid = Grid { start_hz, span_hz: visible_span, ref_db, range_db };
+    let tick_spacing_hz = grid.freq_step();
+    let (freq_lines, db_lines) = (grid.freq_lines(), grid.db_lines());
 
     if ui.is_rect_visible(rect) {
         let painter = ui.painter_at(rect);
@@ -526,11 +508,8 @@ pub(crate) fn spectrum_plot(ui: &mut egui::Ui, panel: &SpectrumPanel, plot_heigh
         painter.rect_filled(label_strip, 0.0, Color32::from_rgb(18, 22, 40));
 
         // ── Grid lines (behind everything) ──
-        let grid_stroke = Stroke::new(1.0, Color32::from_rgb(60, 60, 85));
-        for tick_idx in first_tick..=last_tick {
-            let freq = tick_idx as f64 * tick_spacing_hz;
-            let frac = (freq - start_hz) / visible_span;
-            if frac < 0.01 || frac > 0.99 { continue; }
+        let grid_stroke = Stroke::new(1.0, Color32::from_rgb(GRID_LINE[0], GRID_LINE[1], GRID_LINE[2]));
+        for &(freq, _) in &freq_lines {
             let x = x_of(freq);
             painter.line_segment([Pos2::new(x, plot_rect.min.y), Pos2::new(x, plot_rect.max.y)], grid_stroke);
             painter.line_segment(
@@ -538,10 +517,7 @@ pub(crate) fn spectrum_plot(ui: &mut egui::Ui, panel: &SpectrumPanel, plot_heigh
                 Stroke::new(1.0, Color32::from_rgb(80, 80, 110)),
             );
         }
-        for db_idx in first_db_tick..=last_db_tick {
-            let db = db_idx as f32 * db_spacing;
-            let frac = (ref_db - db) / range_db;
-            if frac < 0.02 || frac > 0.98 { continue; }
+        for &(_, frac) in &db_lines {
             let y = plot_rect.min.y + frac * plot_rect.height();
             painter.line_segment([Pos2::new(plot_rect.min.x, y), Pos2::new(plot_rect.max.x, y)], grid_stroke);
         }
@@ -700,12 +676,10 @@ pub(crate) fn spectrum_plot(ui: &mut egui::Ui, panel: &SpectrumPanel, plot_heigh
 
         // ── Labels: frequency under the plot, dB at the left edge ──
         let grid_font = egui::FontId::proportional(11.0);
-        let grid_color = Color32::from_rgb(200, 200, 210);
+        let grid_color = Color32::from_rgb(GRID_TEXT[0], GRID_TEXT[1], GRID_TEXT[2]);
         let freq_label_color = Color32::from_rgb(220, 220, 230);
-        for tick_idx in first_tick..=last_tick {
-            let freq = tick_idx as f64 * tick_spacing_hz;
-            let frac = (freq - start_hz) / visible_span;
-            if frac < 0.02 || frac > 0.98 { continue; }
+        let edge = Grid::FREQ_VALUE_EDGE;
+        for &(freq, _) in freq_lines.iter().filter(|&&(_, frac)| (edge..=1.0 - edge).contains(&frac)) {
             let label = format!("{:.*}", mhz_decimals(tick_spacing_hz), freq / 1_000_000.0);
             painter.text(
                 Pos2::new(x_of(freq), label_strip.min.y + label_strip.height() / 2.0),
@@ -715,10 +689,7 @@ pub(crate) fn spectrum_plot(ui: &mut egui::Ui, panel: &SpectrumPanel, plot_heigh
                 freq_label_color,
             );
         }
-        for db_idx in first_db_tick..=last_db_tick {
-            let db = db_idx as f32 * db_spacing;
-            let frac = (ref_db - db) / range_db;
-            if frac < 0.02 || frac > 0.98 { continue; }
+        for &(db, frac) in &db_lines {
             let y = plot_rect.min.y + frac * plot_rect.height();
             let galley = painter.layout_no_wrap(format!("{:.0}", db), grid_font.clone(), grid_color);
             let text_pos = egui::Align2::LEFT_TOP.anchor_size(Pos2::new(plot_rect.min.x + 2.0, y + 1.0), galley.size());
@@ -1065,46 +1036,10 @@ fn s_meter_left(painter: &egui::Painter, font: &egui::FontId, right: f32, width:
     right - reserved.max(width)
 }
 
-/// Map 8-bit power value to RGB color (waterfall colormap)
-/// Black -> Blue -> Cyan -> Yellow -> Red -> White
-pub(crate) fn waterfall_colormap(value: u8) -> (u8, u8, u8) {
-    let v = value as f32 / 255.0;
-    let (r, g, b) = if v < 0.2 {
-        // Black -> Blue
-        let t = v / 0.2;
-        (0.0, 0.0, t)
-    } else if v < 0.4 {
-        // Blue -> Cyan
-        let t = (v - 0.2) / 0.2;
-        (0.0, t, 1.0)
-    } else if v < 0.6 {
-        // Cyan -> Yellow
-        let t = (v - 0.4) / 0.2;
-        (t, 1.0, 1.0 - t)
-    } else if v < 0.8 {
-        // Yellow -> Red
-        let t = (v - 0.6) / 0.2;
-        (1.0, 1.0 - t, 0.0)
-    } else {
-        // Red -> White
-        let t = (v - 0.8) / 0.2;
-        (1.0, t, t)
-    };
-    ((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8)
-}
-
-/// Where the level colours of every spectrum panel start on the waterfall
-/// colormap: the darkest quarter is skipped (0.0 = from black, 0.3 = from
-/// cyan, 0.5 = from yellow). One value for RX1, RX2 and the VRX, line, fill and
-/// waterfall alike; the phone has the same number in `SpectrumView.kt`.
-pub(crate) const SPECTRUM_COLOR_FLOOR: f32 = 0.25;
-
-/// Map normalized level (0.0=bottom/weak -> 1.0=top/strong) to RGB for the
-/// spectrum line, fill and waterfall, from `SPECTRUM_COLOR_FLOOR` up.
-fn spectrum_level_color(level: f32) -> (u8, u8, u8) {
-    let mapped = SPECTRUM_COLOR_FLOOR + level.clamp(0.0, 1.0) * (1.0 - SPECTRUM_COLOR_FLOOR);
-    waterfall_colormap((mapped * 255.0) as u8)
-}
+// The colours of every spectrum panel, and of a panel's strip: one source (`spectrum_colour`).
+use sdr_remote_core::spectrum_colour::level_colour as spectrum_level_color;
+#[cfg(test)]
+use sdr_remote_core::spectrum_colour::{waterfall_colormap, SPECTRUM_COLOR_FLOOR};
 
 #[cfg(test)]
 mod panel_height_tests {
@@ -1196,7 +1131,21 @@ mod fill_tests {
         let kt = |s: &str| PHONE.matches(s).count();
         // The whole function on both sides, line for line the same loop.
         assert_eq!(kt("internal fun mhzDecimals(stepHz: Double): Int {\n    var d = 0\n    var unit = 1_000_000.0\n    while (d < 6 && stepHz < unit * 0.999) {\n        unit /= 10.0\n        d++\n    }\n    return d\n}\n"), 1);
-        assert!(draw.contains("pub(crate) fn mhz_decimals(step_hz: f64) -> usize {\n    let mut d = 0;\n    let mut unit = 1_000_000.0;\n    while d < 6 && step_hz < unit * 0.999 {\n        unit /= 10.0;\n        d += 1;\n    }\n    d\n}\n"), "the same loop");
+        // The desktop's one comes from the panels' screens, with the grid's steps: one rule for both.
+        let shared = include_str!("../../../sdr-remote-surface/src/screen.rs");
+        assert!(shared.contains("pub fn mhz_decimals(step_hz: f64) -> usize {\n    let mut d = 0;\n    let mut unit = 1_000_000.0;\n    while d < 6 && step_hz < unit * 0.999 {\n        unit /= 10.0;\n        d += 1;\n    }\n    d\n}\n"), "the same loop");
+        assert!(draw.contains("use sdr_remote_surface::screen::{mhz_decimals, Grid, GRID_LINE, GRID_TEXT};"));
+        assert!(!draw.contains("fn mhz_decimals(") && !draw.contains("fn nice_step(") && !draw.contains("60, 60, 85"), "no rule or colour of its own");
+        // Its lines and their edges from the same grid: none counted or cut off here.
+        assert_eq!((draw.matches("grid.freq_lines()").count(), draw.matches("grid.db_lines()").count()), (1, 1));
+        assert!(!draw.contains("frac < 0.0") && !draw.contains("frac > 0.9") && !draw.contains("tick_idx") && !draw.contains("db_idx"), "no edge or count of its own");
+        // A frequency's value keeps off the edges as on the panels and the phone.
+        assert_eq!(draw.matches("let edge = Grid::FREQ_VALUE_EDGE;\n        for &(freq, _) in freq_lines.iter().filter(|&&(_, frac)| (edge..=1.0 - edge).contains(&frac)) {").count(), 1, "the values' edge");
+        assert_eq!(draw.matches("FREQ_VALUE_EDGE").count(), 1);
+        // Every line the grid gives is drawn, none left out here: the whole loop, and one filter
+        // over the frequencies, the values'.
+        assert_eq!(draw.matches("        for &(freq, _) in &freq_lines {\n            let x = x_of(freq);\n            painter.line_segment([Pos2::new(x, plot_rect.min.y), Pos2::new(x, plot_rect.max.y)], grid_stroke);\n            painter.line_segment(\n                [Pos2::new(x, label_strip.min.y), Pos2::new(x, label_strip.min.y + 4.0)],\n                Stroke::new(1.0, Color32::from_rgb(80, 80, 110)),\n            );\n        }\n        for &(_, frac) in &db_lines {\n            let y = plot_rect.min.y + frac * plot_rect.height();\n            painter.line_segment([Pos2::new(plot_rect.min.x, y), Pos2::new(plot_rect.max.x, y)], grid_stroke);\n        }\n").count(), 1, "every line drawn");
+        assert_eq!((draw.matches("freq_lines").count(), draw.matches("db_lines").count()), (4, 4), "made once, drawn as lines and as values, no third use");
         // The VFO in f64: f32 has no six decimals at 30 MHz.
         assert!(draw.contains("let marker = panel.marker_hz as f64;"));
         assert!(draw.contains("let mhz = marker / 1_000_000.0;"));
@@ -1209,6 +1158,48 @@ mod fill_tests {
 
     const PHONE: &str = include_str!("../../../sdr-remote-android/android/app/src/main/java/com/sdrremote/ui/components/SpectrumView.kt");
 
+    /// The phone's spectrum draws the same grid as the desktop and the panels (`Grid` in the
+    /// surface crate): the same number of lines, the same 1-2-5 steps for Hz and for dB, the same
+    /// edges and the same colours. Read from its source: its Kotlin does not run here.
+    #[test]
+    fn desktop_and_phone_share_the_grid() {
+        use sdr_remote_surface::screen::{Grid, GRID_LINE, GRID_TEXT};
+        let shared = include_str!("../../../sdr-remote-surface/src/screen.rs");
+        let kt = |s: &str| PHONE.matches(s).count();
+        // About this many lines over the width and over the height.
+        assert_eq!(kt(&format!("val raw = visibleSpan / {:.1}\n", Grid::FREQ_LINES)), 1, "the phone's frequency lines");
+        assert_eq!(kt(&format!("val raw = rangeDb / {}f\n", Grid::DB_LINES)), 1, "the phone's dB lines");
+        // The 1-2-5 steps: the shared rule's thresholds, in Hz (Double) and in dB (Float).
+        assert!(shared.contains("let nice = if n < 1.5 {\n        1.0\n    } else if n < 3.5 {\n        2.0\n    } else if n < 7.5 {\n        5.0\n    } else {\n        10.0\n    };"), "the shared rule");
+        assert_eq!(kt("val nice = if (n < 1.5) 1.0 else if (n < 3.5) 2.0 else if (n < 7.5) 5.0 else 10.0\n"), 1, "the phone's Hz steps");
+        assert_eq!(kt("val nice = if (n < 1.5f) 1f else if (n < 3.5f) 2f else if (n < 7.5f) 5f else 10f\n"), 1, "the phone's dB steps");
+        // The edges: a frequency line within 1 %, a frequency's value and a dB line within 2 %.
+        assert!(shared.contains(".filter(|&(_, share)| (0.01..=0.99).contains(&share))") && shared.contains(".filter(|&(_, share)| (0.02..=0.98).contains(&share))"));
+        assert_eq!(Grid::FREQ_VALUE_EDGE, 0.02);
+        assert_eq!(kt("if (frac < 0.01f || frac > 0.99f) continue"), 1, "the phone's frequency lines");
+        assert_eq!(kt("if (frac < 0.02f || frac > 0.98f) continue"), 3, "the phone's frequency values, dB lines and dB values");
+        assert_eq!(PHONE.matches("if (frac < 0.0").count(), 4, "no other edge");
+        // The colours of the lines and of the dB values.
+        assert_eq!(kt(&format!("val gridColor = Color({}, {}, {})\n", GRID_LINE[0], GRID_LINE[1], GRID_LINE[2])), 1, "the phone's grid colour");
+        assert_eq!(kt(&format!("color = android.graphics.Color.rgb({}, {}, {})\n", GRID_TEXT[0], GRID_TEXT[1], GRID_TEXT[2])), 1, "the phone's dB values");
+        // The step as the rule makes it, used as it is, and every grid line in the grid's colour.
+        assert_eq!(kt("val tickSpacingHz = run {\n            val raw = visibleSpan / 7.0\n            val p = 10.0.pow(floor(log10(raw)))\n            val n = raw / p\n            val nice = if (n < 1.5) 1.0 else if (n < 3.5) 2.0 else if (n < 7.5) 5.0 else 10.0\n            nice * p\n        }\n"), 1, "the phone's Hz step");
+        assert_eq!(kt("val dbSpacing = run {\n            val raw = rangeDb / 6f\n            val p = 10f.pow(floor(log10(raw)))\n            val n = raw / p\n            val nice = if (n < 1.5f) 1f else if (n < 3.5f) 2f else if (n < 7.5f) 5f else 10f\n            nice * p\n        }\n"), 1, "the phone's dB step");
+        for (used, times) in [
+            ("ceil(startHz.toDouble() / tickSpacingHz).toLong()\n", 1),
+            ("floor(endHz.toDouble() / tickSpacingHz).toLong()\n", 1),
+            ("val freq = tickIdx.toDouble() * tickSpacingHz\n", 2),
+            ("mhzDecimals(tickSpacingHz)", 2),
+            ("ceil(floorDb / dbSpacing).toInt()\n", 1),
+            ("floor(refDb / dbSpacing).toInt()\n", 1),
+            ("val db = dbIdx.toFloat() * dbSpacing\n", 2),
+        ] {
+            assert_eq!(kt(used), times, "{used}");
+        }
+        assert_eq!((kt("tickSpacingHz"), kt("dbSpacing")), (7, 5), "each step made once and used only as above");
+        assert_eq!(kt("drawLine(gridColor, "), 2, "the lines in the grid's colour");
+    }
+
     /// The colour floor and the fill are one value each on the desktop, and
     /// the phone draws the same: its numbers live in Kotlin, so this test is
     /// what keeps the two from drifting apart (build 71).
@@ -1216,7 +1207,7 @@ mod fill_tests {
     fn desktop_and_phone_share_the_colour_floor_and_the_fill() {
         let draw = include_str!("spectrum.rs");
         let draw = &draw[..draw.find("#[cfg(test)]").unwrap()];
-        assert_eq!(draw.matches("spectrum_level_color(").count(), 4, "one function, three callers (fill, line, waterfall), no floor of their own");
+        assert_eq!(draw.matches("spectrum_level_color(").count(), 3, "one function (in core), three callers (fill, line, waterfall), no floor of their own");
         assert!(!draw.contains("color_floor"), "no panel carries a floor of its own");
         // The one function draws from the floor: its result, not its text.
         assert_eq!(spectrum_level_color(0.0), waterfall_colormap((SPECTRUM_COLOR_FLOOR * 255.0) as u8));
@@ -1322,6 +1313,10 @@ mod fill_tests {
         assert_eq!(PHONE.matches(&format!("val edgeColor = Color({r}, {g}, {b}, {a})")).count(), 1, "the edges");
         let [r, g, b, a] = VFO_LINE_RGBA;
         assert_eq!(PHONE.matches(&format!("val vfoColor = Color({r}, {g}, {b}, {a})")).count(), 1, "the VFO line");
+        // And a panel's meter.
+        use sdr_remote_surface::render::{VIEW_BAND, VIEW_EDGE, VIEW_EDGE_OPACITY};
+        let [r, g, b, a] = FILTER_EDGE_RGBA;
+        assert_eq!((VIEW_BAND, VIEW_EDGE, VIEW_EDGE_OPACITY), (FILTER_BAND_RGB, [r, g, b], f32::from(a) / 255.0), "a panel's passband");
         let draw = include_str!("spectrum.rs");
         let draw = &draw[..draw.find("#[cfg(test)]").unwrap()];
         assert_eq!(draw.matches("Color32::from_rgb(FILTER_BAND_RGB[0], FILTER_BAND_RGB[1], FILTER_BAND_RGB[2])").count(), 1, "every panel");
@@ -1333,6 +1328,9 @@ mod fill_tests {
         // Every colour with an opacity in the spectrum mixes this way, also
         // the RIT line, which the phone does not draw.
         assert!(!draw.contains("Color32::from_rgba_unmultiplied("), "no colour mixed in linear light");
+        // Nor the faint ribs of a roller in the window of the panels, on a drum as dark as a plot.
+        let panels = include_str!("surface_screen/window.rs");
+        assert!(!panels[..panels.find("#[cfg(test)]").unwrap()].contains("Color32::from_rgba_unmultiplied("), "the ribs mixed in gamma");
         assert_eq!(draw.matches("compose_colour([0, 200, 255, 160])").count(), 1, "the RIT line");
     }
 
@@ -1401,13 +1399,21 @@ mod view_limit_tests {
         // A zoom pulls the pan into what it allows; the FFT choice is reported.
         assert!(rows.contains("        let max_pan = pan_limit(*zoom);\n        if ch.zoom {\n            *pan = pan.clamp(-max_pan, max_pan);\n        }\n"));
         assert!(rows.contains("ch.fft = Some(*k);"));
-        let midi = code(include_str!("midi_screen.rs"));
+        // MIDI: the screen and the executor it calls (build 28; in sdr-remote-logic since build 49,
+        // where it sets a field through its host: `h.set_spectrum_zoom(` for `self.spectrum_zoom =`).
+        let midi = &(code(include_str!("midi_screen.rs")).to_owned()
+            + code(include_str!("../../../sdr-remote-logic/src/radio_function.rs"))
+            + code(include_str!("../../../sdr-remote-logic/src/radio_state.rs")));
         for limit in ["1024", "-140", "0.3 +", "clamp(-1.0, 1.0)", "clamp(0.3, 3.0)", "self.spectrum_zoom =", "self.rx2_spectrum_zoom =", "self.spectrum_pan =", "self.rx2_spectrum_pan =",
             "self.spectrum_ref_db =", "self.rx2_spectrum_ref_db =", "auto_ref_enabled = false", "self.waterfall_contrast =",
-            "self.rx2_waterfall_contrast =", "zoom_pan_changed_at"] {
+            "self.rx2_waterfall_contrast =", "zoom_pan_changed_at", "self.spectrum_range_db =", "self.rx2_spectrum_range_db ="] {
             assert!(!midi.contains(limit), "MIDI sets no view of its own: {limit}");
+            if let Some(field) = limit.strip_prefix("self.").and_then(|l| l.strip_suffix(" =")) {
+                let set = format!("set_{field}(");
+                assert!(!midi.contains(&set), "MIDI sets no view of its own: {set}");
+            }
         }
-        for setter in ["midi_set_zoom(", "midi_set_pan(", "midi_set_ref(", "midi_set_contrast("] {
+        for setter in ["h.midi_set_zoom(", "h.midi_set_pan(", "h.midi_set_ref(", "h.midi_set_range(", "h.midi_set_contrast("] {
             assert_eq!(midi.matches(setter).count(), 2, "slider and encoder: {setter}");
         }
         let after = code(include_str!("spectrum_content.rs"));
@@ -1430,6 +1436,11 @@ mod view_limit_tests {
                 "*r = ref_db.clamp(*super::spectrum::REF_DB_RANGE.start(), *super::spectrum::REF_DB_RANGE.end());",
                 "let was_auto = std::mem::replace(auto, false);",
                 "super::spectrum::ViewChanges { ref_db: true, auto_ref: was_auto, ..Default::default() }",
+            ][..]),
+            ("fn midi_set_range(", &[
+                "if rx2 { &mut self.rx2_spectrum_range_db } else { &mut self.spectrum_range_db };",
+                "*r = range_db.clamp(*super::spectrum::RANGE_DB_RANGE.start(), *super::spectrum::RANGE_DB_RANGE.end());",
+                "super::spectrum::ViewChanges { range_db: true, ..Default::default() }",
             ][..]),
             ("fn midi_set_contrast(", &[
                 "if rx2 { &mut self.rx2_waterfall_contrast } else { &mut self.waterfall_contrast };",

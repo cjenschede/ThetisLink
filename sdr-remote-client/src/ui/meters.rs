@@ -2,10 +2,13 @@
 
 use super::*;
 
+pub(crate) use sdr_remote_logic::radio_state::METER_FULL_WATTS;
+use sdr_remote_core::s_meter::scale;
+
 /// `value`/`peak_value` carry dBm in RX mode and watts in TX mode (the same
 /// disambiguation used on the wire - see `SmeterPacket` and the `transmitting`
-/// / `other_tx` booleans here). The widget owns all dBm-to-display math via
-/// `sdr_remote_core::dbm_to_display`.
+/// / `other_tx` booleans here). Where a level lies on the bar, and its marks, come from
+/// `sdr_remote_core::s_meter::scale`, as on a panel's strip.
 pub(crate) fn smeter_bar(ui: &mut egui::Ui, value: f32, peak_value: f32, transmitting: bool, other_tx: bool, swr_x100: u16) -> egui::Rect {
     smeter_bar_sized(ui, value, peak_value, transmitting, other_tx, false, swr_x100)
 }
@@ -35,14 +38,14 @@ pub(crate) fn smeter_bar_sized(ui: &mut egui::Ui, value: f32, peak_value: f32, t
 
     if other_tx {
         let watts = value;
-        let frac = (watts / 100.0).clamp(0.0, 1.0);
+        let frac = (watts / METER_FULL_WATTS).clamp(0.0, 1.0);
         let fill_rect = egui::Rect::from_min_size(bar_rect.min, Vec2::new(bar_rect.width() * frac, bar_h));
         painter.rect_filled(fill_rect, 2.0, Color32::from_rgb(204, 119, 0));
         painter.text(bar_rect.center(), egui::Align2::CENTER_CENTER,
             format!("TX in use  {:.0} W", watts), egui::FontId::proportional(if is_popout { 16.0 } else { 11.0 }), Color32::WHITE);
     } else if transmitting {
         let watts = value;
-        let frac = (watts / 100.0).clamp(0.0, 1.0);
+        let frac = (watts / METER_FULL_WATTS).clamp(0.0, 1.0);
         let fill_rect = egui::Rect::from_min_size(bar_rect.min, Vec2::new(bar_rect.width() * frac, bar_h));
         painter.rect_filled(fill_rect, 2.0, Color32::from_rgb(220, 30, 30));
 
@@ -72,10 +75,9 @@ pub(crate) fn smeter_bar_sized(ui: &mut egui::Ui, value: f32, peak_value: f32, t
     } else {
         // RX S-meter bar - `value` and `peak_value` are dBm.
         let dbm = value;
-        let raw_for_arc = sdr_remote_core::dbm_to_display(dbm) as f32;
-        let frac = (raw_for_arc / 228.0).clamp(0.0, 1.0);
+        let frac = scale::share_of_dbm(dbm);
         let fill_width = bar_rect.width() * frac;
-        let s9_frac = 108.0 / 228.0;
+        let s9_frac = scale::S9_SHARE;
         if frac <= s9_frac {
             painter.rect_filled(
                 egui::Rect::from_min_size(bar_rect.min, Vec2::new(fill_width, bar_h)),
@@ -92,8 +94,7 @@ pub(crate) fn smeter_bar_sized(ui: &mut egui::Ui, value: f32, peak_value: f32, t
 
         // Peak hold needle - peak is also dBm.
         if peak_value > dbm {
-            let peak_raw = sdr_remote_core::dbm_to_display(peak_value) as f32;
-            let peak_frac = (peak_raw / 228.0).clamp(0.0, 1.0);
+            let peak_frac = scale::share_of_dbm(peak_value);
             let peak_x = bar_rect.min.x + bar_rect.width() * peak_frac;
             painter.line_segment(
                 [egui::pos2(peak_x, bar_rect.min.y), egui::pos2(peak_x, bar_rect.max.y)],
@@ -102,33 +103,7 @@ pub(crate) fn smeter_bar_sized(ui: &mut egui::Ui, value: f32, peak_value: f32, t
 
         // Scale: tick marks outside bar, S-units above, dB-over below
         let tick_font = egui::FontId::proportional(if is_popout { 13.0 } else { 9.0 });
-        for s in 1..=9 {
-            let x = bar_rect.min.x + bar_rect.width() * (s as f32 * 12.0 / 228.0);
-            // Tick marks in label zones (outside bar)
-            painter.line_segment(
-                [egui::pos2(x, top_label.max.y - 3.0), egui::pos2(x, top_label.max.y)],
-                egui::Stroke::new(1.0, Color32::GRAY));
-            painter.line_segment(
-                [egui::pos2(x, bottom_label.min.y), egui::pos2(x, bottom_label.min.y + 3.0)],
-                egui::Stroke::new(1.0, Color32::GRAY));
-            // S-unit labels above bar
-            painter.text(egui::pos2(x, top_label.min.y), egui::Align2::CENTER_TOP,
-                format!("{}", s), tick_font.clone(), Color32::GRAY);
-        }
-        for db_over in (10..=60).step_by(10) {
-            let raw = 108.0 + db_over as f32 * 2.0;
-            let x = bar_rect.min.x + bar_rect.width() * (raw / 228.0);
-            // Tick marks in label zones (outside bar)
-            painter.line_segment(
-                [egui::pos2(x, top_label.max.y - 3.0), egui::pos2(x, top_label.max.y)],
-                egui::Stroke::new(1.0, Color32::from_rgb(200, 100, 100)));
-            painter.line_segment(
-                [egui::pos2(x, bottom_label.min.y), egui::pos2(x, bottom_label.min.y + 3.0)],
-                egui::Stroke::new(1.0, Color32::from_rgb(200, 100, 100)));
-            // dB-over labels below bar
-            painter.text(egui::pos2(x, bottom_label.max.y), egui::Align2::CENTER_BOTTOM,
-                format!("+{}", db_over), tick_font.clone(), Color32::from_rgb(200, 100, 100));
-        }
+        scale_marks(painter, bar_rect, top_label, bottom_label, tick_font);
 
         // S-value text on the bar - the one rule for every meter (build 218).
         let s_text = sdr_remote_core::s_meter::text(dbm);
@@ -142,6 +117,23 @@ pub(crate) fn smeter_bar_sized(ui: &mut egui::Ui, value: f32, peak_value: f32, t
 /// The Yaesu CAT S-meter value in dBm, for the shared analog meter; lives in
 /// core since build 218, next to the S reading it feeds.
 pub(crate) use sdr_remote_core::s_meter::yaesu_raw_to_dbm;
+
+/// The marks of a bar S-meter (`s_meter::scale`, the one scale): short lines just outside the
+/// bar, the S units above it in grey and the dB over S9 under it in red.
+fn scale_marks(painter: &egui::Painter, bar_rect: egui::Rect, top_label: egui::Rect, bottom_label: egui::Rect, font: egui::FontId) {
+    for t in scale::ticks() {
+        let x = bar_rect.min.x + bar_rect.width() * t.share;
+        let colour = if t.over_s9 { Color32::from_rgb(200, 100, 100) } else { Color32::GRAY };
+        painter.line_segment([egui::pos2(x, top_label.max.y - 3.0), egui::pos2(x, top_label.max.y)], egui::Stroke::new(1.0, colour));
+        painter.line_segment([egui::pos2(x, bottom_label.min.y), egui::pos2(x, bottom_label.min.y + 3.0)], egui::Stroke::new(1.0, colour));
+        let (at, align) = if t.over_s9 {
+            (egui::pos2(x, bottom_label.max.y), egui::Align2::CENTER_BOTTOM)
+        } else {
+            (egui::pos2(x, top_label.min.y), egui::Align2::CENTER_TOP)
+        };
+        painter.text(at, align, t.label, font.clone(), colour);
+    }
+}
 
 pub(crate) fn yaesu_smeter_bar(ui: &mut egui::Ui, raw: u16, peak_raw: u16) -> egui::Rect {
     let label_h = 12.0;
@@ -162,13 +154,11 @@ pub(crate) fn yaesu_smeter_bar(ui: &mut egui::Ui, raw: u16, peak_raw: u16) -> eg
 
     painter.rect_filled(bar_rect, 2.0, Color32::from_rgb(20, 20, 20));
 
-    let raw_value = raw as f32;
-    let raw_for_bar = raw_value.clamp(0.0, 228.0);
-    let frac = raw_for_bar / 228.0;
+    let frac = scale::share_of_display(raw as f32);
     let fill_width = bar_rect.width() * frac;
-    let s9_frac = 108.0 / 228.0;
+    let s9_frac = scale::S9_SHARE;
 
-    if raw_for_bar <= 108.0 {
+    if frac <= s9_frac {
         painter.rect_filled(
             egui::Rect::from_min_size(bar_rect.min, Vec2::new(fill_width, bar_h)),
             2.0,
@@ -191,55 +181,16 @@ pub(crate) fn yaesu_smeter_bar(ui: &mut egui::Ui, raw: u16, peak_raw: u16) -> eg
         );
     }
 
-    let peak_for_bar = (peak_raw as f32).clamp(0.0, 228.0);
-    if peak_for_bar > raw_for_bar {
-        let peak_x = bar_rect.min.x + bar_rect.width() * (peak_for_bar / 228.0);
+    let peak_frac = scale::share_of_display(peak_raw as f32);
+    if peak_frac > frac {
+        let peak_x = bar_rect.min.x + bar_rect.width() * peak_frac;
         painter.line_segment(
             [egui::pos2(peak_x, bar_rect.min.y), egui::pos2(peak_x, bar_rect.max.y)],
             egui::Stroke::new(2.0, Color32::YELLOW),
         );
     }
 
-    let tick_font = egui::FontId::proportional(9.0);
-    for s in 1..=9 {
-        let x = bar_rect.min.x + bar_rect.width() * (s as f32 * 12.0 / 228.0);
-        painter.line_segment(
-            [egui::pos2(x, top_label.max.y - 3.0), egui::pos2(x, top_label.max.y)],
-            egui::Stroke::new(1.0, Color32::GRAY),
-        );
-        painter.line_segment(
-            [egui::pos2(x, bottom_label.min.y), egui::pos2(x, bottom_label.min.y + 3.0)],
-            egui::Stroke::new(1.0, Color32::GRAY),
-        );
-        painter.text(
-            egui::pos2(x, top_label.min.y),
-            egui::Align2::CENTER_TOP,
-            format!("{}", s),
-            tick_font.clone(),
-            Color32::GRAY,
-        );
-    }
-
-    for db_over in (10..=60).step_by(10) {
-        let tick_raw = 108.0 + db_over as f32 * 2.0;
-        let x = bar_rect.min.x + bar_rect.width() * (tick_raw / 228.0);
-        let tick_color = Color32::from_rgb(200, 100, 100);
-        painter.line_segment(
-            [egui::pos2(x, top_label.max.y - 3.0), egui::pos2(x, top_label.max.y)],
-            egui::Stroke::new(1.0, tick_color),
-        );
-        painter.line_segment(
-            [egui::pos2(x, bottom_label.min.y), egui::pos2(x, bottom_label.min.y + 3.0)],
-            egui::Stroke::new(1.0, tick_color),
-        );
-        painter.text(
-            egui::pos2(x, bottom_label.max.y),
-            egui::Align2::CENTER_BOTTOM,
-            format!("+{}", db_over),
-            tick_font.clone(),
-            tick_color,
-        );
-    }
+    scale_marks(painter, bar_rect, top_label, bottom_label, egui::FontId::proportional(9.0));
 
     let text = sdr_remote_core::s_meter::text(yaesu_raw_to_dbm(raw));
     painter.text(
@@ -310,7 +261,7 @@ pub(crate) fn smeter_analog_sized(ui: &mut egui::Ui, value: f32, peak_value: f32
 
     let (is_tx, frac) = if other_tx || transmitting {
         let watts = value;
-        (true, (watts / 100.0).clamp(0.0, 1.0))
+        (true, (watts / METER_FULL_WATTS).clamp(0.0, 1.0))
     } else {
         let raw = sdr_remote_core::dbm_to_display(value) as f32;
         (false, (raw / 228.0).clamp(0.0, 1.0))
@@ -403,4 +354,21 @@ pub(crate) fn smeter_analog_sized(ui: &mut egui::Ui, value: f32, peak_value: f32
     painter.circle_filled(center, 4.0 * scale, needle_color);
 
     rect
+}
+
+#[cfg(test)]
+mod scale_tests {
+    /// Both bar S-meters of the desktop draw the one scale (`s_meter::scale`): its marks, and S9
+    /// where it puts it; neither has the display scale's numbers of its own any more.
+    #[test]
+    fn both_bars_draw_the_one_scale() {
+        let src = include_str!("meters.rs");
+        for name in ["fn smeter_bar_sized", "fn yaesu_smeter_bar"] {
+            let from = src.find(name).unwrap();
+            let body = &src[from..from + src[from..].find("\n}\n").unwrap()];
+            assert_eq!(body.matches("scale_marks(painter").count(), 1, "{name}: draws the marks");
+            assert!(body.contains("scale::S9_SHARE"), "{name}: S9 from the scale");
+            assert!(!body.contains("228") && !body.contains("108.0"), "{name}: no number of its own");
+        }
+    }
 }

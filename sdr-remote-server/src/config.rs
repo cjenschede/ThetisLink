@@ -293,6 +293,12 @@ pub struct ServerConfig {
     /// safety-net for Thetis-direct PTT (spacebar) and is independent
     /// of the power-cap drive-down mechanism.
     pub amplitec_tx_blocked: [bool; 6],
+    /// Which radio hangs on the Amplitec's port B (`crate::amplitec_b`): 0 = RX2 of the SDR,
+    /// 1 = Yaesu 1, 2 = Yaesu 2 (slots, not models). Port A is always the SDR.
+    pub amplitec_b_radio: u8,
+    /// The power a Yaesu on port B tunes its StockCorner with, in watts (`crate::yaesu::tune_carrier`):
+    /// clamped to 5 and to what the band and head take.
+    pub amplitec_tune_watts: u8,
     /// Show Amplitec control window on start.
     pub show_amplitec_window: bool,
     /// Per-slot StockCorner tuner configuration. Index 0 = tuner 1, index 1 =
@@ -511,6 +517,8 @@ impl Default for ServerConfig {
             amplitec_labels: default_labels("Ant"),
             amplitec_max_w: [None; 6],
             amplitec_tx_blocked: [false; 6],
+            amplitec_b_radio: 0,
+            amplitec_tune_watts: crate::yaesu::tune_carrier::DEFAULT_TUNE_WATTS,
             show_amplitec_window: true,
             tuners: Vec::new(),
             show_tuner_window: true,
@@ -827,6 +835,47 @@ pub fn load() -> ServerConfig {
     load_unlocked().0
 }
 
+/// The config as the screen shows it, every frame: read from the file once, and again only after this
+/// process tried to write it (`save_unlocked` counts every attempt, also one that failed). A change made to the file by hand while the
+/// server runs is therefore shown only after the server's own next write; Save & Start overwrites such a
+/// change anyway. A read that failed is not kept, so the next frame reads again.
+pub fn load_for_the_screen() -> ServerConfig {
+    thread_local! {
+        static SEEN: std::cell::RefCell<Option<(u64, ServerConfig)>> = const { std::cell::RefCell::new(None) };
+    }
+    SEEN.with(|seen| {
+        screen_copy(&mut seen.borrow_mut(), &WRITES, || {
+            #[cfg(test)]
+            SCREEN_READS.with(|n| n.set(n.get() + 1));
+            let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            load_unlocked()
+        })
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often `load_for_the_screen` read the file on this thread.
+    static SCREEN_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The copy kept while no write came after it; read again (`read`) otherwise, and kept only if the read
+/// worked. The count is taken before the read, so a write during it reads again next time.
+fn screen_copy(seen: &mut Option<(u64, ServerConfig)>, writes: &std::sync::atomic::AtomicU64, read: impl FnOnce() -> (ServerConfig, bool)) -> ServerConfig {
+    let written = writes.load(Ordering::Acquire);
+    if let Some((at, config)) = seen.as_ref() {
+        if *at == written {
+            return config.clone();
+        }
+    }
+    let (config, worked) = read();
+    *seen = if worked { Some((written, config.clone())) } else { None };
+    config
+}
+
+/// The writes of the file by this process (`load_for_the_screen`).
+static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Where a loaded config came from. The three are kept apart because two of
 /// them look identical from the outside and are not the same thing at all.
 #[derive(Debug, PartialEq, Eq)]
@@ -1074,6 +1123,15 @@ pub(crate) fn parse_conf(contents: &str) -> ServerConfig {
                         if idx >= 1 && idx <= 6 {
                             config.amplitec_labels[idx - 1] = value.trim().to_string();
                         }
+                    }
+                }
+                // Before the old `amplitec_bN` keys below, which would swallow it.
+                "amplitec_b_radio" => {
+                    config.amplitec_b_radio = crate::amplitec_b::b_radio_from_config(value);
+                }
+                "amplitec_tune_watts" => {
+                    if let Ok(w) = value.trim().parse::<u8>() {
+                        config.amplitec_tune_watts = w.clamp(5, 100);
                     }
                 }
                 k if k.starts_with("amplitec_b") => {
@@ -1649,7 +1707,9 @@ fn save_unlocked(config: &ServerConfig) -> bool {
         );
         return false;
     }
-    match fs::write(&path, render_conf(config)) {
+    let written = fs::write(&path, render_conf(config));
+    WRITES.fetch_add(1, Ordering::Release);
+    match written {
         Ok(()) => true,
         // Said, so a field log has the reason and not only "not saved".
         Err(e) => {
@@ -1795,6 +1855,8 @@ pub(crate) fn render_conf(config: &ServerConfig) -> String {
             config.amplitec_tx_blocked[i]
         ));
     }
+    contents.push_str(&format!("amplitec_b_radio={}\n", config.amplitec_b_radio));
+    contents.push_str(&format!("amplitec_tune_watts={}\n", config.amplitec_tune_watts));
     if let Some(pos) = config.tuner_window_pos {
         contents.push_str(&format!("tuner_pos_x={}\ntuner_pos_y={}\n", pos[0], pos[1]));
     }
@@ -2068,6 +2130,88 @@ pub fn direct_connections(config: &ServerConfig) -> sdr_remote_quic::Direct {
         sdr_remote_quic::Direct::RelayOnly
     } else {
         sdr_remote_quic::Direct::Allowed
+    }
+}
+
+#[cfg(test)]
+mod screen_copy_tests {
+    use super::*;
+
+    /// The screen's copy of the file is read once, and again after a write; a read that failed is
+    /// not kept. Twice.
+    #[test]
+    fn the_screen_reads_the_file_once_per_write() {
+        let writes = std::sync::atomic::AtomicU64::new(0);
+        let mut seen = None;
+        let reads = std::cell::Cell::new(0);
+        let read = |worked: bool| {
+            let reads = &reads;
+            move || {
+                reads.set(reads.get() + 1);
+                (ServerConfig::default(), worked)
+            }
+        };
+        for pass in 0..2 {
+            writes.fetch_add(1, Ordering::Release);
+            let before = reads.get();
+            screen_copy(&mut seen, &writes, read(true));
+            screen_copy(&mut seen, &writes, read(true));
+            assert_eq!(reads.get(), before + 1, "pass {pass}: one read for two frames");
+            writes.fetch_add(1, Ordering::Release);
+            screen_copy(&mut seen, &writes, read(true));
+            assert_eq!(reads.get(), before + 2, "pass {pass}: read again after a write");
+            writes.fetch_add(1, Ordering::Release);
+            screen_copy(&mut seen, &writes, read(false));
+            screen_copy(&mut seen, &writes, read(true));
+            assert_eq!(reads.get(), before + 4, "pass {pass}: a failed read is not kept");
+            // A write while the file is read: the count was taken before, so the next frame reads again.
+            let during = || {
+                reads.set(reads.get() + 1);
+                writes.fetch_add(1, Ordering::Release);
+                (ServerConfig::default(), true)
+            };
+            writes.fetch_add(1, Ordering::Release);
+            screen_copy(&mut seen, &writes, during);
+            screen_copy(&mut seen, &writes, read(true));
+            screen_copy(&mut seen, &writes, read(true));
+            assert_eq!(reads.get(), before + 6, "pass {pass}: a write during the read reads again, once");
+        }
+        // The screen's own function, on a thread of its own (its copy is per thread): it reads the
+        // file through the copy, and a counted write makes it read again. Twice. It only reads (the
+        // conf beside the test's executable, if there is one).
+        std::thread::spawn(|| {
+            for pass in 0..2 {
+                let before = SCREEN_READS.with(|n| n.get());
+                WRITES.fetch_add(1, Ordering::Release);
+                load_for_the_screen();
+                load_for_the_screen();
+                assert_eq!(SCREEN_READS.with(|n| n.get()), before + 1, "pass {pass}: the screen reads once for two frames");
+                WRITES.fetch_add(1, Ordering::Release);
+                load_for_the_screen();
+                assert_eq!(SCREEN_READS.with(|n| n.get()), before + 2, "pass {pass}: and again after a write");
+            }
+        })
+        .join()
+        .unwrap();
+        // Every write of the file is counted, and every reader in the drawing uses the copy. Only two
+        // read the file themselves, and neither while drawing a frame: the model probe once per slot,
+        // and adding a board on its click. Over every file of the window but the two that read it on
+        // an event (`startup.rs` at Save & Start, `arranger.rs` at a window that moved or closed).
+        let config = sdr_remote_core::source_text::production_code(include_str!("config.rs"));
+        assert_eq!(config.matches("fs::write(").count(), 1, "one place writes the file");
+        assert_eq!(config.matches("let written = fs::write(&path, render_conf(config));\n    WRITES.fetch_add(1, Ordering::Release);").count(), 1, "and counts it");
+        use sdr_remote_core::source_text::{production_code, without_line_comments};
+        let mut files = Vec::new();
+        sdr_remote_core::source_text::rust_files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui"), &mut files);
+        assert!(files.len() > 10, "the whole window read");
+        let frame: String = files
+            .iter()
+            .filter(|f| !f.ends_with("startup.rs") && !f.ends_with("arranger.rs"))
+            .map(|f| without_line_comments(&production_code(&std::fs::read_to_string(f).unwrap())))
+            .collect();
+        assert_eq!(frame.matches("config::load()").count(), 2, "not while drawing a frame: the model probe once per slot, and adding a board on its click");
+        assert_eq!(frame.matches("let cfg = crate::config::load();\n        let baud = ").count() + frame.matches("let cfg_snap = crate::config::load();").count(), 2, "and those are the two");
+        assert_eq!(frame.matches("config::load_for_the_screen()").count(), 11, "the label mirror, the tuner rows, the bridges' fold and its rows");
     }
 }
 
@@ -2404,6 +2548,38 @@ yaesu2_audio_channel=1
         };
         assert_eq!(line_of("yaesu_memory_write_ack"), "yaesu_memory_write_ack=true");
         assert_eq!(line_of("yaesu2_memory_write_ack"), "yaesu2_memory_write_ack=false");
+    }
+
+    /// The radio on Amplitec port B is written and read back, each of the three; anything else
+    /// in the file is RX2, and so is a file without the key.
+    #[test]
+    fn the_radio_on_port_b_is_saved_and_read() {
+        for b_radio in 0..=2u8 {
+            let mut c = ServerConfig::default();
+            c.amplitec_b_radio = b_radio;
+            let text = render_conf(&c);
+            assert!(text.contains(&format!("\namplitec_b_radio={b_radio}\n")), "{b_radio} written");
+            assert_eq!(parse_conf(&text).amplitec_b_radio, b_radio, "{b_radio} read back");
+        }
+        assert_eq!(parse_conf("amplitec_b_radio=7\n").amplitec_b_radio, 0);
+        assert_eq!(parse_conf("autostart=true\n").amplitec_b_radio, 0);
+    }
+
+    /// The tune power of a Yaesu on port B is written and read back; a file without it has the
+    /// default, and a value out of range is clamped.
+    #[test]
+    fn the_tune_power_is_saved_and_read() {
+        for w in [5u8, 12, 50] {
+            let mut c = ServerConfig::default();
+            c.amplitec_tune_watts = w;
+            let text = render_conf(&c);
+            assert!(text.contains(&format!("\namplitec_tune_watts={w}\n")), "{w} written");
+            assert_eq!(parse_conf(&text).amplitec_tune_watts, w, "{w} read back");
+        }
+        assert_eq!(parse_conf("autostart=true\n").amplitec_tune_watts, 12);
+        assert_eq!(parse_conf("amplitec_tune_watts=1\n").amplitec_tune_watts, 5);
+        assert_eq!(parse_conf("amplitec_tune_watts=200\n").amplitec_tune_watts, 100);
+        assert_eq!(parse_conf("amplitec_tune_watts=x\n").amplitec_tune_watts, 12);
     }
 
     /// The lead is no setting since build 294: a conf

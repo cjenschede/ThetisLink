@@ -6,7 +6,7 @@ use cpal::Stream;
 use log::{info, warn};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::HeapRb;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use sdr_remote_core::DEVICE_SAMPLE_RATE;
@@ -30,6 +30,11 @@ pub fn list_input_devices() -> Vec<String> {
         }
     }
     names
+}
+
+/// Both lists, inputs and outputs: what the audio settings ask on their own thread.
+pub fn list_devices() -> (Vec<String>, Vec<String>) {
+    (list_input_devices(), list_output_devices())
 }
 
 /// List available output (playback) device names
@@ -135,6 +140,9 @@ pub struct ClientAudio {
     pa_drive_alarm: Arc<AtomicU32>,
     /// The press let go with the session (build 253): armed once, plays out.
     ptt_dropped_alarm: Arc<AtomicU32>,
+    /// Microphone samples the capture ring had no room for (waarborg 11):
+    /// counted in the callback, said by the engine.
+    capture_dropped: Arc<AtomicU64>,
     /// The CW sidetone, keyed by the paddle reader and mixed in the playback
     /// callback - also while muted for transmit, which is when it is keyed.
     sidetone: Arc<Sidetone>,
@@ -195,6 +203,7 @@ impl ClientAudio {
             swr_alarm,
             pa_drive_alarm,
             ptt_dropped_alarm,
+            capture_dropped: Arc::new(AtomicU64::new(0)),
             sidetone,
             capture_gate_delay_samples,
             missing_input: None,
@@ -331,6 +340,7 @@ impl ClientAudio {
         let err_flag = self.audio_error.clone();
         let gate = self.capture_gate.clone();
         let gate_delay_samples = self.capture_gate_delay_samples.clone();
+        let capture_dropped = self.capture_dropped.clone();
         // Per-callback state for the post-keyup gate-delay (mirrors the Android path):
         // when the gate opens we discard `gate_delay_remaining` mono samples so the
         // speaker/chassis switch-on spike decays before mic audio reaches TX.
@@ -370,7 +380,11 @@ impl ClientAudio {
                         return;
                     }
 
-                    capture_producer.push_slice(out);
+                    // What did not fit is counted, not logged: this is the audio thread.
+                    let pushed = capture_producer.push_slice(out);
+                    if pushed < out.len() {
+                        capture_dropped.fetch_add((out.len() - pushed) as u64, Ordering::Relaxed);
+                    }
                 },
                 move |err| {
                     log::error!("client capture error: {} (further errors of this stream are not logged)", err);
@@ -556,6 +570,10 @@ impl sdr_remote_logic::audio::AudioBackend for ClientAudio {
 
     fn write_playback_stereo(&mut self, left: &[f32], right: &[f32]) -> usize {
         ClientAudio::write_playback_stereo(self, left, right)
+    }
+
+    fn capture_dropped(&self) -> u64 {
+        self.capture_dropped.load(Ordering::Relaxed)
     }
 
     fn missing_input(&self) -> Option<String> {

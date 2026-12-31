@@ -67,8 +67,8 @@ import com.sdrremote.ui.components.SpectrumControls
 import com.sdrremote.ui.components.SpectrumPlot
 import com.sdrremote.ui.components.VolumeControls
 import com.sdrremote.ui.components.WaterfallView
-import com.sdrremote.ui.components.parseTxProfiles
 import com.sdrremote.viewmodel.SdrViewModel
+import com.sdrremote.viewmodel.YAESU_DEVICE_TAB
 import com.sdrremote.R
 import uniffi.sdr_remote.version
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -82,6 +82,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.exp
+import kotlin.math.min
+import kotlin.math.roundToInt
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 
 // Logarithmic volume mapping (0.001..3.0, allows boost up to 300%)
 private const val LOG_VOL_MIN = 0.001f
@@ -92,6 +97,32 @@ private fun volToSlider(v: Float): Float {
 }
 private fun sliderToVol(s: Float): Float {
     return exp(ln(LOG_VOL_MIN) + s * (ln(LOG_VOL_MAX) - ln(LOG_VOL_MIN)))
+}
+
+// The volume as a percentage the way the panels and the desktop show it: the position on the
+// log scale from LOG_VOL_MIN to 1 (a gain of 1 is 100 %), going on the same way above 1, so the
+// end of this slider (3x) is about 116 %. The same rule as volume_percent in the desktop client
+// (radio_state.rs); the app has no Kotlin tests, so the two are kept alike by hand.
+private fun volumePercent(v: Float): Int =
+    (ln(v.coerceAtLeast(LOG_VOL_MIN) / LOG_VOL_MIN) / ln(1f / LOG_VOL_MIN) * 100f).roundToInt()
+
+// The track of the volume slider: blue up to the knob, the part above 100 % (a gain over 1) red.
+@Composable
+private fun VolumeTrack(position: Float) {
+    val active = MaterialTheme.colorScheme.primary
+    val inactive = MaterialTheme.colorScheme.surfaceVariant
+    val over = Color(0xFFF44336)
+    val unity = volToSlider(1f)
+    Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+        val y = size.height / 2
+        val w = size.width
+        val stroke = size.height
+        drawLine(inactive, Offset(0f, y), Offset(w, y), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(active, Offset(0f, y), Offset(w * min(position, unity), y), strokeWidth = stroke, cap = StrokeCap.Round)
+        if (position > unity) {
+            drawLine(over, Offset(w * unity, y), Offset(w * position, y), strokeWidth = stroke, cap = StrokeCap.Round)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,6 +149,9 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
     // and with it the one request for location - "relay only" and "force TCP".
     // Null outside the mode, and the statistics block draws none of them.
     val developerMode by viewModel.developerMode.collectAsStateWithLifecycle()
+    val panelFileStatus by viewModel.panelFileStatus.collectAsStateWithLifecycle()
+    val panelEncoderHz by viewModel.panelEncoderHz.collectAsStateWithLifecycle()
+    val panelIconStatus by viewModel.panelIconStatus.collectAsStateWithLifecycle()
     val devMeasurement: ((Boolean) -> Unit)? = if (developerMode) onMeasurement else null
     val devRelayOnly: ((Boolean) -> Unit)? = if (developerMode) { { on: Boolean -> viewModel.setRelayOnly(on) } } else null
     val devForceTcp: ((Boolean) -> Unit)? = if (developerMode) { { on: Boolean -> viewModel.setForceTcp(on) } } else null
@@ -134,6 +168,9 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
     LaunchedEffect(state.connected) {
         if (state.connected) WizardPrefs.markSuccessful(context)
     }
+    // Whichever way it opens or closes - the button, the first run, Skip, Finish, or the
+    // system bringing it back - the model hears of it.
+    LaunchedEffect(wizardActive) { viewModel.setWizardShown(wizardActive) }
     if (wizardActive) {
         ConnectWizard(
             initialServer = prefs.getString("server_addr", "") ?: "",
@@ -213,12 +250,6 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
     // AGC state - loaded from SharedPreferences, persists across restarts
     var agcEnabled by rememberSaveable { mutableStateOf(LocalAudioPrefs.agcEnabled(prefs)) }
 
-    // TX profiles from SharedPreferences
-    var txProfilesStr by rememberSaveable {
-        mutableStateOf(prefs.getString("tx_profiles", "21:Normaal,25:Remote") ?: "")
-    }
-    val txProfiles = remember(txProfilesStr) { parseTxProfiles(txProfilesStr) }
-
     // Sync RX volume slider with Thetis value (server broadcasts ZZLA)
     // Skip in Yaesu mode to prevent Thetis audio from re-activating
     // What Thetis says the volume is, or null while that is not known or in
@@ -238,14 +269,13 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
     var spectrumEnabled by rememberSaveable { mutableStateOf(prefs.getBoolean("spectrum_enabled", false)) }
     // The live buffer view under its own button, remembered like the spectrum's.
     var bufferViewShown by rememberSaveable { mutableStateOf(prefs.getBoolean("buffer_view_shown", false)) }
-    val spectrumZoomState = rememberSaveable { mutableFloatStateOf(prefs.getFloat("spectrum_zoom", 20f)) }
-    val spectrumPanState = rememberSaveable { mutableFloatStateOf(prefs.getFloat("spectrum_pan", 0f)) }
-    val spectrumRefState = rememberSaveable { mutableFloatStateOf(prefs.getFloat("spectrum_ref", -30f)) }
-    val spectrumRangeState = rememberSaveable { mutableFloatStateOf(prefs.getFloat("spectrum_range", 70f)) }
-    val waterfallContrastState = rememberSaveable { mutableFloatStateOf(prefs.getFloat("waterfall_contrast", 1f)) }
-    // TL2-1 ctun-auto-recenter setup tick box "Allow zoom below 2x".
-    // Off by default (zoom-min 2x; free of smear, guaranteed by the auto-recenter feature).
-    val allowZoomBelow2xState = rememberSaveable { mutableStateOf(prefs.getBoolean("allow_zoom_below_2x", false)) }
+    // RX1's view lives in the ViewModel, where the panels' knobs set it too.
+    val spectrumZoomState = viewModel.spectrumZoomState
+    val spectrumPanState = viewModel.spectrumPanState
+    val spectrumRefState = viewModel.spectrumRefState
+    val spectrumRangeState = viewModel.spectrumRangeState
+    val waterfallContrastState = viewModel.waterfallContrastState
+    val allowZoomBelow2xState = viewModel.allowZoomBelow2xState
     // S-meter source: 0=Sig, 1=Avg (default), 2=MaxBin. Same choice for RX1+RX2.
     val smeterSourceState = rememberSaveable { mutableStateOf(prefs.getInt("smeter_source", 1)) }
     val waterfallRingBuffer = remember { com.sdrremote.ui.components.WaterfallRingBuffer(100) }
@@ -283,7 +313,7 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
     }
 
     // Auto ref level
-    var autoRefEnabled by rememberSaveable { mutableStateOf(prefs.getBoolean("auto_ref_enabled", true)) }
+    var autoRefEnabled by viewModel.autoRefEnabledState
     var autoRefValue by remember { mutableFloatStateOf(spectrumRefState.floatValue) }
     var autoRefFrames by remember { mutableIntStateOf(0) }
     var autoRefInitialized by remember { mutableStateOf(false) }
@@ -338,7 +368,8 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
     // Per-band WF contrast tracking - runs on frequency change
     val freqHz = state.frequencyHz
     LaunchedEffect(freqHz) {
-        val newBand = freqToBand(freqHz)
+        // The one band table of the desktop and the server (`band_plan`).
+        val newBand = uniffi.sdr_remote.bandOf(freqHz.toULong())
         if (newBand != currentBand) {
             // Save current contrast for old band
             currentBand?.let { old ->
@@ -456,8 +487,7 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         viewModel.pttDown(uniffi.sdr_remote.PttSource.MIDI)
                     }
                     com.sdrremote.service.MidiAction.NrToggle -> if (pressed) {
-                        val newVal = if (state.nrLevel >= 4) 0 else state.nrLevel + 1
-                        viewModel.setControl(0x04, newVal)
+                        viewModel.setControl(0x04, state.nrNext)
                     }
                     com.sdrremote.service.MidiAction.AnfToggle -> if (pressed) {
                         viewModel.setControl(0x05, if (state.anfOn) 0 else 1)
@@ -559,7 +589,6 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
             audioMode = routing.forceMode.ordinal,
             onAudioModeChange = { viewModel.setAudioMode(com.sdrremote.service.AudioRouting.Mode.entries[it]) },
             txProfileNames = state.txProfileNames,
-            onTxProfileChange = { viewModel.setControl(0x03, it) },
             smeterSource = smeterSourceState.value,
             onSmeterSourceChange = { src ->
                 smeterSourceState.value = src
@@ -596,6 +625,13 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                 }
             },
             onBlePick = { address -> blePtt?.connect(address) },
+            panelFileStatus = panelFileStatus,
+            onImportPanelFile = { uri -> viewModel.importPanelFile(uri) },
+            panelIconStatus = panelIconStatus,
+            onImportPanelIcons = { uri -> viewModel.importPanelIcons(uri) },
+            panelEncoderSteps = viewModel.panelEncoderSteps,
+            panelEncoderHz = panelEncoderHz,
+            onPanelEncoderStep = { hz -> viewModel.setPanelEncoderStep(hz) },
             onBleReconnect = {
                 val address = prefs.getString("ble_ptt_address", "") ?: ""
                 if (address.isNotBlank()) blePtt?.connect(address)
@@ -604,10 +640,10 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
             dxClusterAvailable = state.dxClusterAvailable,
             rogerThetisPresent = state.thetisConfigured,
             radioSoftwareName = state.radioSoftwareName,
-            rogerRadio1Present = state.yaesuConnected,
-            rogerRadio2Present = state.yaesu2Connected,
-            radio1Label = state.yaesuLabel,
-            radio2Label = state.yaesu2Label,
+            rogerRadio1Present = state.yaesu.yaesuConnected,
+            rogerRadio2Present = state.yaesu.yaesu2Connected,
+            radio1Label = state.yaesu.yaesuLabel,
+            radio2Label = state.yaesu.yaesu2Label,
             onDxSpotsEnabledChange = { viewModel.setDxSpotsEnabled(it) },
             onRogerChange = { f, v, ms, fm, t, r1, r2 ->
                 viewModel.setRogerBeep(f, v, ms, fm, t, r1, r2)
@@ -727,9 +763,10 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
     // freq across an Amplitec switch. The button colour below reads the
     // server-broadcast tunerState directly.
 
-    var showDevices by rememberSaveable { mutableStateOf(false) }
-    var showChat by rememberSaveable { mutableStateOf(false) }
-    var deviceSubTab by rememberSaveable { mutableIntStateOf(0) }
+    // The tabs live in the ViewModel, where the panels' window keys set them too.
+    var showDevices by viewModel.showDevicesState
+    var showChat by viewModel.showChatState
+    var deviceSubTab by viewModel.deviceSubTabState
 
     // The chat lives on the relay, so a station without one has no chat at all -
     // and most stations will not have one. The tab is therefore only offered to
@@ -777,7 +814,7 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
     // Data saving: subscribe to the Yaesu radios only while the Yaesu window is open
     // (devices screen visible and Yaesu tab (id 6) selected). Outside this window
     // only an actively listened radio stays subscribed (see ViewModel.updateYaesuSubscriptions).
-    val yaesuWindowOpen = showDevices && !showChat && deviceSubTab == 6
+    val yaesuWindowOpen = showDevices && !showChat && deviceSubTab == YAESU_DEVICE_TAB
     LaunchedEffect(yaesuWindowOpen) {
         viewModel.setYaesuWindowOpen(yaesuWindowOpen)
     }
@@ -1038,8 +1075,8 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                 item {
                     // Determine active PA power for status bar
                     val paForwardW = when {
-                        state.rf2kConnected && state.rf2kOperate -> state.rf2kForwardW
-                        state.speConnected -> state.spePowerW
+                        state.rf2kConnected && state.rf2kOperate -> state.rf2kHeldPowerW
+                        state.speConnected -> state.speHeldPowerW
                         else -> 0
                     }
                     val paMaxW = when {
@@ -1134,9 +1171,10 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                             // Yaesu panel: the Yaesu TX level, not the Thetis capture
                             // level - the playback meter next to it already picks the
                             // Yaesu side, this one did not.
-                            captureLevel = state.yaesuMicLevel,
+                            captureLevel = state.yaesu.yaesuMicLevel,
                             micInputClip = state.micInputClip,
                             playbackLevel = if (state.selectedRadio == 1) state.playbackLevelYaesu2 else state.playbackLevelYaesu,
+                            session = state.sessionGeneration,
                             serverBuildDiffers = state.serverBuildDiffers,
                             serverBuild = state.serverBuild,
                             rttMs = state.rttMs,
@@ -1144,12 +1182,12 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                             bufferDepth = state.bufferDepth,
                             lossPercent = state.lossPercent,
                             rxPackets = state.rxPackets,
-                            yaesuAudioPackets = state.yaesuAudioPackets,
-                            yaesuJitterMs = state.yaesuJitterMs,
-                            yaesuBufferDepth = state.yaesuBufferDepth,
-                            yaesu2AudioPackets = state.yaesu2AudioPackets,
-                            yaesu2JitterMs = state.yaesu2JitterMs,
-                            yaesu2BufferDepth = state.yaesu2BufferDepth,
+                            yaesuAudioPackets = state.yaesu.yaesuAudioPackets,
+                            yaesuJitterMs = state.yaesu.yaesuJitterMs,
+                            yaesuBufferDepth = state.yaesu.yaesuBufferDepth,
+                            yaesu2AudioPackets = state.yaesu.yaesu2AudioPackets,
+                            yaesu2JitterMs = state.yaesu.yaesu2JitterMs,
+                            yaesu2BufferDepth = state.yaesu.yaesu2BufferDepth,
                             vrx1AudioPackets = state.vrx1AudioPackets,
                             vrx1JitterMs = state.vrx1JitterMs,
                             vrx1BufferDepth = state.vrx1BufferDepth,
@@ -1159,8 +1197,8 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                             downKbps = state.downKbps,
                             upKbps = state.upKbps,
                             showThetisAudio = false,
-                            yaesu1Visible = state.selectedRadio == 0 && state.yaesuConnected,
-                            yaesu2Visible = state.selectedRadio == 1 && state.yaesu2Connected,
+                            yaesu1Visible = state.selectedRadio == 0 && state.yaesu.yaesuConnected,
+                            yaesu2Visible = state.selectedRadio == 1 && state.yaesu.yaesu2Connected,
                             measurementFile = state.measurementFile,
                             onMeasurement = devMeasurement,
                             relayOnly = state.relayOnly,
@@ -1179,6 +1217,7 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         mode = state.mode,
                         transmitting = state.meterTx,
                         otherTx = state.otherTx,
+                        session = state.sessionGeneration,
                         onFrequencyChange = { hz ->
                             pendingFreq = hz
                             viewModel.setFrequency(hz)
@@ -1371,6 +1410,8 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         thetisNotRunning = state.thetisNotRunning,
                         connected = state.connected,
                         nrLevel = state.nrLevel,
+                        nrText = state.nrText,
+                        nrNext = state.nrNext,
                         anfOn = state.anfOn,
                         nbLevel = state.nbLevel,
                         diversityEnabled = state.diversityEnabled,
@@ -1381,7 +1422,6 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         diversityAutonullResult = state.diversityAutonullResult,
                         agcEnabled = agcEnabled,
                         txProfile = state.txProfile,
-                        txProfiles = txProfiles,
                         serverTxProfileNames = state.txProfileNames,
                         driveLevel = state.driveLevel,
                         onControl = onControl,
@@ -1416,6 +1456,7 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         captureLevel = state.captureLevel,
                         micInputClip = state.micInputClip,
                         playbackLevel = state.playbackLevel,
+                        session = state.sessionGeneration,
                         serverBuildDiffers = state.serverBuildDiffers,
                         serverBuild = state.serverBuild,
                         rttMs = state.rttMs,
@@ -1423,12 +1464,12 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         bufferDepth = state.bufferDepth,
                         lossPercent = state.lossPercent,
                         rxPackets = state.rxPackets,
-                        yaesuAudioPackets = state.yaesuAudioPackets,
-                        yaesuJitterMs = state.yaesuJitterMs,
-                        yaesuBufferDepth = state.yaesuBufferDepth,
-                        yaesu2AudioPackets = state.yaesu2AudioPackets,
-                        yaesu2JitterMs = state.yaesu2JitterMs,
-                        yaesu2BufferDepth = state.yaesu2BufferDepth,
+                        yaesuAudioPackets = state.yaesu.yaesuAudioPackets,
+                        yaesuJitterMs = state.yaesu.yaesuJitterMs,
+                        yaesuBufferDepth = state.yaesu.yaesuBufferDepth,
+                        yaesu2AudioPackets = state.yaesu.yaesu2AudioPackets,
+                        yaesu2JitterMs = state.yaesu.yaesu2JitterMs,
+                        yaesu2BufferDepth = state.yaesu.yaesu2BufferDepth,
                         vrx1AudioPackets = state.vrx1AudioPackets,
                         vrx1JitterMs = state.vrx1JitterMs,
                         vrx1BufferDepth = state.vrx1BufferDepth,
@@ -1439,8 +1480,8 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         upKbps = state.upKbps,
                         showThetisAudio = state.thetisConfigured || state.rxPackets > 0L,
                         radioSoftwareName = state.radioSoftwareName,
-                        yaesu1Visible = state.yaesuConnected,
-                        yaesu2Visible = state.yaesu2Connected,
+                        yaesu1Visible = state.yaesu.yaesuConnected,
+                        yaesu2Visible = state.yaesu.yaesu2Connected,
                         vrx1Visible = state.vrx1AudioPackets > 0L,
                         vrx2Visible = state.vrx2AudioPackets > 0L,
                         measurementFile = state.measurementFile,
@@ -1486,7 +1527,9 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         // "Re-run setup wizard" entry on the Server tab.
                         // Operator-escape-hatch to relaunch the wizard
                         // manually without wiping app data.
-                        TextButton(onClick = { wizardActive = true }) {
+                        // It takes the PTT button and the volume keys away, as a
+                        // locked screen does: what they transmit stops.
+                        TextButton(onClick = { viewModel.screenGone(); wizardActive = true }) {
                             Text(stringResource(R.string.main_wizard))
                         }
                     }
@@ -1516,9 +1559,10 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         onValueChangeFinished = { onLocalVolumeChange(localVolumeState.floatValue) },
                         valueRange = 0f..1f,
                         modifier = Modifier.weight(0.55f),
+                        track = { sliderState -> VolumeTrack(sliderState.value) },
                     )
                     Text(
-                        text = "${(localVolumeState.floatValue * 100).toInt()}%",
+                        text = "${volumePercent(localVolumeState.floatValue)}%",
                         modifier = Modifier.weight(0.2f),
                         fontSize = 14.sp,
                     )
@@ -1528,10 +1572,13 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Tune button (visible when tuner available on the active
-                    // antenna, hidden in Yaesu mode). Server-side stale-check
-                    // applies: state == IDLE already covers "out of tune range".
-                    if (state.tunerCanTune && state.tunerConnected && !yaesuActive) {
+                    // Tune button beside the PTT it waits for (`tune_key_at` in the
+                    // shared logic): the SDR's for A's StockCorner, the chosen Yaesu's
+                    // when it hangs on port B and B's antenna has one. Server-side
+                    // stale-check applies: state == IDLE already covers "out of tune range".
+                    val tuneHere = if (!yaesuActive) state.tuneKeySdr
+                        else if (state.selectedRadio == 1) state.tuneKeyYaesu2 else state.tuneKeyYaesu1
+                    if (tuneHere) {
                         val tuneColor = when (state.tunerState) {
                             1 -> Color(0xFF3C78DC) // Tuning = blue
                             2 -> Color(0xFF32B432) // Done OK = green
@@ -1574,7 +1621,9 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                     // and that flag went out of step with the transmitter the
                     // same way the button's did.
                     LaunchedEffect(pttToggleMode) { viewModel.setPttToggleMode(pttToggleMode) }
-                    var lastVolumeUp by remember { mutableStateOf(false) }
+                    // A key already down when this comes back (after the wizard)
+                    // is no press: it has to come up first.
+                    var lastVolumeUp by remember { mutableStateOf(volumeUpHeld) }
                     LaunchedEffect(volumeUpHeld) {
                         if ((volumePttEnabled || volumeKeysPttEnabled) && volumeUpHeld != lastVolumeUp) {
                             lastVolumeUp = volumeUpHeld
@@ -1602,8 +1651,8 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                     // the flash was the operator being told his own carrier
                     // belonged to a stranger.
                     val heldByOther = if (yaesuActive) {
-                        if (state.selectedRadio == 1) state.yaesu2HeldByOther
-                        else state.yaesuHeldByOther
+                        if (state.selectedRadio == 1) state.yaesu.yaesu2HeldByOther
+                        else state.yaesu.yaesuHeldByOther
                     } else {
                         state.otherTx
                     }
@@ -1619,24 +1668,12 @@ fun MainScreen(viewModel: SdrViewModel = viewModel()) {
                         onDown = { viewModel.pttDown(uniffi.sdr_remote.PttSource.SCREEN) },
                         onUp = { viewModel.pttUp(uniffi.sdr_remote.PttSource.SCREEN) },
                         modifier = Modifier.weight(1f),
+                        // 0 Thetis, 1 and 2 the radios: the transmitter this button keys.
+                        tuning = state.tunePtt != null &&
+                            state.tunePtt == (if (!yaesuActive) 0 else if (state.selectedRadio == 1) 2 else 1),
                     )
                 }
             }
         }
     }
-}
-
-/** Determine amateur band from frequency (null if outside bands) */
-private fun freqToBand(hz: Long): String? = when (hz) {
-    in 1_800_000..2_000_000 -> "160m"
-    in 3_500_000..3_800_000 -> "80m"
-    in 7_000_000..7_200_000 -> "40m"
-    in 10_100_000..10_150_000 -> "30m"
-    in 14_000_000..14_350_000 -> "20m"
-    in 18_068_000..18_168_000 -> "17m"
-    in 21_000_000..21_450_000 -> "15m"
-    in 24_890_000..24_990_000 -> "12m"
-    in 28_000_000..29_700_000 -> "10m"
-    in 50_000_000..52_000_000 -> "6m"
-    else -> null
 }

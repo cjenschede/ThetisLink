@@ -1,0 +1,1098 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# What every radio function shows, written by radio_state_record.rs.
+Ptt rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Ptt live: pos=None on=Some(false) text=Some("14.200.000") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Ptt partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Ptt live unlinked: pos=None on=Some(false) text=Some("14.200.000") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoATune rest: pos=None on=None text=Some("0") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoATune live: pos=None on=None text=Some("14.200.000") avail=true lin=[0.0, 0.5, 1.0] dbm=Some(-73.0) in_use=false
+VfoATune partial: pos=None on=None text=Some("0") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoATune live unlinked: pos=None on=None text=Some("14.200.000") avail=false lin=[0.0, 0.5, 1.0] dbm=Some(-73.0) in_use=false
+VfoBTune rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoBTune live: pos=None on=None text=Some("7.100.000") avail=true lin=[0.0, 0.5, 1.0] dbm=Some(-97.0) in_use=false
+VfoBTune partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoBTune live unlinked: pos=None on=None text=Some("7.100.000") avail=false lin=[0.0, 0.5, 1.0] dbm=Some(-97.0) in_use=false
+Vrx1Tune rest: pos=None on=None text=Some("0") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Tune live: pos=None on=None text=Some("14.100.000") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Tune partial: pos=None on=None text=Some("0") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Tune live unlinked: pos=None on=None text=Some("14.100.000") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Tune rest: pos=None on=None text=Some("0") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Tune live: pos=None on=None text=Some("7.050.000") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Tune partial: pos=None on=None text=Some("0") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Tune live unlinked: pos=None on=None text=Some("7.050.000") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Tune rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Tune live: pos=None on=None text=Some("14.074.000") avail=true lin=[0.0, 0.5, 1.0] dbm=Some(-67.0) in_use=false
+Radio1Tune partial: pos=None on=None text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Tune live unlinked: pos=None on=None text=Some("14.074.000") avail=false lin=[0.0, 0.5, 1.0] dbm=Some(-67.0) in_use=false
+Radio2Tune rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Tune live: pos=None on=None text=Some("145.500.000") avail=true lin=[0.0, 0.5, 1.0] dbm=Some(-97.0) in_use=false
+Radio2Tune partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Tune live unlinked: pos=None on=None text=Some("145.500.000") avail=false lin=[0.0, 0.5, 1.0] dbm=Some(-97.0) in_use=false
+MasterVolume rest: pos=Some(0.2) on=None text=Some("20%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MasterVolume live: pos=Some(0.2) on=None text=Some("20%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MasterVolume partial: pos=Some(0.2) on=None text=Some("20%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MasterVolume live unlinked: pos=Some(0.2) on=None text=Some("20%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoAVolume rest: pos=Some(1.0) on=None text=Some("100%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoAVolume live: pos=Some(0.89965665) on=None text=Some("90%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoAVolume partial: pos=Some(1.0) on=None text=Some("100%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoAVolume live unlinked: pos=Some(0.89965665) on=None text=Some("90%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoBVolume rest: pos=Some(1.0) on=None text=Some("100%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoBVolume live: pos=Some(0.79931337) on=None text=Some("80%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoBVolume partial: pos=Some(1.0) on=None text=Some("100%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoBVolume live unlinked: pos=Some(0.79931337) on=None text=Some("80%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Volume rest: pos=Some(1.0) on=None text=Some("100%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Volume live: pos=Some(0.8257071) on=None text=Some("83%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Volume partial: pos=Some(1.0) on=None text=Some("100%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Volume live unlinked: pos=Some(0.8257071) on=None text=Some("83%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Volume rest: pos=Some(1.0) on=None text=Some("100%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Volume live: pos=Some(0.948366) on=None text=Some("95%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Volume partial: pos=Some(1.0) on=None text=Some("100%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Volume live unlinked: pos=Some(0.948366) on=None text=Some("95%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+YaesuVolume rest: pos=Some(0.56632334) on=None text=Some("57%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+YaesuVolume live: pos=Some(0.86735326) on=None text=Some("87%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+YaesuVolume partial: pos=Some(0.56632334) on=None text=Some("57%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+YaesuVolume live unlinked: pos=Some(0.86735326) on=None text=Some("87%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Volume rest: pos=Some(0.56632334) on=None text=Some("57%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Volume live: pos=Some(0.9260504) on=None text=Some("93%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Volume partial: pos=Some(0.56632334) on=None text=Some("57%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Volume live unlinked: pos=Some(0.9260504) on=None text=Some("93%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TxGain rest: pos=Some(0.33295187) on=None text=Some("33%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TxGain live: pos=Some(0.33295187) on=None text=Some("33%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TxGain partial: pos=Some(0.33295187) on=None text=Some("33%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TxGain live unlinked: pos=Some(0.33295187) on=None text=Some("33%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Drive rest: pos=Some(0.0) on=None text=Some("0%") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+Drive live: pos=Some(0.0) on=None text=Some("0%") avail=true lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+Drive partial: pos=Some(0.0) on=None text=Some("0%") avail=true lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+Drive live unlinked: pos=Some(0.0) on=None text=Some("0%") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+ModeCycle rest: pos=None on=None text=Some("LSB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeCycle live: pos=None on=None text=Some("USB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeCycle partial: pos=None on=None text=Some("LSB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeCycle live unlinked: pos=None on=None text=Some("USB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+BandUp rest: pos=None on=None text=Some("") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+BandUp live: pos=None on=None text=Some("20m") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+BandUp partial: pos=None on=None text=Some("") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+BandUp live unlinked: pos=None on=None text=Some("20m") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+BandDown rest: pos=None on=None text=Some("") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+BandDown live: pos=None on=None text=Some("20m") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+BandDown partial: pos=None on=None text=Some("") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+BandDown live unlinked: pos=None on=None text=Some("20m") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2BandUp rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2BandUp live: pos=None on=None text=Some("40m") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2BandUp partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2BandUp live unlinked: pos=None on=None text=Some("40m") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2BandDown rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2BandDown live: pos=None on=None text=Some("40m") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2BandDown partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2BandDown live unlinked: pos=None on=None text=Some("40m") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1BandUp rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1BandUp live: pos=None on=None text=Some("20m") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1BandUp partial: pos=None on=None text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1BandUp live unlinked: pos=None on=None text=Some("20m") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1BandDown rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1BandDown live: pos=None on=None text=Some("20m") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1BandDown partial: pos=None on=None text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1BandDown live unlinked: pos=None on=None text=Some("20m") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2BandUp rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2BandUp live: pos=None on=None text=Some("2m") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2BandUp partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2BandUp live unlinked: pos=None on=None text=Some("2m") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2BandDown rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2BandDown live: pos=None on=None text=Some("2m") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2BandDown partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2BandDown live unlinked: pos=None on=None text=Some("2m") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+NrToggle rest: pos=None on=Some(false) text=Some("NR off") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+NrToggle live: pos=None on=Some(true) text=Some("NR 2") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+NrToggle partial: pos=None on=Some(false) text=Some("NR off") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+NrToggle live unlinked: pos=None on=Some(true) text=Some("NR 2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AnfToggle rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AnfToggle live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AnfToggle partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AnfToggle live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Toggle rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Toggle live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Toggle partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Toggle live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoSwap rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoSwap live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoSwap partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoSwap live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+PowerToggle rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+PowerToggle live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+PowerToggle partial: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+PowerToggle live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MicAgcToggle rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MicAgcToggle live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MicAgcToggle partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MicAgcToggle live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FreqStepUp rest: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FreqStepUp live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FreqStepUp partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FreqStepUp live unlinked: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FreqStepDown rest: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FreqStepDown live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FreqStepDown partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FreqStepDown live unlinked: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpectrumZoom rest: pos=None on=None text=Some("32x") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpectrumZoom live: pos=None on=None text=Some("2x") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpectrumZoom partial: pos=None on=None text=Some("32x") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpectrumZoom live unlinked: pos=None on=None text=Some("2x") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpectrumPan rest: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpectrumPan live: pos=None on=None text=Some("0%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpectrumPan partial: pos=None on=None text=Some("0%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpectrumPan live unlinked: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RefLevel rest: pos=None on=None text=Some("-20 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RefLevel live: pos=None on=None text=Some("-20 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RefLevel partial: pos=None on=None text=Some("-20 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RefLevel live unlinked: pos=None on=None text=Some("-20 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+WaterfallContrast rest: pos=None on=None text=Some("1.2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+WaterfallContrast live: pos=None on=None text=Some("1.2") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+WaterfallContrast partial: pos=None on=None text=Some("1.2") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+WaterfallContrast live unlinked: pos=None on=None text=Some("1.2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SpectrumZoom rest: pos=None on=None text=Some("32x") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SpectrumZoom live: pos=None on=None text=Some("4x") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SpectrumZoom partial: pos=None on=None text=Some("32x") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SpectrumZoom live unlinked: pos=None on=None text=Some("4x") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SpectrumPan rest: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SpectrumPan live: pos=None on=None text=Some("0%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SpectrumPan partial: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SpectrumPan live unlinked: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2RefLevel rest: pos=None on=None text=Some("-20 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2RefLevel live: pos=None on=None text=Some("-35 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2RefLevel partial: pos=None on=None text=Some("-20 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2RefLevel live unlinked: pos=None on=None text=Some("-35 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2WaterfallContrast rest: pos=None on=None text=Some("1.2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2WaterfallContrast live: pos=None on=None text=Some("1.2") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2WaterfallContrast partial: pos=None on=None text=Some("1.2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2WaterfallContrast live unlinked: pos=None on=None text=Some("1.2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FilterWiden rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FilterWiden live: pos=None on=None text=Some("2.7 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FilterWiden partial: pos=None on=None text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FilterWiden live unlinked: pos=None on=None text=Some("2.7 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FilterNarrow rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FilterNarrow live: pos=None on=None text=Some("2.7 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FilterNarrow partial: pos=None on=None text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+FilterNarrow live unlinked: pos=None on=None text=Some("2.7 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+NrLevel rest: pos=None on=None text=Some("NR off") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+NrLevel live: pos=None on=None text=Some("NR 2") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+NrLevel partial: pos=None on=None text=Some("NR off") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+NrLevel live unlinked: pos=None on=None text=Some("NR 2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AgcMode rest: pos=None on=None text=Some("Med") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AgcMode live: pos=None on=None text=Some("Med") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AgcMode partial: pos=None on=None text=Some("Med") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AgcMode live unlinked: pos=None on=None text=Some("Med") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AgcGain rest: pos=Some(0.6666667) on=None text=Some("67%") avail=false lin=[0.0, 60.0, 120.0] dbm=None in_use=false
+AgcGain live: pos=Some(0.6666667) on=None text=Some("67%") avail=true lin=[0.0, 60.0, 120.0] dbm=None in_use=false
+AgcGain partial: pos=Some(0.6666667) on=None text=Some("67%") avail=true lin=[0.0, 60.0, 120.0] dbm=None in_use=false
+AgcGain live unlinked: pos=Some(0.6666667) on=None text=Some("67%") avail=false lin=[0.0, 60.0, 120.0] dbm=None in_use=false
+NbToggle rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+NbToggle live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+NbToggle partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+NbToggle live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ApfToggle rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ApfToggle live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ApfToggle partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ApfToggle live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoLock rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoLock live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoLock partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoLock live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RitToggle rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RitToggle live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RitToggle partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RitToggle live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RitOffset rest: pos=None on=None text=Some("0 Hz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RitOffset live: pos=None on=None text=Some("0 Hz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RitOffset partial: pos=None on=None text=Some("0 Hz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RitOffset live unlinked: pos=None on=None text=Some("0 Hz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+XitToggle rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+XitToggle live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+XitToggle partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+XitToggle live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+XitOffset rest: pos=None on=None text=Some("0 Hz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+XitOffset live: pos=None on=None text=Some("0 Hz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+XitOffset partial: pos=None on=None text=Some("0 Hz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+XitOffset live unlinked: pos=None on=None text=Some("0 Hz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SqlToggle rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SqlToggle live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SqlToggle partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SqlToggle live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SqlLevel rest: pos=Some(0.0) on=None text=Some("0%") avail=false lin=[0.0, 70.0, 140.0] dbm=None in_use=false
+SqlLevel live: pos=Some(0.14285715) on=None text=Some("14%") avail=true lin=[0.0, 70.0, 140.0] dbm=None in_use=false
+SqlLevel partial: pos=Some(0.0) on=None text=Some("0%") avail=true lin=[0.0, 70.0, 140.0] dbm=None in_use=false
+SqlLevel live unlinked: pos=Some(0.14285715) on=None text=Some("14%") avail=false lin=[0.0, 70.0, 140.0] dbm=None in_use=false
+CwSpeed rest: pos=Some(0.3220339) on=None text=Some("20 wpm") avail=false lin=[1.0, 30.5, 60.0] dbm=None in_use=false
+CwSpeed live: pos=Some(0.3220339) on=None text=Some("20 wpm") avail=true lin=[1.0, 30.5, 60.0] dbm=None in_use=false
+CwSpeed partial: pos=Some(0.3220339) on=None text=Some("20 wpm") avail=true lin=[1.0, 30.5, 60.0] dbm=None in_use=false
+CwSpeed live unlinked: pos=Some(0.3220339) on=None text=Some("20 wpm") avail=false lin=[1.0, 30.5, 60.0] dbm=None in_use=false
+TuneToggle rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TuneToggle live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TuneToggle partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TuneToggle live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TuneDrive rest: pos=Some(0.0) on=None text=Some("0%") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+TuneDrive live: pos=Some(0.0) on=None text=Some("0%") avail=true lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+TuneDrive partial: pos=Some(0.0) on=None text=Some("0%") avail=true lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+TuneDrive live unlinked: pos=Some(0.0) on=None text=Some("0%") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+MuteAll rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MuteAll live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MuteAll partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MuteAll live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Mute rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Mute live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Mute partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Mute live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MonVolume rest: pos=Some(0.0) on=None text=Some("0%") avail=false lin=[-40.0, -20.0, 0.0] dbm=None in_use=false
+MonVolume live: pos=Some(0.0) on=None text=Some("0%") avail=true lin=[-40.0, -20.0, 0.0] dbm=None in_use=false
+MonVolume partial: pos=Some(0.0) on=None text=Some("0%") avail=true lin=[-40.0, -20.0, 0.0] dbm=None in_use=false
+MonVolume live unlinked: pos=Some(0.0) on=None text=Some("0%") avail=false lin=[-40.0, -20.0, 0.0] dbm=None in_use=false
+RxBalance rest: pos=Some(0.5) on=None text=Some("50%") avail=false lin=[-40.0, 0.0, 40.0] dbm=None in_use=false
+RxBalance live: pos=Some(0.5) on=None text=Some("50%") avail=true lin=[-40.0, 0.0, 40.0] dbm=None in_use=false
+RxBalance partial: pos=Some(0.5) on=None text=Some("50%") avail=true lin=[-40.0, 0.0, 40.0] dbm=None in_use=false
+RxBalance live unlinked: pos=Some(0.5) on=None text=Some("50%") avail=false lin=[-40.0, 0.0, 40.0] dbm=None in_use=false
+YaesuRfGain rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 127.5, 255.0] dbm=None in_use=false
+YaesuRfGain live: pos=Some(0.39215687) on=None text=Some("39%") avail=true lin=[0.0, 127.5, 255.0] dbm=None in_use=false
+YaesuRfGain partial: pos=None on=None text=Some("--") avail=true lin=[0.0, 127.5, 255.0] dbm=None in_use=false
+YaesuRfGain live unlinked: pos=Some(0.39215687) on=None text=Some("39%") avail=false lin=[0.0, 127.5, 255.0] dbm=None in_use=false
+YaesuMicGain rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+YaesuMicGain live: pos=Some(0.5) on=None text=Some("50%") avail=true lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+YaesuMicGain partial: pos=None on=None text=Some("--") avail=true lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+YaesuMicGain live unlinked: pos=Some(0.5) on=None text=Some("50%") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+YaesuPtt rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+YaesuPtt live: pos=None on=Some(false) text=Some("14.074.000") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+YaesuPtt partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+YaesuPtt live unlinked: pos=None on=Some(false) text=Some("14.074.000") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Ptt rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Ptt live: pos=None on=Some(false) text=Some("145.500.000") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Ptt partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Ptt live unlinked: pos=None on=Some(false) text=Some("145.500.000") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+YaesuSquelch rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+YaesuSquelch live: pos=Some(0.1) on=None text=Some("10%") avail=true lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+YaesuSquelch partial: pos=None on=None text=Some("--") avail=true lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+YaesuSquelch live unlinked: pos=Some(0.1) on=None text=Some("10%") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+YaesuRfPower rest: pos=None on=None text=Some("--") avail=false lin=[5.0, 52.5, 100.0] dbm=None in_use=false
+YaesuRfPower live: pos=Some(0.47368422) on=None text=Some("50 W") avail=true lin=[5.0, 52.5, 100.0] dbm=None in_use=false
+YaesuRfPower partial: pos=None on=None text=Some("--") avail=true lin=[5.0, 52.5, 100.0] dbm=None in_use=false
+YaesuRfPower live unlinked: pos=Some(0.47368422) on=None text=Some("50 W") avail=false lin=[5.0, 52.5, 100.0] dbm=None in_use=false
+Radio2RfGain rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 127.5, 255.0] dbm=None in_use=false
+Radio2RfGain live: pos=Some(0.78431374) on=None text=Some("78%") avail=true lin=[0.0, 127.5, 255.0] dbm=None in_use=false
+Radio2RfGain partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 127.5, 255.0] dbm=None in_use=false
+Radio2RfGain live unlinked: pos=Some(0.78431374) on=None text=Some("78%") avail=false lin=[0.0, 127.5, 255.0] dbm=None in_use=false
+Radio2Squelch rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+Radio2Squelch live: pos=Some(0.4) on=None text=Some("40%") avail=true lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+Radio2Squelch partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+Radio2Squelch live unlinked: pos=Some(0.4) on=None text=Some("40%") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+Radio2RfPower rest: pos=None on=None text=Some("--") avail=false lin=[5.0, 52.5, 100.0] dbm=None in_use=false
+Radio2RfPower live: pos=Some(0.33333334) on=None text=Some("20 W") avail=true lin=[5.0, 27.5, 50.0] dbm=None in_use=false
+Radio2RfPower partial: pos=None on=None text=Some("--") avail=false lin=[5.0, 52.5, 100.0] dbm=None in_use=false
+Radio2RfPower live unlinked: pos=Some(0.33333334) on=None text=Some("20 W") avail=false lin=[5.0, 27.5, 50.0] dbm=None in_use=false
+TunerTune rest: pos=None on=None text=Some("no tuner") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerTune live: pos=None on=Some(false) text=Some("") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerTune partial: pos=None on=None text=Some("no tuner") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerTune live unlinked: pos=None on=Some(false) text=Some("") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerAbort rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerAbort live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerAbort partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerAbort live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeTune rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeTune live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeTune partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeTune live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTune rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTune live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTune partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTune live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA1 rest: pos=None on=Some(false) text=Some("1") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA1 live: pos=None on=Some(false) text=Some("1") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA1 partial: pos=None on=Some(false) text=Some("1") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA1 live unlinked: pos=None on=Some(false) text=Some("1") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA2 rest: pos=None on=Some(false) text=Some("2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA2 live: pos=None on=Some(true) text=Some("2") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA2 partial: pos=None on=Some(false) text=Some("2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA2 live unlinked: pos=None on=Some(true) text=Some("2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA3 rest: pos=None on=Some(false) text=Some("3") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA3 live: pos=None on=Some(false) text=Some("3") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=true
+AmplitecA3 partial: pos=None on=Some(false) text=Some("3") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA3 live unlinked: pos=None on=Some(false) text=Some("3") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=true
+AmplitecA4 rest: pos=None on=Some(false) text=Some("4") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA4 live: pos=None on=Some(false) text=Some("4") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA4 partial: pos=None on=Some(false) text=Some("4") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA4 live unlinked: pos=None on=Some(false) text=Some("4") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA5 rest: pos=None on=Some(false) text=Some("5") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA5 live: pos=None on=Some(false) text=Some("5") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA5 partial: pos=None on=Some(false) text=Some("5") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA5 live unlinked: pos=None on=Some(false) text=Some("5") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA6 rest: pos=None on=Some(false) text=Some("6") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA6 live: pos=None on=Some(false) text=Some("6") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA6 partial: pos=None on=Some(false) text=Some("6") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecA6 live unlinked: pos=None on=Some(false) text=Some("6") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecAStep rest: pos=None on=None text=Some("?") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecAStep live: pos=None on=None text=Some("2") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecAStep partial: pos=None on=None text=Some("?") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecAStep live unlinked: pos=None on=None text=Some("2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB1 rest: pos=None on=Some(false) text=Some("1") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB1 live: pos=None on=Some(false) text=Some("1") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB1 partial: pos=None on=Some(false) text=Some("1") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB1 live unlinked: pos=None on=Some(false) text=Some("1") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB2 rest: pos=None on=Some(false) text=Some("2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB2 live: pos=None on=Some(false) text=Some("2") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=true
+AmplitecB2 partial: pos=None on=Some(false) text=Some("2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB2 live unlinked: pos=None on=Some(false) text=Some("2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=true
+AmplitecB3 rest: pos=None on=Some(false) text=Some("3") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB3 live: pos=None on=Some(true) text=Some("3") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB3 partial: pos=None on=Some(false) text=Some("3") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB3 live unlinked: pos=None on=Some(true) text=Some("3") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB4 rest: pos=None on=Some(false) text=Some("4") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB4 live: pos=None on=Some(false) text=Some("4") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB4 partial: pos=None on=Some(false) text=Some("4") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB4 live unlinked: pos=None on=Some(false) text=Some("4") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB5 rest: pos=None on=Some(false) text=Some("5") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB5 live: pos=None on=Some(false) text=Some("5") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB5 partial: pos=None on=Some(false) text=Some("5") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB5 live unlinked: pos=None on=Some(false) text=Some("5") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB6 rest: pos=None on=Some(false) text=Some("6") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB6 live: pos=None on=Some(false) text=Some("6") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB6 partial: pos=None on=Some(false) text=Some("6") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecB6 live unlinked: pos=None on=Some(false) text=Some("6") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecBStep rest: pos=None on=None text=Some("?") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecBStep live: pos=None on=None text=Some("3") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecBStep partial: pos=None on=None text=Some("?") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+AmplitecBStep live unlinked: pos=None on=None text=Some("3") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RotorTarget rest: pos=None on=None text=Some("0°") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RotorTarget live: pos=None on=None text=Some("123°") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RotorTarget partial: pos=None on=None text=Some("0°") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RotorTarget live unlinked: pos=None on=None text=Some("123°") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RotorGo rest: pos=None on=Some(false) text=Some("0°") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RotorGo live: pos=None on=Some(false) text=Some("123°") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RotorGo partial: pos=None on=Some(false) text=Some("0°") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RotorGo live unlinked: pos=None on=Some(false) text=Some("123°") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RotorStop rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RotorStop live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RotorStop partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+RotorStop live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeCycle rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeCycle live: pos=None on=None text=Some("USB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeCycle partial: pos=None on=None text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeCycle live unlinked: pos=None on=None text=Some("USB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1AtuTune rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1AtuTune live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1AtuTune partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1AtuTune live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Atu rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Atu live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Atu partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Atu live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1AEqualsB rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1AEqualsB live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1AEqualsB partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1AEqualsB live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Split rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Split live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Split partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Split live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1VfoAB rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1VfoAB live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1VfoAB partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1VfoAB live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeCycle rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeCycle live: pos=None on=None text=Some("CW-U") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeCycle partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeCycle live unlinked: pos=None on=None text=Some("CW-U") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2AtuTune rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2AtuTune live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2AtuTune partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2AtuTune live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Atu rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Atu live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Atu partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Atu live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2AEqualsB rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2AEqualsB live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2AEqualsB partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2AEqualsB live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Split rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Split live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Split partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Split live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2VfoAB rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2VfoAB live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2VfoAB partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2VfoAB live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2MicGain rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+Radio2MicGain live: pos=Some(0.3) on=None text=Some("30%") avail=true lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+Radio2MicGain partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+Radio2MicGain live unlinked: pos=Some(0.3) on=None text=Some("30%") avail=false lin=[0.0, 50.0, 100.0] dbm=None in_use=false
+ModeLsb rest: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeLsb live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeLsb partial: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeLsb live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeUsb rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeUsb live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeUsb partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeUsb live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeCwL rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeCwL live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeCwL partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeCwL live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeCwU rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeCwU live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeCwU partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeCwU live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeFm rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeFm live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeFm partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeFm live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeAm rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeAm live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeAm partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeAm live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeDigU rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeDigU live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeDigU partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeDigU live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeDigL rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeDigL live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeDigL partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+ModeDigL live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeLsb rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeLsb live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeLsb partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeLsb live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeUsb rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeUsb live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeUsb partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeUsb live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeCwL rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeCwL live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeCwL partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeCwL live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeCwU rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeCwU live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeCwU partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeCwU live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeFm rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeFm live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeFm partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeFm live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeAm rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeAm live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeAm partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeAm live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeDigU rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeDigU live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeDigU partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeDigU live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeDigL rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeDigL live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeDigL partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ModeDigL live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeLsb rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeLsb live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeLsb partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeLsb live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeUsb rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeUsb live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeUsb partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeUsb live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeCwL rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeCwL live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeCwL partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeCwL live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeCwU rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeCwU live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeCwU partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeCwU live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeFm rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeFm live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeFm partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeFm live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeAm rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeAm live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeAm partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeAm live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeDigU rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeDigU live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeDigU partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeDigU live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeDigL rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeDigL live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeDigL partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ModeDigL live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Audio rest: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Audio live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Audio partial: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Audio live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Audio rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Audio live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Audio partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Audio live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Audio rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Audio live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Audio partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Audio live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Audio rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Audio live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Audio partial: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Audio live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Audio rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Audio live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Audio partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Audio live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoSync rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoSync live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoSync partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+VfoSync live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Att rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Att live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Att partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Att live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1BkIn rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1BkIn live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1BkIn partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1BkIn live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Nar rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Nar live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Nar partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Nar live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Dnf rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Dnf live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Dnf partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Dnf live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Agc rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Agc live: pos=None on=None text=Some("MID") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Agc partial: pos=None on=None text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Agc live unlinked: pos=None on=None text=Some("MID") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Ipo rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Ipo live: pos=None on=None text=Some("AMP1") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Ipo partial: pos=None on=None text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Ipo live unlinked: pos=None on=None text=Some("AMP1") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Rit rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Rit live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Rit partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Rit live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Xit rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Xit live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Xit partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Xit live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ClarClear rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ClarClear live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ClarClear partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1ClarClear live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1MemUp rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1MemUp live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1MemUp partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1MemUp live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1MemDown rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1MemDown live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1MemDown partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1MemDown live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Scan rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Scan live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Scan partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Scan live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1VfoMem rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1VfoMem live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1VfoMem partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1VfoMem live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Att rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Att live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Att partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Att live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2BkIn rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2BkIn live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2BkIn partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2BkIn live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Nar rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Nar live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Nar partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Nar live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Dnf rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Dnf live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Dnf partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Dnf live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Agc rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Agc live: pos=None on=None text=Some("SLOW") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Agc partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Agc live unlinked: pos=None on=None text=Some("SLOW") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Ipo rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Ipo live: pos=None on=None text=Some("AMP2") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Ipo partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Ipo live unlinked: pos=None on=None text=Some("AMP2") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Rit rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Rit live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Rit partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Rit live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Xit rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Xit live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Xit partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Xit live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ClarClear rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ClarClear live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ClarClear partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2ClarClear live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2MemUp rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2MemUp live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2MemUp partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2MemUp live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2MemDown rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2MemDown live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2MemDown partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2MemDown live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Scan rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Scan live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Scan partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Scan live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2VfoMem rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2VfoMem live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2VfoMem partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2VfoMem live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpePowerToggle rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpePowerToggle live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpePowerToggle partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpePowerToggle live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeOperate rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeOperate live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeOperate partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeOperate live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeDriveUp rest: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeDriveUp live: pos=None on=None text=Some("0%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeDriveUp partial: pos=None on=None text=Some("0%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeDriveUp live unlinked: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeDriveDown rest: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeDriveDown live: pos=None on=None text=Some("0%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeDriveDown partial: pos=None on=None text=Some("0%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpeDriveDown live unlinked: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kOperate rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kOperate live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kOperate partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kOperate live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kDriveUp rest: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kDriveUp live: pos=None on=None text=Some("0%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kDriveUp partial: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kDriveUp live unlinked: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kDriveDown rest: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kDriveDown live: pos=None on=None text=Some("0%") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kDriveDown partial: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kDriveDown live unlinked: pos=None on=None text=Some("0%") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamSync rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamSync live: pos=None on=None text=Some("14200 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamSync partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamSync live unlinked: pos=None on=None text=Some("14200 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Ultrabeam180 rest: pos=None on=Some(false) text=Some("Normal") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Ultrabeam180 live: pos=None on=Some(true) text=Some("180°") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Ultrabeam180 partial: pos=None on=Some(false) text=Some("Normal") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Ultrabeam180 live unlinked: pos=None on=Some(true) text=Some("180°") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpectrumRange rest: pos=None on=None text=Some("70 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpectrumRange live: pos=None on=None text=Some("80 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpectrumRange partial: pos=None on=None text=Some("70 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+SpectrumRange live unlinked: pos=None on=None text=Some("80 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SpectrumRange rest: pos=None on=None text=Some("70 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SpectrumRange live: pos=None on=None text=Some("100 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SpectrumRange partial: pos=None on=None text=Some("70 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SpectrumRange live unlinked: pos=None on=None text=Some("100 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeLsb rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeLsb live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeLsb partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeLsb live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeUsb rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeUsb live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeUsb partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeUsb live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeCwL rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeCwL live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeCwL partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeCwL live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeCwU rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeCwU live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeCwU partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeCwU live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeFm rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeFm live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeFm partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeFm live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeAm rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeAm live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeAm partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeAm live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeDigU rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeDigU live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeDigU partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeDigU live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeDigL rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeDigL live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeDigL partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeDigL live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2NrToggle rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2NrToggle live: pos=None on=Some(true) text=Some("NR 4") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2NrToggle partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2NrToggle live unlinked: pos=None on=Some(true) text=Some("NR 4") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2NbToggle rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2NbToggle live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2NbToggle partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2NbToggle live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2AnfToggle rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2AnfToggle live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2AnfToggle partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2AnfToggle live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ApfToggle rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ApfToggle live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ApfToggle partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ApfToggle live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2AgcMode rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2AgcMode live: pos=None on=None text=Some("Long") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2AgcMode partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2AgcMode live unlinked: pos=None on=None text=Some("Long") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2AgcGain rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 60.0, 120.0] dbm=None in_use=false
+Rx2AgcGain live: pos=Some(0.5) on=None text=Some("50%") avail=true lin=[0.0, 60.0, 120.0] dbm=None in_use=false
+Rx2AgcGain partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 60.0, 120.0] dbm=None in_use=false
+Rx2AgcGain live unlinked: pos=Some(0.5) on=None text=Some("50%") avail=false lin=[0.0, 60.0, 120.0] dbm=None in_use=false
+Rx2FilterWiden rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2FilterWiden live: pos=None on=None text=Some("2.8 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2FilterWiden partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2FilterWiden live unlinked: pos=None on=None text=Some("2.8 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2FilterNarrow rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2FilterNarrow live: pos=None on=None text=Some("2.8 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2FilterNarrow partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2FilterNarrow live unlinked: pos=None on=None text=Some("2.8 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SqlToggle rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SqlToggle live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SqlToggle partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SqlToggle live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2SqlLevel rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 70.0, 140.0] dbm=None in_use=false
+Rx2SqlLevel live: pos=Some(0.2857143) on=None text=Some("29%") avail=true lin=[0.0, 70.0, 140.0] dbm=None in_use=false
+Rx2SqlLevel partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 70.0, 140.0] dbm=None in_use=false
+Rx2SqlLevel live unlinked: pos=Some(0.2857143) on=None text=Some("29%") avail=false lin=[0.0, 70.0, 140.0] dbm=None in_use=false
+Rx2VfoLock rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2VfoLock live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2VfoLock partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2VfoLock live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ShowFrequency rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ShowFrequency live: pos=None on=None text=Some("7.100.000") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ShowFrequency partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ShowFrequency live unlinked: pos=None on=None text=Some("7.100.000") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ShowFrequency rest: pos=None on=None text=Some("0") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ShowFrequency live: pos=None on=None text=Some("14.100.000") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ShowFrequency partial: pos=None on=None text=Some("0") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ShowFrequency live unlinked: pos=None on=None text=Some("14.100.000") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ShowFrequency rest: pos=None on=None text=Some("0") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ShowFrequency live: pos=None on=None text=Some("7.050.000") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ShowFrequency partial: pos=None on=None text=Some("0") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ShowFrequency live unlinked: pos=None on=None text=Some("7.050.000") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeCycle rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeCycle live: pos=None on=None text=Some("DIGU") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeCycle partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2ModeCycle live unlinked: pos=None on=None text=Some("DIGU") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2NrLevel rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2NrLevel live: pos=None on=None text=Some("NR 4") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2NrLevel partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2NrLevel live unlinked: pos=None on=None text=Some("NR 4") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1ShowFrequency rest: pos=None on=None text=Some("0") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1ShowFrequency live: pos=None on=None text=Some("14.200.000") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1ShowFrequency partial: pos=None on=None text=Some("0") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1ShowFrequency live unlinked: pos=None on=None text=Some("14.200.000") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeCycle rest: pos=None on=None text=Some("USB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeCycle live: pos=None on=None text=Some("LSB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeCycle partial: pos=None on=None text=Some("USB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeCycle live unlinked: pos=None on=None text=Some("LSB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeCycle rest: pos=None on=None text=Some("USB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeCycle live: pos=None on=None text=Some("AM") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeCycle partial: pos=None on=None text=Some("USB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeCycle live unlinked: pos=None on=None text=Some("AM") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kShowFrequency rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kShowFrequency live: pos=None on=None text=Some("14200 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kShowFrequency partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kShowFrequency live unlinked: pos=None on=None text=Some("14200 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kSwr rest: pos=None on=None text=Some("1.00") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kSwr live: pos=None on=None text=Some("1.23") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kSwr partial: pos=None on=None text=Some("1.00") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kSwr live unlinked: pos=None on=None text=Some("1.23") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTemperature rest: pos=None on=None text=Some("0.0°C") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTemperature live: pos=None on=None text=Some("38.5°C") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTemperature partial: pos=None on=None text=Some("0.0°C") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTemperature live unlinked: pos=None on=None text=Some("38.5°C") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kCurrent rest: pos=None on=None text=Some("0.0 A") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kCurrent live: pos=None on=None text=Some("12.4 A") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kCurrent partial: pos=None on=None text=Some("0.0 A") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kCurrent live unlinked: pos=None on=None text=Some("12.4 A") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kPower rest: pos=None on=None text=Some("0 W") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kPower live: pos=None on=None text=Some("25 W") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kPower partial: pos=None on=None text=Some("0 W") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kPower live unlinked: pos=None on=None text=Some("25 W") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt1 rest: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt1 live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt1 partial: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt1 live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt2 rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt2 live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt2 partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt2 live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt3 rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt3 live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt3 partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt3 live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt4 rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt4 live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt4 partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAnt4 live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAntExt rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAntExt live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAntExt partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAntExt live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAntToggle rest: pos=None on=None text=Some("Ant 1") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAntToggle live: pos=None on=None text=Some("Ant 3") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAntToggle partial: pos=None on=None text=Some("Ant 1") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kAntToggle live unlinked: pos=None on=None text=Some("Ant 3") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTunerBypass rest: pos=None on=Some(false) text=Some("OFF") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTunerBypass live: pos=None on=Some(false) text=Some("AUTO") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTunerBypass partial: pos=None on=Some(false) text=Some("OFF") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTunerBypass live unlinked: pos=None on=Some(false) text=Some("AUTO") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTunerReset rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTunerReset live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTunerReset partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTunerReset live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTunerStore rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTunerStore live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTunerStore partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kTunerStore live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamStep rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamStep live: pos=None on=None text=Some("14200 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamStep partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamStep live unlinked: pos=None on=None text=Some("14200 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand live: pos=None on=None text=Some("20m") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand live unlinked: pos=None on=None text=Some("20m") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamGo rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamGo live: pos=None on=None text=Some("14200 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamGo partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamGo live unlinked: pos=None on=None text=Some("14200 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand40m rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand40m live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand40m partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand40m live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand30m rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand30m live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand30m partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand30m live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand20m rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand20m live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand20m partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand20m live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand17m rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand17m live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand17m partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand17m live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand15m rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand15m live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand15m partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand15m live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand12m rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand12m live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand12m partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand12m live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand10m rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand10m live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand10m partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand10m live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand6m rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand6m live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand6m partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamBand6m live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamElements rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamElements live: pos=None on=None text=Some("E1 5123 mm") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamElements partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+UltrabeamElements live unlinked: pos=None on=None text=Some("E1 5123 mm") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerYellow rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerYellow live: pos=None on=None text=Some("3.30 V") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerYellow partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerYellow live unlinked: pos=None on=None text=Some("3.30 V") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerThreshold rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerThreshold live: pos=None on=None text=Some("2.25 V") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerThreshold partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerThreshold live unlinked: pos=None on=None text=Some("2.25 V") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerTunedBelow rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerTunedBelow live: pos=None on=None text=Some("4.50 V") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerTunedBelow partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerTunedBelow live unlinked: pos=None on=None text=Some("4.50 V") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerHysteresis rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerHysteresis live: pos=None on=None text=Some("0.50 V") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerHysteresis partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerHysteresis live unlinked: pos=None on=None text=Some("0.50 V") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerMinPress rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerMinPress live: pos=None on=None text=Some("400 ms") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerMinPress partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerMinPress live unlinked: pos=None on=None text=Some("400 ms") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerMinTune rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerMinTune live: pos=None on=None text=Some("0 ms") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerMinTune partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerMinTune live unlinked: pos=None on=None text=Some("0 ms") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Window rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Window live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Window partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Window live unlinked: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Window rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Window live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Window partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Window live unlinked: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Window rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Window live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Window partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Window live unlinked: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Window rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Window live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Window partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Window live unlinked: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Window rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Window live: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Window partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Window live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Window rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Window live: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Window partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Window live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MicLevel rest: pos=None on=None text=Some("-80 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MicLevel live: pos=None on=None text=Some("-1 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MicLevel partial: pos=None on=None text=Some("-80 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+MicLevel live unlinked: pos=None on=None text=Some("-1 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Level rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Level live: pos=None on=None text=Some("-20 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Level partial: pos=None on=None text=Some("-80 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Level live unlinked: pos=None on=None text=Some("-20 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Level rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Level live: pos=None on=None text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Level partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Level live unlinked: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Level rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Level live: pos=None on=None text=Some("-10 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Level partial: pos=None on=None text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Level live unlinked: pos=None on=None text=Some("-10 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Level rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Level live: pos=None on=None text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Level partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Level live unlinked: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Level rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Level live: pos=None on=None text=Some("-6 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Level partial: pos=None on=None text=Some("-80 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Level live unlinked: pos=None on=None text=Some("-6 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Level rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Level live: pos=None on=None text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Level partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Level live unlinked: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Record rest: pos=None on=Some(false) text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Record live: pos=None on=Some(false) text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Record partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Record live unlinked: pos=None on=Some(false) text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+PlayRecording rest: pos=None on=Some(false) text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+PlayRecording live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+PlayRecording partial: pos=None on=Some(false) text=Some("--") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+PlayRecording live unlinked: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerSelect rest: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerSelect live: pos=None on=None text=Some("a") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerSelect partial: pos=None on=None text=Some("--") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+TunerSelect live unlinked: pos=None on=None text=Some("a") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1CopyVfo rest: pos=None on=None text=Some("0") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1CopyVfo live: pos=None on=None text=Some("14.100.000") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1CopyVfo partial: pos=None on=None text=Some("0") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1CopyVfo live unlinked: pos=None on=None text=Some("14.100.000") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1SpectrumZoom rest: pos=None on=None text=Some("32x 12.0 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1SpectrumZoom live: pos=None on=None text=Some("32x 12.0 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1SpectrumZoom partial: pos=None on=None text=Some("32x 12.0 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1SpectrumZoom live unlinked: pos=None on=None text=Some("32x 12.0 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1SpectrumRange rest: pos=None on=None text=Some("70 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1SpectrumRange live: pos=None on=None text=Some("70 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1SpectrumRange partial: pos=None on=None text=Some("70 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1SpectrumRange live unlinked: pos=None on=None text=Some("70 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1RefLevel rest: pos=None on=None text=Some("-20 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1RefLevel live: pos=None on=None text=Some("-20 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1RefLevel partial: pos=None on=None text=Some("-20 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1RefLevel live unlinked: pos=None on=None text=Some("-20 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1FilterWiden rest: pos=None on=None text=Some("3 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1FilterWiden live: pos=None on=None text=Some("3 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1FilterWiden partial: pos=None on=None text=Some("3 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1FilterWiden live unlinked: pos=None on=None text=Some("3 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1FilterNarrow rest: pos=None on=None text=Some("3 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1FilterNarrow live: pos=None on=None text=Some("3 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1FilterNarrow partial: pos=None on=None text=Some("3 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1FilterNarrow live unlinked: pos=None on=None text=Some("3 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2CopyVfo rest: pos=None on=None text=Some("0") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2CopyVfo live: pos=None on=None text=Some("7.050.000") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2CopyVfo partial: pos=None on=None text=Some("0") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2CopyVfo live unlinked: pos=None on=None text=Some("7.050.000") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2SpectrumZoom rest: pos=None on=None text=Some("32x 12.0 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2SpectrumZoom live: pos=None on=None text=Some("16x 24.0 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2SpectrumZoom partial: pos=None on=None text=Some("32x 12.0 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2SpectrumZoom live unlinked: pos=None on=None text=Some("16x 24.0 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2SpectrumRange rest: pos=None on=None text=Some("70 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2SpectrumRange live: pos=None on=None text=Some("60 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2SpectrumRange partial: pos=None on=None text=Some("70 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2SpectrumRange live unlinked: pos=None on=None text=Some("60 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2RefLevel rest: pos=None on=None text=Some("-20 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2RefLevel live: pos=None on=None text=Some("-30 dB") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2RefLevel partial: pos=None on=None text=Some("-20 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2RefLevel live unlinked: pos=None on=None text=Some("-30 dB") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2FilterWiden rest: pos=None on=None text=Some("3 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2FilterWiden live: pos=None on=None text=Some("2.38 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2FilterWiden partial: pos=None on=None text=Some("3 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2FilterWiden live unlinked: pos=None on=None text=Some("2.38 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2FilterNarrow rest: pos=None on=None text=Some("3 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2FilterNarrow live: pos=None on=None text=Some("2.38 kHz") avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2FilterNarrow partial: pos=None on=None text=Some("3 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2FilterNarrow live unlinked: pos=None on=None text=Some("2.38 kHz") avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeLsb rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeLsb live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeLsb partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeLsb live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeUsb rest: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeUsb live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeUsb partial: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeUsb live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeAm rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeAm live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeAm partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeAm live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeFm rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeFm live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeFm partial: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1ModeFm live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeLsb rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeLsb live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeLsb partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeLsb live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeUsb rest: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeUsb live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeUsb partial: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeUsb live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeAm rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeAm live: pos=None on=Some(true) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeAm partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeAm live unlinked: pos=None on=Some(true) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeFm rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeFm live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeFm partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2ModeFm live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Meter rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Meter live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Meter partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx1Meter live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Meter rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Meter live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Meter partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rx2Meter live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Meter rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Meter live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Meter partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx1Meter live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Meter rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Meter live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Meter partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Vrx2Meter live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kErrorReset rest: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kErrorReset live: pos=None on=Some(false) text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kErrorReset partial: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Rf2kErrorReset live unlinked: pos=None on=Some(false) text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Meter rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Meter live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Meter partial: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio1Meter live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Meter rest: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Meter live: pos=None on=None text=None avail=true lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Meter partial: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false
+Radio2Meter live unlinked: pos=None on=None text=None avail=false lin=[0.0, 0.5, 1.0] dbm=None in_use=false

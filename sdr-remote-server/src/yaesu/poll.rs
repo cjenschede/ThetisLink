@@ -77,7 +77,7 @@ pub(super) fn yaesu_reconnect_thread(
     baud: u32,
     audio_device: Option<String>,
     output_device: Option<String>,
-    rx_audio_tx: tokio::sync::mpsc::Sender<Vec<f32>>,
+    rx_audio_tx: crate::queue_report::QuietTx<(u32, Vec<f32>)>,
     capture_stream: Arc<StreamHolder>,
     output_stream: Arc<StreamHolder>,
     tx_producer: Arc<Mutex<Option<ringbuf::HeapProd<f32>>>>,
@@ -154,9 +154,7 @@ pub(super) fn yaesu_reconnect_thread(
             // Drop old audio streams (only meaningful after a successful connect -
             // during cold-start retries there is nothing to drop).
             if ever_connected {
-                capture_stream.close();
-                output_stream.close();
-                *tx_producer.lock().unwrap() = None;
+                let_go_of_audio(&capture_stream, &output_stream, &tx_producer);
             }
 
             std::thread::sleep(Duration::from_secs(3));
@@ -165,8 +163,14 @@ pub(super) fn yaesu_reconnect_thread(
             // Count what is thrown away: a queue that had run up is exactly the
             // condition that made a radio keep stepping minutes after the knob
             // stopped, and it used to leave no trace at all.
+            // A tune's put-back is not stale: without it the radio stays in FM at the tune
+            // power. It is asked again after the reconnect.
             let mut stale = 0usize;
-            while cmd_rx.try_recv().is_ok() { stale += 1; }
+            let mut tune_put_back = false;
+            while let Ok(cmd) = cmd_rx.try_recv() {
+                tune_put_back |= matches!(cmd, YaesuCmd::TuneCarrierRestore);
+                stale += 1;
+            }
             if stale > 0 {
                 warn!("{} dropped {} stale command(s) on reconnect", prefix, stale);
             }
@@ -178,6 +182,10 @@ pub(super) fn yaesu_reconnect_thread(
                     return;
                 }
                 _ => {}
+            }
+            if tune_put_back {
+                info!("{} tune carrier: its put-back asked again for after the reconnect", prefix);
+                let _ = self_tx.send(YaesuCmd::TuneCarrierRestore);
             }
         }
         first = false;
@@ -256,7 +264,11 @@ pub(super) fn yaesu_reconnect_thread(
             // Only when WE had it keyed. A radio being worked locally with its
             // own microphone is none of our business, and forcing RX there
             // would cut the operator off.
-            if super::release_on_reopen(status.lock().unwrap().ptt_commanded) {
+            let (keyed_by_us, auto_dfm) = {
+                let st = status.lock().unwrap();
+                (st.ptt_commanded, st.auto_dfm_active)
+            };
+            if super::release_on_reopen(keyed_by_us) {
                 log::error!(
                     "{} SAFETY: the port came back while ThetisLink had this radio keyed; releasing PTT",
                     prefix
@@ -266,6 +278,12 @@ pub(super) fn yaesu_reconnect_thread(
                     st.auto_release = st.auto_release.wrapping_add(1);
                 }
                 let _ = self_tx.send(YaesuCmd::SetPtt(false));
+            } else if super::mode_back_on_reopen(keyed_by_us, auto_dfm) {
+                // The time-out let a press go while the port was away: its auto-DATA mode is
+                // still owed, and without this the next PTT-off of anyone writes it. The mode
+                // alone: we did not key this radio, so no PTT-off goes to it.
+                info!("{} auto-DATA: the port came back owing the mode of a press that ended away; its mode back", prefix);
+                let _ = self_tx.send(YaesuCmd::AutoDataModeBack);
             }
         } else {
             info!("{} serial connected on {} @ {} baud", prefix, port_name, baud);
@@ -364,17 +382,25 @@ pub(super) fn yaesu_reconnect_thread(
                 prefix, hf, m50, m144, m430);
         }
 
-        // FTX-1 firmware version, once per connect. RT Systems documents 1.08 as the
-        // minimum for programming this radio, and the memory-tone write is unexplained
-        // - so this belongs in the log rather than in an open question.
-        // CAT OM p26: VE FIRMWARE VERSION, read `VE P1;` with P1 0 = MAIN CPU.
-        if matches!(model, RadioModel::Ftx1) {
-            let v = cat_query(&mut port, "VE0;");
-            let v = v.trim();
-            if v.is_empty() {
-                warn!("{} firmware version: no answer to VE0;", prefix);
-            } else {
-                info!("{} firmware (MAIN CPU): [{}]", prefix, v.escape_debug());
+        // FTX-1 firmware versions, once per connect. RT Systems documents 1.08 as the
+        // minimum for programming this radio, and an update changes what CAT does - so
+        // they belong in the log rather than in an open question.
+        // CAT OM page 26 as printed, page 27 of the PDF: VE FIRMWARE VERSION, read
+        // `VE P1;` with P1 0 = MAIN CPU, 1 = DISPLAY CPU, 2 = SDR, 3 = DSP (4 = SPA-1
+        // and 5 = FC-80 only with that option, so not asked). The answer is
+        // `VE P1 P2P2P2P2;`. Not on standby: the radio answers only `PS;` then (above).
+        if matches!(model, RadioModel::Ftx1) && awake {
+            for (p1, part) in FTX1_FIRMWARE_PARTS {
+                let cmd = format!("VE{p1};");
+                let v = cat_query(&mut port, &cmd);
+                let v = v.trim();
+                match firmware_answer(p1, v) {
+                    FirmwareAnswer::None => warn!("{} firmware version: no answer to {}", prefix, cmd),
+                    FirmwareAnswer::Other => {
+                        warn!("{} firmware ({}): not an answer to {}: [{}]", prefix, part, cmd, v.escape_debug())
+                    }
+                    FirmwareAnswer::Version => info!("{} firmware ({}): [{}]", prefix, part, v.escape_debug()),
+                }
             }
         }
 
@@ -392,6 +418,8 @@ pub(super) fn yaesu_reconnect_thread(
         // the output build below retries a few times with a short
         // delay between attempts.
         if let Some(ref dev) = audio_device {
+            // The streams of the start, or of the open before, hold the card on Linux: let go first.
+            let_go_of_audio(&capture_stream, &output_stream, &tx_producer);
             // Initial delay: USB audio device may appear after serial port
             std::thread::sleep(Duration::from_secs(1));
 
@@ -434,14 +462,8 @@ pub(super) fn yaesu_reconnect_thread(
                     }
                 }
             }
-            if !output_ok && output_stream.is_set() {
-                // The stream opened at the start stays; on Linux the card is
-                // held by it, so a second open cannot find it.
-                warn!(
-                    "{} audio output reopen failed after 5 attempts: {}; the stream that is open stays",
-                    prefix, last_err.unwrap_or_else(|| "unknown".to_string())
-                );
-            } else if !output_ok {
+            // The streams before were let go above, so none is open here when this fails.
+            if !output_ok {
                 warn!(
                     "{} audio output open failed after 5 attempts: {}; keeps retrying in the background every 5s until the device is free",
                     prefix, last_err.unwrap_or_else(|| "unknown".to_string())
@@ -470,6 +492,19 @@ pub(super) fn yaesu_reconnect_thread(
             s.loading = 0;
         }
     }
+}
+
+/// The radio's audio streams closed, and the transmit ring with them, before any new one is opened: on
+/// Linux `hw:` gives the card to one user, so a stream opened while the old one still holds it never finds
+/// the card, and the radio stays silent until a restart. Every open of a running radio calls this: each
+/// open of the port, the port lost, and the audio watchdog. Both on purpose, also when the output is on
+/// another card than the capture: one rule for every open. The price, in the watchdog: while the capture
+/// stays dead, each rebuild (every 15 s) also cuts a working output for as long as its two closes and two
+/// opens take.
+fn let_go_of_audio(capture_stream: &StreamHolder, output_stream: &StreamHolder, tx_producer: &Mutex<Option<ringbuf::HeapProd<f32>>>) {
+    capture_stream.close();
+    output_stream.close();
+    *tx_producer.lock().unwrap() = None;
 }
 
 /// The radio's transmit timing (build 163, `tx_timing`).
@@ -502,7 +537,7 @@ fn yaesu_poll_loop(
     menu_data: &Arc<Mutex<Option<String>>>,
     audio_device: &Option<String>,
     output_device: &Option<String>,
-    rx_audio_tx: &tokio::sync::mpsc::Sender<Vec<f32>>,
+    rx_audio_tx: &crate::queue_report::QuietTx<(u32, Vec<f32>)>,
     capture_stream: &Arc<StreamHolder>,
     output_stream: &Arc<StreamHolder>,
     tx_producer: &Arc<Mutex<Option<ringbuf::HeapProd<f32>>>>,
@@ -1149,6 +1184,17 @@ fn yaesu_poll_loop(
                     let original = status.lock().unwrap().cw_pc_keying_original.take();
                     restore_pc_keying(&mut port, prefix, model, original.as_deref());
                 }
+                // The mode and power of a tune with the radio's own carrier.
+                let tune_back = {
+                    let mut s = status.lock().unwrap();
+                    s.tune_carrier_saved.take().map(|saved| crate::yaesu::tune_carrier::restore(saved, s.tune_carrier_now(), model))
+                };
+                if let Some(cat) = tune_back {
+                    match port.write_all(cat.as_bytes()) {
+                        Ok(()) => info!("{} tune carrier: mode and power put back at exit ({})", prefix, cat),
+                        Err(e) => warn!("{} tune carrier: put back at exit failed: {}", prefix, e),
+                    }
+                }
                 // This thread did its part; whether the routing came back in
                 // full is the restore's own line above ("restored" or "partial").
                 info!("{} settings put back before exit", prefix);
@@ -1197,6 +1243,9 @@ fn yaesu_poll_loop(
                 // Whether this command ENDS our transmission, decided before the
                 // match so it can be applied after the write instead of before.
                 let ends_our_tx = matches!(cmd, YaesuCmd::SetPtt(false));
+                // The original of a tune is let go once its put-back is on the wire: a write that
+                // fails keeps it for the next try (the reconnect, or the exit).
+                let puts_back_the_tune = matches!(cmd, YaesuCmd::TuneCarrierRestore);
                 // A PTT command is timed once it is on the wire (build 163).
                 let ptt_cmd = if let YaesuCmd::SetPtt(on) = cmd { Some(on) } else { None };
                 // An operator's release first lets the transmit audio play out,
@@ -1391,10 +1440,6 @@ fn yaesu_poll_loop(
                                 "TX1;".to_string()
                             }
                         } else if was_dfm {
-                            let (saved_mode, saved_mem) = {
-                                let s = status.lock().unwrap();
-                                (s.auto_dfm_saved_mode, s.auto_dfm_saved_memory_channel)
-                            };
                             // PTT-off first (Yaesu switches TX off), settle 100ms for the
                             // TX transition, then the original mode back, possibly memory-restore.
                             if let Err(e) = port.write_all(b"TX0;") {
@@ -1402,32 +1447,9 @@ fn yaesu_poll_loop(
                                 return;
                             }
                             std::thread::sleep(Duration::from_millis(100));
-                            let restore = format!("MD0{};", saved_mode);
-                            if let Err(e) = port.write_all(restore.as_bytes()) {
-                                warn!("{} auto-DATA restore {} failed: {}", prefix, restore, e);
+                            if !write_auto_dfm_mode_back(&mut port, status, model, prefix, "after PTT-off") {
                                 return;
                             }
-                            if saved_mem > 0 {
-                                std::thread::sleep(Duration::from_millis(50));
-                                // Same five-digit form the rest of the FTX-1 paths use.
-                                // A three-digit MC is rejected there, so the operator was
-                                // left in VFO on the wrong frequency after an FM
-                                // transmission from a memory channel - silently, because
-                                // the write itself succeeded.
-                                let mc_cmd = match model {
-                                    RadioModel::Ftx1 => format!("MC0{:05};", saved_mem),
-                                    _ => format!("MC{:03};", saved_mem),
-                                };
-                                if let Err(e) = port.write_all(mc_cmd.as_bytes()) {
-                                    warn!("{} auto-DATA memory-restore {} failed: {}",
-                                        prefix, mc_cmd, e);
-                                }
-                            }
-                            let mut s = status.lock().unwrap();
-                            s.auto_dfm_active = false;
-                            s.auto_dfm_saved_memory_channel = 0;
-                            info!("{} auto-DATA: DATA -> {} after PTT-off (mem-restore={})",
-                                prefix, saved_mode, saved_mem);
                             String::new()  // all commands already sent
                         } else {
                             "TX0;".to_string()
@@ -1463,12 +1485,74 @@ fn yaesu_poll_loop(
                             let st = status.lock().unwrap();
                             (st.power_head, st.tx_power_max())
                         };
-                        let maxp = if maxp >= 5 { maxp } else { 100 };
-                        let v = v.clamp(5, maxp);
-                        if head == 0 {
-                            format!("PC{:03};", v)
-                        } else {
-                            format!("PC{}{:03};", head, v)
+                        crate::yaesu::tune_carrier::power_cat(head, v, maxp)
+                    }
+                    YaesuCmd::TuneCarrierSet(watts) => {
+                        let mut s = status.lock().unwrap();
+                        let now = s.tune_carrier_now();
+                        match crate::yaesu::tune_carrier::set(now, s.tune_carrier_saved, watts) {
+                            Some((saved, cat)) => {
+                                if s.tune_carrier_saved.is_none() {
+                                    info!(
+                                        "{} tune carrier: to FM and {} W for the tune (it had mode {}, {} W{})",
+                                        prefix,
+                                        crate::yaesu::tune_carrier::clamped(watts, now.max_watts),
+                                        saved.mode_char,
+                                        saved.watts,
+                                        if saved.memory_channel > 0 { format!(", memory channel {}", saved.memory_channel) } else { String::new() }
+                                    );
+                                } else {
+                                    info!("{} tune carrier: to FM and the tune power again, the first original kept", prefix);
+                                }
+                                s.tune_carrier_saved = Some(saved);
+                                // As the poll will read it: the PTT after this sees FM (auto-DATA).
+                                s.mode_char = '4';
+                                s.mode = yaesu_mode_to_internal('4', model);
+                                cat
+                            }
+                            None => {
+                                warn!("{} tune carrier: the radio's power is not read yet: mode and power left as they are", prefix);
+                                String::new()
+                            }
+                        }
+                    }
+                    YaesuCmd::TuneOverRelease => {
+                        // As the time-out below: the counter tells the client, the release goes
+                        // through the queue and does all a release does.
+                        let mut st = status.lock().unwrap();
+                        if st.ptt_commanded {
+                            info!("{} tune carrier: the tune is over; PTT off, the client told", prefix);
+                            st.auto_release = st.auto_release.wrapping_add(1);
+                            drop(st);
+                            let _ = self_tx.send(YaesuCmd::SetPtt(false));
+                        }
+                        String::new()
+                    }
+                    // The mode an auto-DATA press owes, without a PTT-off: the radio was not keyed
+                    // by us when this was asked (`mode_back_on_reopen`). Nothing once the flag is gone
+                    // (a radio swap in between), and nothing over a transmission: ours (its own
+                    // PTT-off writes the mode) or the radio's own; then the press stays owed.
+                    YaesuCmd::AutoDataModeBack => {
+                        let owed = {
+                            let st = status.lock().unwrap();
+                            st.auto_dfm_active && !st.ptt_commanded && !st.reported_tx()
+                        };
+                        if owed && !write_auto_dfm_mode_back(&mut port, status, model, prefix, "mode back") {
+                            return;
+                        }
+                        String::new()
+                    }
+                    YaesuCmd::TuneCarrierRestore => {
+                        let mut s = status.lock().unwrap();
+                        match s.tune_carrier_saved {
+                            Some(saved) => {
+                                let cat = crate::yaesu::tune_carrier::restore(saved, s.tune_carrier_now(), model);
+                                s.mode_char = saved.mode_char;
+                                s.mode = yaesu_mode_to_internal(saved.mode_char, model);
+                                info!("{} tune carrier: back to mode {} and {} W after the tune", prefix, saved.mode_char, saved.watts);
+                                cat
+                            }
+                            None => String::new(),
                         }
                     }
                     YaesuCmd::SetPower(on) => {
@@ -1676,11 +1760,18 @@ fn yaesu_poll_loop(
                 };
                 if let Err(e) = port.write_all(cmd_str.as_bytes()) {
                     warn!("{} send '{}' failed: {}", prefix, cmd_str, e);
+                    // Kept for the reconnect, which asks it again.
+                    if puts_back_the_tune {
+                        let _ = self_tx.send(YaesuCmd::TuneCarrierRestore);
+                    }
                     return;
                 }
                 // It is on the wire now, so we are no longer keying this radio.
                 if ends_our_tx {
                     status.lock().unwrap().ptt_commanded = false;
+                }
+                if puts_back_the_tune {
+                    status.lock().unwrap().tune_carrier_saved = None;
                 }
                 if let Some(on) = ptt_cmd {
                     let (items, capacity) = tx_ring_fill(tx_producer);
@@ -1770,7 +1861,17 @@ fn yaesu_poll_loop(
         if now.duration_since(last_smeter_poll).as_millis() >= 200 {
             last_smeter_poll = now;
             let fast: &[u8] = if matches!(model, RadioModel::Ftx1) { b"SM0;RI0;" } else { b"SM0;RM6;RI0;" };
-            if let Err(e) = port.write_all(fast) {
+            // The PO meter only while ThetisLink keys this radio, so the bar on a panel can
+            // show the power; 0 when not, so it never stands on an old reading.
+            let keyed = {
+                let mut st = status.lock().unwrap();
+                if let Some(peak) = super::po_transmission_ended(&mut st) {
+                    info!("{} PO meter: highest {} of 255 in this transmission", prefix, peak);
+                }
+                st.ptt_commanded
+            };
+            let po_poll: &[u8] = if keyed { b"RM5;" } else { b"" };
+            if let Err(e) = port.write_all(fast).and_then(|_| port.write_all(po_poll)) {
                 // A write that will not drain is the port telling us it cannot
                 // keep up with the rate it was opened at. One can be a busy
                 // moment; the second one in a session is the rate being wrong,
@@ -1816,12 +1917,22 @@ fn yaesu_poll_loop(
                     .map(|d| d.as_millis() as u64)
                     .unwrap_or(0);
                 let stale_ms = now_ms.saturating_sub(last_ms);
-                if stale_ms > 5000 {
+                // Only when no other lists or opens: this thread passes the PTT on, and waits for no one.
+                // Not now is again on the next pass, the time stays as it is.
+                let due = stale_ms > 5000 && audio_device.is_some();
+                let free = if due { try_cards() } else { None };
+                if due && free.is_none() {
+                    log::debug!("{} audio watchdog: the cards are busy, again on the next pass", prefix);
+                }
+                if let Some(_cards) = free {
                     if let Some(ref dev) = audio_device {
                         warn!("{} audio watchdog: no samples for {:.1}s, rebuilding streams", prefix, stale_ms as f64 / 1000.0);
                         // Reset timestamp to prevent repeated rebuilds - give new stream 10s to start
                         let future_ms = now_ms + 10_000;
                         last_audio_time.store(future_ms, std::sync::atomic::Ordering::Relaxed);
+                        // The old streams go first (`let_go_of_audio`). A failed output open is
+                        // picked up by the output recovery below.
+                        let_go_of_audio(capture_stream, output_stream, tx_producer);
                         let capture_channel = effective_capture_channel(model, &status);
                         match build_capture_stream(dev, rx_audio_tx.clone(), last_audio_time.clone(), prefix, capture_channel) {
                             Ok((stream, rate)) => {
@@ -1851,8 +1962,15 @@ fn yaesu_poll_loop(
         // free -- without a manual server restart. The capture watchdog above
         // does not cover this (it only triggers on RX silence, and RX can run fine
         // while TX fails).
-        if !output_stream.is_set() && last_output_retry.elapsed().as_secs() >= 5 {
+        // Tried only when no other lists or opens, as the watchdog. Unlike the watchdog, not now is in
+        // another 5 s: the output has no hurry the silence of the capture has.
+        let free = if !output_stream.is_set() && last_output_retry.elapsed().as_secs() >= 5 {
             last_output_retry = Instant::now();
+            try_cards()
+        } else {
+            None
+        };
+        if let Some(_cards) = free {
             if let Some(out_dev) = output_device.as_deref().or(audio_device.as_deref()) {
                 // The sound card counts its gaps for the radio's over line (build 263).
                 let gaps = timing_of(status).output_gaps();
@@ -1886,6 +2004,42 @@ fn yaesu_poll_loop(
 
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// The mode an auto-DATA press saved, back on the radio (`MD0`, and `MC` when it was on a memory
+/// channel), and the press forgotten: the end of every auto-DATA press, after its `TX0;` or without
+/// one (`YaesuCmd::AutoDataModeBack`). False when the mode could not be written: then the press
+/// stays owed.
+fn write_auto_dfm_mode_back(port: &mut Box<dyn serialport::SerialPort>, status: &Arc<Mutex<YaesuState>>, model: RadioModel, prefix: &str, why: &str) -> bool {
+    let (saved_mode, saved_mem) = {
+        let s = status.lock().unwrap();
+        (s.auto_dfm_saved_mode, s.auto_dfm_saved_memory_channel)
+    };
+    let restore = format!("MD0{};", saved_mode);
+    if let Err(e) = port.write_all(restore.as_bytes()) {
+        warn!("{} auto-DATA restore {} failed: {}", prefix, restore, e);
+        return false;
+    }
+    if saved_mem > 0 {
+        std::thread::sleep(Duration::from_millis(50));
+        // Same five-digit form the rest of the FTX-1 paths use.
+        // A three-digit MC is rejected there, so the operator was
+        // left in VFO on the wrong frequency after an FM
+        // transmission from a memory channel - silently, because
+        // the write itself succeeded.
+        let mc_cmd = match model {
+            RadioModel::Ftx1 => format!("MC0{:05};", saved_mem),
+            _ => format!("MC{:03};", saved_mem),
+        };
+        if let Err(e) = port.write_all(mc_cmd.as_bytes()) {
+            warn!("{} auto-DATA memory-restore {} failed: {}", prefix, mc_cmd, e);
+        }
+    }
+    let mut s = status.lock().unwrap();
+    s.auto_dfm_active = false;
+    s.auto_dfm_saved_memory_channel = 0;
+    info!("{} auto-DATA: DATA -> {} {} (mem-restore={})", prefix, saved_mode, why, saved_mem);
+    true
 }
 
 /// Let the replies still on their way land in the poll's buffer (`spill`):
@@ -1979,11 +2133,80 @@ mod switch_on_model_tests {
         assert!(!model_check_due(true, true, false), "already read: once is enough");
     }
 
+    /// The firmware versions: asked only of a radio that is awake, the four parts of the CAT OM,
+    /// and only an answer to the question itself is logged as a version.
+    #[test]
+    fn the_firmware_is_asked_awake_and_only_its_own_answer_counts() {
+        assert_eq!(FTX1_FIRMWARE_PARTS.map(|(p1, _)| p1), [0, 1, 2, 3], "MAIN CPU, DISPLAY CPU, SDR, DSP");
+        assert_eq!(firmware_answer(1, "VE10108;"), FirmwareAnswer::Version);
+        assert_eq!(firmware_answer(1, ""), FirmwareAnswer::None);
+        assert_eq!(firmware_answer(1, "?;"), FirmwareAnswer::Other, "refused");
+        assert_eq!(firmware_answer(1, "VE1?;"), FirmwareAnswer::Other, "refused after the echo");
+        assert_eq!(firmware_answer(1, "VE00108;"), FirmwareAnswer::Other, "the answer to the question before");
+        assert_eq!(firmware_answer(0, "ID0670;?;"), FirmwareAnswer::Other, "the field log of build 190");
+        assert_eq!(firmware_answer(0, "VE00113;"), FirmwareAnswer::Version, "the field log of build 191");
+        assert_eq!(firmware_answer(0, "VE0;"), FirmwareAnswer::Other, "no digits");
+        assert_eq!(firmware_answer(0, "VE0ABCD;"), FirmwareAnswer::Other, "not digits");
+        assert_eq!(firmware_answer(1, "VE10"), FirmwareAnswer::Other, "cut short at the deadline");
+        assert_eq!(firmware_answer(1, "VE10110"), FirmwareAnswer::Other, "cut short just before its end");
+        assert_eq!(firmware_answer(1, "VE10110;VE20106;"), FirmwareAnswer::Other, "and the next one behind it");
+        assert_eq!(firmware_answer(1, "VE101100;"), FirmwareAnswer::Other, "five digits");
+        let me = sdr_remote_core::source_text::production_code(include_str!("poll.rs"));
+        assert!(me.contains("if matches!(model, RadioModel::Ftx1) && awake {\n            for (p1, part) in FTX1_FIRMWARE_PARTS {"), "only awake");
+        assert!(me.contains("let cmd = format!(\"VE{p1};\");") && me.contains("match firmware_answer(p1, v) {"), "each part asked and judged by its own P1");
+    }
+
     #[test]
     fn a_different_model_at_switch_on_is_named() {
         assert_eq!(switch_on_model(RadioModel::Ft991a, Some(RadioModel::Ft991a)), SwitchOnModel::Confirmed);
         assert_eq!(switch_on_model(RadioModel::Ft991a, Some(RadioModel::Ftx1)), SwitchOnModel::Differs(RadioModel::Ftx1));
         assert_eq!(switch_on_model(RadioModel::Ftx1, None), SwitchOnModel::Unknown);
+    }
+}
+
+#[cfg(test)]
+mod let_go_of_audio_tests {
+    use super::*;
+
+    /// Letting go empties the transmit ring, also a second time. That it closes both holders a test cannot
+    /// see (it cannot make a stream); the needle below pins the two closes and what closing does.
+    #[test]
+    fn letting_go_closes_both_streams_and_the_ring() {
+        use ringbuf::traits::Split;
+        let capture = StreamHolder::new(OpenRate::new(48_000));
+        let output = StreamHolder::new(OpenRate::new(48_000));
+        let ring = Mutex::new(None);
+        for pass in 0..2 {
+            let (producer, _consumer) = ringbuf::HeapRb::<f32>::new(16).split();
+            *ring.lock().unwrap() = Some(producer);
+            let_go_of_audio(&capture, &output, &ring);
+            assert!(!capture.is_set() && !output.is_set(), "pass {pass}: both closed");
+            assert!(ring.lock().unwrap().is_none(), "pass {pass}: the ring gone");
+        }
+    }
+
+    /// Every open of a running radio lets go of the old streams first: each open of the port (also the
+    /// first, after the streams of the start), the port lost, and the audio watchdog, which on 2026-12-28
+    /// kept a 991A silent on a Pi until a restart (it opened `hw:CARD=CODEC` while its old stream held the
+    /// card). Not seen: a call commented out with `/* */`.
+    #[test]
+    fn the_watchdog_and_the_reconnect_let_go_before_they_open() {
+        let code = sdr_remote_core::source_text::production_code(include_str!("poll.rs"));
+        let code = sdr_remote_core::source_text::without_line_comments(&code);
+        assert_eq!(code.matches("let_go_of_audio(").count(), 4, "the function and its three callers");
+        let audio = sdr_remote_core::source_text::production_code(include_str!("audio.rs"));
+        assert_eq!(audio.matches("let old = self.stream.lock().unwrap().take();\n        let_go(old);").count(), 1, "and closing drops the stream");
+        assert_eq!(code.matches("capture_stream.close();").count(), 1, "the capture closed there, and nowhere else");
+        assert_eq!(code.matches("output_stream.close();").count(), 1, "the output closed there, and nowhere else");
+        let dog = code.find("audio watchdog: no samples").expect("the watchdog");
+        let build = dog + code[dog..].find("build_capture_stream(").expect("its capture build");
+        assert!(code[dog..build].contains("let_go_of_audio(capture_stream, output_stream, tx_producer);"), "the watchdog lets go first");
+        let gone = code.find("if ever_connected {").expect("the port lost");
+        assert!(code[gone..gone + 120].contains("let_go_of_audio(&capture_stream, &output_stream, &tx_producer);"), "the port lost lets go");
+        let open = code.find("if let Some(ref dev) = audio_device {").expect("each open");
+        assert!(open < dog, "each open's rebuild comes before the watchdog's");
+        let first = code[open..].find("build_capture_stream(").expect("its capture build");
+        assert!(code[open..open + first].contains("let_go_of_audio(&capture_stream, &output_stream, &tx_producer);"), "each open lets go first");
     }
 }
 
@@ -2086,6 +2309,37 @@ fn apply_menu_result(
         }
     }
     *menu_data.lock().unwrap() = Some(format!("MENU:{}", data));
+}
+
+/// The parts of the FTX-1 whose firmware version is asked at connect (`VE P1;`, CAT OM p27),
+/// with the name the log gives them. MAIN CPU's name is the one the log had before build 191.
+const FTX1_FIRMWARE_PARTS: [(u8, &str); 4] = [(0, "MAIN CPU"), (1, "DISPLAY CPU"), (2, "SDR"), (3, "DSP")];
+
+/// What came back on `VE P1;`.
+#[derive(Debug, PartialEq)]
+enum FirmwareAnswer {
+    None,
+    /// Refused (`?;`), or a late answer to the question before (`cat_query` leaves
+    /// what comes late in the buffer for the next question).
+    Other,
+    Version,
+}
+
+/// A version is exactly `VE`, the part, four digits and `;` (`VE P1 P2P2P2P2;`): `cat_query` stops
+/// at the first `;` or at its deadline, so anything else is cut short, refused or not this answer.
+fn firmware_answer(p1: u8, v: &str) -> FirmwareAnswer {
+    if v.is_empty() {
+        return FirmwareAnswer::None;
+    }
+    let version = v
+        .strip_prefix(&format!("VE{p1}"))
+        .and_then(|rest| rest.strip_suffix(';'))
+        .is_some_and(|digits| digits.len() == 4 && digits.bytes().all(|b| b.is_ascii_digit()));
+    if version {
+        FirmwareAnswer::Version
+    } else {
+        FirmwareAnswer::Other
+    }
 }
 
 /// The rest between two batches of the FTX-1's menu scan: the radio has other

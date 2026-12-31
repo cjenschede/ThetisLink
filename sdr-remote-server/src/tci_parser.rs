@@ -65,7 +65,8 @@ pub enum TciNotification {
     SqlEnable { receiver: u32, enabled: bool },
     /// `level` in dB as TCI carries it (-140..0).
     SqlLevel { receiver: u32, level: i16 },
-    NbEnable { receiver: u32, enabled: bool, level: u8 },
+    /// `level` only when the message says one (`_ex`).
+    NbEnable { receiver: u32, enabled: bool, level: Option<u8> },
     CwKeyerSpeed { speed: u8 },
     VfoLock { enabled: bool },
     VfoLockB { enabled: bool },
@@ -88,7 +89,8 @@ pub enum TciNotification {
     DiversityAutonullDone { phase: f32, gain_db: f32, improvement_db: f32 },
     /// Auto-null error
     DiversityAutonullError { message: String },
-    RxNrEnable { receiver: u32, enabled: bool, level: u8 },
+    /// `level` only when the message says one (`_ex`).
+    RxNrEnable { receiver: u32, enabled: bool, level: Option<u8> },
     /// calibration_ex:rx,meter_cal,display_cal,xvtr_gain,6m_gain,tx_display
     CalibrationEx { receiver: u32, meter_cal: f32, xvtr_gain: f32, six_m_gain: f32 },
     TxProfilesEx { names: Vec<String> },
@@ -686,7 +688,7 @@ pub fn parse_tci_text(cmd: &str) -> Option<TciNotification> {
             if args.len() >= 2 {
                 let receiver = args[0].trim().parse().ok()?;
                 let enabled = args[1].trim() == "true";
-                let level: u8 = if args.len() >= 3 { args[2].trim().parse().unwrap_or(if enabled { 1 } else { 0 }) } else { if enabled { 1 } else { 0 } };
+                let level = args.get(2).and_then(|l| l.trim().parse().ok());
                 Some(TciNotification::NbEnable { receiver, enabled, level })
             } else { None }
         }
@@ -868,7 +870,7 @@ pub fn parse_tci_text(cmd: &str) -> Option<TciNotification> {
             if args.len() >= 2 {
                 let receiver: u32 = args[0].trim().parse().ok()?;
                 let enabled = args[1].trim() == "true";
-                let level: u8 = if args.len() >= 3 { args[2].trim().parse().unwrap_or(1) } else { 1 };
+                let level = args.get(2).and_then(|l| l.trim().parse().ok());
                 Some(TciNotification::RxNrEnable { receiver, enabled, level })
             } else { None }
         }

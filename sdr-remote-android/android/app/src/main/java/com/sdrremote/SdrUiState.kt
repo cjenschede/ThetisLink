@@ -55,12 +55,10 @@ data class SdrUiState(
     val jitterMs: Float = 0f,
     val bufferDepth: Int = 0,
     val rxPackets: Long = 0,
-    val yaesuAudioPackets: Long = 0,
-    val yaesuJitterMs: Float = 0f,
-    val yaesuBufferDepth: Int = 0,
-    val yaesu2AudioPackets: Long = 0,
-    val yaesu2JitterMs: Float = 0f,
-    val yaesu2BufferDepth: Int = 0,
+    /// Everything of the two Yaesu radios, in a class of its own: together with the rest the
+    /// constructor Kotlin generates for the defaults passed 255 argument slots, the limit of
+    /// the JVM and of dex, and the app was refused at start (see the guard in the Rust tests).
+    val yaesu: YaesuUiState = YaesuUiState(),
     val vrx1AudioPackets: Long = 0,
     val vrx1JitterMs: Float = 0f,
     val vrx1BufferDepth: Int = 0,
@@ -74,15 +72,7 @@ data class SdrUiState(
     /// Whether the server has a DX cluster at all. True until it says
     /// otherwise, which is also what an older server implies.
     val dxClusterAvailable: Boolean = true,
-    /// How each Yaesu slot is named: "Yaesu 1: FTX1" once the server has said
-    /// what it is, plain "Yaesu 1" until then. Composed by the shared rule on
-    /// the Rust side, so this screen never invents a model name.
-    val yaesuLabel: String = "Yaesu 1",
-    val yaesu2Label: String = "Yaesu 2",
     val captureLevel: Float = 0f,
-    /// TX level of the Yaesu chain. The Thetis capture level is a different
-    /// meter and reads silence while a Yaesu is keyed.
-    val yaesuMicLevel: Float = 0f,
     val micInputClip: Boolean = false,
     val playbackLevel: Float = 0f,
     val frequencyHz: Long = 0,
@@ -92,6 +82,10 @@ data class SdrUiState(
     val powerOn: Boolean = false,
     val txProfile: Int = 0,
     val nrLevel: Int = 0,
+    // What the NR button says and where a press goes, from the engine: the
+    // steps of the radio software.
+    val nrText: String = "NR",
+    val nrNext: Int = 1,
     val anfOn: Boolean = false,
     val nbLevel: Int = 0,
     val diversityEnabled: Boolean = false,
@@ -106,11 +100,14 @@ data class SdrUiState(
     val rxVolumeSynced: Boolean = false,
     val agcEnabled: Boolean = false,
     val otherTx: Boolean = false,
+    val radioTransmits: Boolean = false,
     /** The Thetis meter carries watts now (the engine's `smeter_tx`): the meter's scale, not the PTT (build 169). */
     val meterTx: Boolean = false,
     /** The spectrum's automatic reference pauses now (the engine's `auto_ref_paused`, build 176). */
     val autoRefPaused: Boolean = false,
     val transmitting: Boolean = false,
+    /** `transmitting` with the radio software as its target, not a Yaesu. */
+    val thetisTransmitting: Boolean = false,
     val filterLowHz: Int = 0,
     val filterHighHz: Int = 0,
     val thetisConfigured: Boolean = true,
@@ -149,6 +146,13 @@ data class SdrUiState(
     val amplitecConnected: Boolean = false,
     val amplitecSwitchA: Int = 0,
     val amplitecSwitchB: Int = 0,
+    val amplitecBOnAir: Boolean = false,
+    /** Whose PTT shows "Tune": 0 Thetis, 1 Yaesu 1, 2 Yaesu 2, null none. */
+    val tunePtt: Int? = null,
+    /** Where the StockCorner's Tune key goes (`tune_key_at` in the shared logic). */
+    val tuneKeySdr: Boolean = false,
+    val tuneKeyYaesu1: Boolean = false,
+    val tuneKeyYaesu2: Boolean = false,
     val amplitecLabels: String = "",
     // Tuner
     val tunerConnected: Boolean = false,
@@ -162,6 +166,7 @@ data class SdrUiState(
     val speBand: Int = 0,
     val spePtt: Boolean = false,
     val spePowerW: Int = 0,
+    val speHeldPowerW: Int = 0,
     val speSwrX10: Int = 0,
     val speTemp: Int = 0,
     val speWarning: Int = 0,
@@ -183,6 +188,7 @@ data class SdrUiState(
     val rf2kVoltageX10: Int = 0,
     val rf2kCurrentX10: Int = 0,
     val rf2kForwardW: Int = 0,
+    val rf2kHeldPowerW: Int = 0,
     val rf2kReflectedW: Int = 0,
     val rf2kSwrX100: Int = 100,
     val rf2kMaxForwardW: Int = 0,
@@ -202,6 +208,50 @@ data class SdrUiState(
     val rf2kDeviceName: String = "",
     val rf2kAvailable: Boolean = false,
     val rf2kActive: Boolean = false,
+    val playbackLevelYaesu: Float = 0f,
+    // The server reports: drive power went up while a PA is unreachable.
+    val paDriveWarning: Boolean = false,
+    val playbackLevelYaesu2: Float = 0f,
+    /** Yaesu radio chosen in the UI: 0 = radio 1, 1 = radio 2 (Android works one at a time). */
+    val selectedRadio: Int = 0,
+    // UltraBeam RCU-06
+    val ubConnected: Boolean = false,
+    val ubFrequencyKhz: Int = 0,
+    val ubBand: Int = 0,
+    val ubDirection: Int = 0,
+    val ubOffState: Boolean = true,
+    val ubMotorsMoving: Int = 0,
+    val ubMotorCompletion: Int = 0,
+    val ubFwMajor: Int = 0,
+    val ubFwMinor: Int = 0,
+    val ubAvailable: Boolean = false,
+    val ubElementsMm: List<Int> = listOf(0, 0, 0, 0, 0, 0),
+    // Rotor
+    val rotorConnected: Boolean = false,
+    val rotorAngleX10: Int = 0,
+    val rotorRotating: Boolean = false,
+    val rotorTargetX10: Int = 0,
+    val rotorAvailable: Boolean = false,
+    // DX Cluster spots
+    val dxSpots: List<DxSpotInfo> = emptyList(),
+)
+
+/// The two Yaesu radios as the screen shows them; a part of [SdrUiState].
+data class YaesuUiState(
+    val yaesuAudioPackets: Long = 0,
+    val yaesuJitterMs: Float = 0f,
+    val yaesuBufferDepth: Int = 0,
+    val yaesu2AudioPackets: Long = 0,
+    val yaesu2JitterMs: Float = 0f,
+    val yaesu2BufferDepth: Int = 0,
+    /// How each Yaesu slot is named: "Yaesu 1: FTX1" once the server has said
+    /// what it is, plain "Yaesu 1" until then. Composed by the shared rule on
+    /// the Rust side, so this screen never invents a model name.
+    val yaesuLabel: String = "Yaesu 1",
+    val yaesu2Label: String = "Yaesu 2",
+    /// TX level of the Yaesu chain. The Thetis capture level is a different
+    /// meter and reads silence while a Yaesu is keyed.
+    val yaesuMicLevel: Float = 0f,
     // Yaesu FT-991A
     val yaesuConnected: Boolean = false,
     val yaesuFreqA: Long = 0,
@@ -222,7 +272,6 @@ data class SdrUiState(
     val yaesuMemoryChannel: Int = 0,
     val yaesuSplit: Boolean = false,
     val yaesuScan: Boolean = false,
-    val playbackLevelYaesu: Float = 0f,
     val yaesuMemoryData: String = "",
     /// EX/menu values, separate from the memory list. They used to share one
     /// field with a "MENU:" prefix to tell them apart; since the server pushes
@@ -232,8 +281,6 @@ data class SdrUiState(
     val yaesuModel: Int = 0, // 0=991A, 1=FTX-1
     val yaesuTunerState: Int = 0, // internal ATU: 0=off, 1=on, 2=tuning
     val yaesuHiSwr: Boolean = false, // the radio reports high SWR during TX (clears itself)
-    // The server reports: drive power went up while a PA is unreachable.
-    val paDriveWarning: Boolean = false,
     val yaesuTxPowerMax: Int = 0, // max TX power on the current band (EX max-power; 0=unknown)
     // DSP/function feature state, radio 1 (typed control channel)
     val yaesuFeatureToggles: UInt = 0u,
@@ -260,31 +307,8 @@ data class SdrUiState(
     val yaesu2MemoryChannel: Int = 0,
     val yaesu2Split: Boolean = false,
     val yaesu2Scan: Boolean = false,
-    val playbackLevelYaesu2: Float = 0f,
     val yaesu2MemoryData: String = "",
     val yaesu2FeatureToggles: UInt = 0u,
     val yaesu2FeatureLevels: List<Int> = emptyList(),
     val yaesu2FeatureFreqs: List<Int> = emptyList(),
-    /** Yaesu radio chosen in the UI: 0 = radio 1, 1 = radio 2 (Android works one at a time). */
-    val selectedRadio: Int = 0,
-    // UltraBeam RCU-06
-    val ubConnected: Boolean = false,
-    val ubFrequencyKhz: Int = 0,
-    val ubBand: Int = 0,
-    val ubDirection: Int = 0,
-    val ubOffState: Boolean = true,
-    val ubMotorsMoving: Int = 0,
-    val ubMotorCompletion: Int = 0,
-    val ubFwMajor: Int = 0,
-    val ubFwMinor: Int = 0,
-    val ubAvailable: Boolean = false,
-    val ubElementsMm: List<Int> = listOf(0, 0, 0, 0, 0, 0),
-    // Rotor
-    val rotorConnected: Boolean = false,
-    val rotorAngleX10: Int = 0,
-    val rotorRotating: Boolean = false,
-    val rotorTargetX10: Int = 0,
-    val rotorAvailable: Boolean = false,
-    // DX Cluster spots
-    val dxSpots: List<DxSpotInfo> = emptyList(),
 )

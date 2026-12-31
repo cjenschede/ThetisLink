@@ -205,7 +205,7 @@ pub(super) fn render_ultrabeam_panel(
     // Band preset buttons
     ui.label(RichText::new(rust_i18n::t!("srv_band_presets").to_string()).strong());
     ui.horizontal_wrapped(|ui| {
-        for &(_band_code, name, center_khz) in &ultrabeam::BAND_PRESETS {
+        for (name, center_khz) in sdr_remote_core::ultrabeam::BANDS {
             if ui.button(name).clicked() {
                 ub.send_command(ultrabeam::UltraBeamCmd::SetFrequency {
                     khz: center_khz,

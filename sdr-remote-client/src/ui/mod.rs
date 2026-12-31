@@ -24,6 +24,20 @@ mod yaesu_panel;
 mod tx_spectrum;
 mod screens;
 mod midi_screen;
+mod radio_function;
+#[cfg(test)]
+mod radio_function_record;
+#[cfg(test)]
+mod radio_state_record;
+#[cfg(test)]
+mod surface_devices_tests;
+mod radio_state;
+mod surface_screen;
+mod surface_icons;
+#[cfg(test)]
+mod panel_look_record;
+mod audio_levels;
+mod recording;
 mod ble_screen;
 mod paddle_screen;
 mod server_screen;
@@ -65,6 +79,8 @@ use std::collections::{HashMap, VecDeque};
 
 use sdr_remote_core::protocol::ControlId;
 use sdr_remote_logic::commands::Command;
+use sdr_remote_logic::radio_function::RadioHost;
+use sdr_remote_logic::radio_state::RadioView;
 use sdr_remote_logic::state::RadioState;
 
 use channel_spectrum::{ChannelId, ChannelSpectrum, SpectrumSnapshot};
@@ -86,15 +102,8 @@ enum Vfo { A, B }
 #[derive(Clone, Copy, PartialEq)]
 enum Tab { Radio, Devices, Thetis, Server, Midi }
 
-/// Per-band memory: remembers last-used settings when switching bands
-#[derive(Clone)]
-pub(crate) struct BandMemory {
-    pub(crate) frequency_hz: u64,
-    pub(crate) mode: u8,
-    pub(crate) filter_low_hz: i32,
-    pub(crate) filter_high_hz: i32,
-    pub(crate) nr_level: u8,
-}
+/// Per-band memory: remembers last-used settings when switching bands (shared with the phone).
+pub(crate) use sdr_remote_logic::band_memory::BandMemory;
 
 /// Waterfall ring buffer: stores full DDC + extracted view rows
 pub(crate) struct WaterfallRingBuffer {
@@ -269,11 +278,17 @@ pub struct SdrRemoteApp {
     /// so the spacebar-in-window PTT and the mouse PTT don't fight each other.
     // PTT switch-on spike protection (built-in speaker+mic in one chassis). See config.rs.
     spike_protection: bool,
+    /// The mute of the local playback as it was sent last (`mute_playback_while`).
+    playback_mute_sent: bool,
     mic_gate_delay_thetis_ms: u32,
     mic_gate_delay_yaesu_ms: u32,
     // Audio recording / playback
     recording: bool,
     playing: bool,
+    /// What the record and the play button or key asked for last, until the engine says the same
+    /// (`recording.rs`).
+    record_asked: Option<(bool, Instant)>,
+    play_asked: Option<(bool, Instant)>,
     rec_rx1: bool,
     rec_rx2: bool,
     rec_yaesu: bool,
@@ -349,13 +364,20 @@ pub struct SdrRemoteApp {
     freq_editing: bool,
     freq_edit_text: String,
     tx_profiles: Vec<(u8, String)>,
+    /// The radio software's TX profile names in THIS connection (empty when
+    /// it sent none, or there is no connection): what a microphone's names are
+    /// held against (`tx_profile_choice`).
+    server_tx_profile_names: Vec<String>,
     input_devices: Vec<String>,
     output_devices: Vec<String>,
-    device_refresh_at: Option<Instant>,
+    /// The system's audio devices, asked on their own thread (`list_devices`): the window keeps
+    /// drawing while Windows answers, which with the laptop saving power takes up to a minute.
+    device_lists: sdr_remote_core::background_fetch::BackgroundFetch<(Vec<String>, Vec<String>)>,
     selected_input: String,
     selected_output: String,
-    /// Mic device -> TX profile name mapping (auto-switch on mic change)
-    mic_profile_map: std::collections::HashMap<String, String>,
+    /// Mic device -> TX profile names, one per radio software (build 19;
+    /// `tx_profile_choice`): the one in this connection's list is chosen.
+    mic_profile_map: std::collections::HashMap<String, Vec<String>>,
     // Config values tracked by UI (sent as commands on change)
     rx_volume: f32,       // Thetis ZZLA (for control panel "RX1 Vol")
     play_volume: f32,     // Client-only WAV-playback ('Play') volume
@@ -420,6 +442,7 @@ pub struct SdrRemoteApp {
     playback_level_yaesu: f32,
     playback_level_yaesu2: f32,
     yaesu_mic_level: f32,
+    yaesu_mic_levels: [f32; 2],
     mic_input_clip: bool,
     frequency_hz: u64,
     mode: u8,
@@ -436,6 +459,8 @@ pub struct SdrRemoteApp {
     /// The TUNE button with its PA bypass (2.13.3 build 4): what it shows,
     /// the waits, and whether the PA goes back.
     thetis_tune_button: sdr_remote_logic::tune_button::TuneButton,
+    /// Every PTT off under the wizard, and after it until the space bar and the mouse button are up.
+    ptt_kept_off: sdr_remote_logic::ptt_intent::ScreenWithoutPtt,
     tx_profile: u8,
     nr_level: u8,
     anf_on: bool,
@@ -443,12 +468,21 @@ pub struct SdrRemoteApp {
     audio_error: bool,
     /// The chosen microphone that was not found (build 188).
     mic_missing: Option<String>,
+    /// The names last said missing at a PTT, so the log says it once per
+    /// set of names (the screen works it out each frame).
+    tx_profile_missing_said: Option<Vec<String>>,
     agc_enabled: bool,
     other_tx: bool,
+    /// The radio software is on the air, whoever keyed it (RadioState::radio_transmits).
+    radio_transmits: bool,
     /// The server says a transmitter is on (RadioState::server_tx).
     server_tx: bool,
     /// The Thetis meter carries watts now (RadioState::smeter_tx).
     smeter_tx: bool,
+    /// The watts of a Tune the meter shows now, apart from a PTT.
+    tune_watts: Option<f32>,
+    /// The meter was in watts until a moment ago (TuneMeter::after_watts).
+    smeter_after_tx: bool,
     /// Our own transmission is still going on (RadioState::tx_window_open).
     tx_window_open: bool,
     /// The automatic references pause (RadioState::auto_ref_paused).
@@ -495,7 +529,14 @@ pub struct SdrRemoteApp {
     live_buffers: buffer_view::LiveBuffers,
     thetis_starting: bool,
     // Spectrum + waterfall
+    /// The RX1 spectrum window's wish (saved). The stream itself follows `rx1_spectrum_wanted`.
     spectrum_enabled: bool,
+    /// What was last asked of the engine for RX1's spectrum (`sync_rx1_spectrum_ask`).
+    rx1_spectrum_asked: bool,
+    /// What was last asked of the engine for RX2's spectrum (`sync_rx2_spectrum_ask`).
+    rx2_spectrum_asked: bool,
+    /// When the last new RX1 spectrum came.
+    spectrum_bins_at: Option<Instant>,
     spectrum_bins: Vec<u16>,
     spectrum_center_hz: u32,
     spectrum_span_hz: u32,
@@ -775,6 +816,13 @@ pub struct SdrRemoteApp {
     amplitec_connected: bool,
     amplitec_switch_a: u8,
     amplitec_switch_b: u8,
+    amplitec_b_on_air: bool,
+    /// The Tune key grey: A's antenna has no StockCorner (`RadioState::tuner_a_none`).
+    tuner_a_none: bool,
+    /// Whose PTT shows "Tune" (`RadioState::tune_ptt`).
+    tune_ptt: Option<u8>,
+    /// Where the Tune key goes (`RadioState::tune_at`; drawn by `tune_key_at`).
+    tune_at: Option<sdr_remote_core::protocol::TuneAt>,
     amplitec_labels: String,
     amplitec_log: VecDeque<(String, String)>,  // (timestamp, message)
     /// Power-cap table: current values from the server (read-only mirror).
@@ -794,8 +842,10 @@ pub struct SdrRemoteApp {
     tuner_tune_freq: u64,  // Frequency at last successful tune (for stale detection)
     /// Every tuner's live state from the server (`tuner_settings`).
     tuners_live: Vec<sdr_remote_core::tuner_settings::TunerLive>,
+    /// The tuner chosen for the tuner functions, by slot and label (`tuner_chosen`).
+    tuner_choice: Option<(u8, String)>,
     /// The slider the operator moves, or just let go of (`devices.rs`).
-    tuner_edit: Option<devices::TunerEdit>,
+    tuner_edit: Option<radio_state::TunerEdit>,
     // SPE Expert state
     spe_connected: bool,
     spe_state: u8,
@@ -814,8 +864,7 @@ pub struct SdrRemoteApp {
     spe_atu_bypassed: bool,
     spe_available: bool,
     spe_active: bool,
-    spe_peak_power: u16,
-    spe_peak_time: Instant,
+    spe_held_power_w: u16,
     // RF2K-S Amplifier state
     rf2k_connected: bool,
     rf2k_operate: bool,
@@ -844,8 +893,7 @@ pub struct SdrRemoteApp {
     rf2k_device_name: String,
     rf2k_available: bool,
     rf2k_active: bool,
-    rf2k_peak_power: u16,
-    rf2k_peak_time: Instant,
+    rf2k_held_power_w: u16,
     // RF2K-S debug
     rf2k_debug_available: bool,
     rf2k_bias_pct_x10: u16,
@@ -904,6 +952,8 @@ pub struct SdrRemoteApp {
     yaesu_freq_b: u64,
     yaesu_mode: u8,
     yaesu_smeter: u16,
+    /// Radio 1's PO meter while keyed (0-255, 0 = none), as the server reads it.
+    yaesu_po: u8,
     yaesu_smeter_peak: u16,
     yaesu_smeter_peak_time: Instant,
     yaesu_tx_active: bool,
@@ -948,6 +998,7 @@ pub struct SdrRemoteApp {
     yaesu2_freq_b: u64,
     yaesu2_mode: u8,
     yaesu2_smeter: u16,
+    yaesu2_po: u8,
     yaesu2_smeter_peak: u16,
     yaesu2_smeter_peak_time: Instant,
     yaesu2_tx_active: bool,
@@ -1022,8 +1073,9 @@ pub struct SdrRemoteApp {
     yaesu_enable_sent: bool,
     /// Last Yaesu STATE subscription sent to the server (window open?), separate
     /// from the audio checkbox. None = not yet sent / reset on disconnect -> resend.
-    yaesu_state_sent: Option<bool>,
-    yaesu2_state_sent: Option<bool>,
+    /// What was last asked of each state in `StateOf::ALL`, and whether it came in this session.
+    state_asked: [Option<bool>; 3],
+    state_heard: [bool; 3],
     yaesu_mic_gain: f32, // internal multiplier for Yaesu USB TX audio
     // Client-side TX-compressor (0-100) + AGC-toggle per radio (like the EQ).
     yaesu_compressor: u8,
@@ -1053,6 +1105,7 @@ pub struct SdrRemoteApp {
     yaesu_squelch: u16,       // 0-255
     yaesu_rf_gain: u16,       // 0-255
     yaesu_radio_mic_gain: u16, // 0-100 (radio's own mic gain)
+    yaesu2_radio_mic_gain: u16, // the same for radio 2
     yaesu_rf_power: u16,      // 0-100 (TX power)
     // Max TX power (watt) for the current band. Drives
     // the slider range 5..=max. 0 = old server/unknown -> fall back to 100.
@@ -1304,7 +1357,6 @@ pub struct SdrRemoteApp {
     rx2_agc_gain: i16,
     rx2_sql_enable: bool,
     rx2_sql_level: u8,
-    rx2_nb_enable: bool,
     rx2_nb_level: u8,
     rx2_binaural: bool,
     rx2_apf_enable: bool,
@@ -1370,11 +1422,131 @@ pub struct SdrRemoteApp {
     midi_ports: Vec<String>,
     midi_selected_port: String,
     midi_learn_for: Option<usize>, // index in mapping list being learned, or ALL.len() for new
-    midi_learn_action: crate::midi::MidiAction,
+    midi_learn_action: sdr_remote_surface::RadioFunction,
     midi_last_event: String, // last received MIDI event description
     midi_encoder_hz: u64,    // Hz per encoder tick for VFO tuning
     midi_last_dir_a: i8,     // last encoder direction for VFO A (-1/+1)
     midi_last_dir_b: i8,     // last encoder direction for VFO B (-1/+1)
+    /// Control surfaces (the MasterHub): the USB side, the mapping file, the modules
+    /// seen, and the learn state - see `surface_screen.rs`.
+    surface: crate::surface::SurfaceManager,
+    surface_config: sdr_remote_surface::mapping::SurfaceConfig,
+    /// The panel file was there at the start and could not be read: the first save that replaces it
+    /// makes a copy of it first.
+    surface_file_unread: bool,
+    /// The user's pictures for the panels' keys (`icons/` next to the client).
+    surface_icons: surface_icons::IconShelf,
+    /// Where a picture let go on the drawing of a panel is put: the folder the shelf reads.
+    surface_icon_dir: Option<std::path::PathBuf>,
+    surface_modules: Vec<(String, sdr_remote_surface::masterhub::Module, bool)>,
+    surface_learning: bool,
+    /// What is being learned (`surface_learning`) goes on a new place of the layer's swipe list.
+    surface_learn_new_place: bool,
+    surface_learn_action: sdr_remote_surface::RadioFunction,
+    surface_last_event: String,
+    surface_learn_note: String,
+    /// The drawing of the panels in a window of its own (`surface_screen::window`), with that
+    /// window's place while the client runs, and what it draws with.
+    surface_window_open: bool,
+    surface_window_pos: Option<egui::Pos2>,
+    surface_window_size: Option<egui::Vec2>,
+    surface_window_init_applied: bool,
+    surface_window: surface_screen::window::Drawing,
+    /// Choosing the screen for this mapping (layer, module serial, control): the next key or dial
+    /// touched. The control, not the row: a row removed meanwhile moves the others.
+    surface_picking_display: Option<(Option<String>, String, String)>,
+    /// The inverse text being typed for a mapping, until Enter or focus leaves.
+    surface_inverse_edit: Option<surface_screen::InverseEdit>,
+    /// What the panels remember from one input to the next.
+    surface_memory: sdr_remote_logic::panel_input::PanelMemory,
+    /// The rotor heading being chosen with a turning control (x10) and when it was turned;
+    /// `RotorGo` sends it. It lapses (`ROTOR_TARGET_FOR`), and goes when the link goes or a
+    /// heading is sent from the screen.
+    surface_rotor_target: Option<(u16, std::time::Instant)>,
+    /// The Ultrabeam frequency (kHz) being chosen with a turning control and when it was turned.
+    /// No motor runs on it: `UltrabeamGo`, or a press on the screen that shows it, sends it. It
+    /// lapses (`ub_choice`), and goes with the link, the antenna, the layer or group it was chosen
+    /// in, and when a frequency is sent from the screen or another key.
+    ub_chosen: Option<(u16, std::time::Instant)>,
+    /// The Ultrabeam element (from 0) whose length the elements key shows.
+    surface_ub_element: u8,
+    /// The layer the tab asks about: remove it?
+    surface_remove_ask: Option<String>,
+    /// A change in the panel window that would take layers their last way there, asked about first.
+    surface_cut_ask: Option<surface_screen::CutAsk>,
+    /// The panel file as it was last saved: what a save is held against, so a save that takes a
+    /// set-up layer its last way in without the question is seen (`save_surface_config`).
+    surface_saved: sdr_remote_surface::mapping::SurfaceConfig,
+    /// While a change in the panel window is made: its panel and the layers it was asked it may strand there (none for one that
+    /// needed no question). `None` the rest of the time: a save may strand nothing.
+    surface_cut_allowed: Option<(String, Vec<String>)>,
+    /// The audio levels as the panels show them (`audio_levels.rs`).
+    surface_levels: sdr_remote_logic::panel_levels::PanelLevels,
+    /// When a turning control last turned a tuner setting that is not sent yet (`tuner_edit`
+    /// holds which and its value).
+    surface_tuner_turned_at: Option<std::time::Instant>,
+    /// Per Amplitec port (A, B): a position a step key went to that the other port has, and
+    /// where its own port was then. Nothing was sent; the key stays on it and says it is in use,
+    /// and the next step goes on from it (`amplitec_held`).
+    surface_amplitec_in_use: [Option<(u8, u8)>; 2],
+    /// The layer that is on per panel (`masterhub`, `streonor:<serial>`): a panel not here is on
+    /// its base. A control learns into the layer of its own panel.
+    surface_layers: std::collections::HashMap<String, String>,
+    /// The panel the window shows and edits.
+    surface_shown_panel: String,
+    /// The name typed for a new layer.
+    surface_new_layer: String,
+    /// The two names typed for a new swap key's pages.
+    surface_new_swap: (String, String),
+    /// The new name typed for the layer the window shows.
+    surface_rename_layer: String,
+    /// The next press becomes the key that opens this new layer, in the layer above it, or the
+    /// swap key between these two pages in the base.
+    surface_learning_layer_key: Option<surface_screen::LearningKey>,
+    /// The panels already put on their start layer (the first page of their first swap key):
+    /// once, when a panel is first seen, so going home on the tab stays home.
+    surface_started: std::collections::HashSet<String>,
+    /// While the active layer is set up: the choice per screen (module serial, screen), kept
+    /// (true) or empty. Not stored until saved.
+    surface_setup_choice: std::collections::HashMap<(String, String), bool>,
+    /// The groups that are on. In memory only, like the active layer.
+    surface_groups_on: sdr_remote_surface::mapping::GroupsOn,
+    /// A carousel's knob chosen on the tab before its first layer, by module.
+    surface_carousel_knob: HashMap<String, String>,
+    /// A key being chosen in the drawing for a carousel (its module): to show it on, or to
+    /// switch it.
+    surface_picking_carousel: Option<(String, surface_screen::CarouselPick)>,
+    /// The carousel wizard of the drawing while it runs (`surface_screen::wizard`).
+    surface_carousel_wizard: Option<surface_screen::wizard::CarouselWizard>,
+    /// The turn that put a new layer in a carousel: the rest of it is taken here, not as a turn of
+    /// the carousel (`ADDING_TURN_ENDS`).
+    surface_adding_turn: Option<surface_screen::AddingTurn>,
+    /// The pop-out windows drawn this frame (`show_popout`, past its close), and the moves waiting
+    /// for a window to be drawn, each with the frames it has waited. Only a window drawn is read or
+    /// told something: egui makes a window that is read or told something and is not drawn as an
+    /// empty one, which a pop-out drawn after it shows for a moment.
+    popouts_drawn: Vec<egui::ViewportId>,
+    popout_moves: Vec<(egui::ViewportId, egui::Pos2, egui::Vec2, u8)>,
+    /// The next press becomes the way back out of this layer.
+    surface_learning_back: Option<String>,
+    /// The group wizard of the drawing, while it runs (`surface_screen::group_wizard`).
+    surface_group_wizard: Option<surface_screen::group_wizard::GroupWizard>,
+    /// The group whose Remove asks first, in the drawing.
+    surface_group_removing: Option<String>,
+    /// The start of the blink of the keys to choose.
+    surface_blink_from: std::time::Instant,
+    /// The recent presses of a dial's press, toward learning a PTT on it (three in a row).
+    surface_dial_clicks: Vec<std::time::Instant>,
+    /// Learning a PTT on this dial's press (its module) since then: the next PTT key pressed.
+    surface_dial_learn: Option<(String, std::time::Instant)>,
+    /// What the dial says for a moment after learning ended: its module, the function learned
+    /// (`None`: nothing was), since when.
+    surface_dial_note: Option<(String, Option<sdr_remote_surface::RadioFunction>, std::time::Instant)>,
+    /// When a panel key asked for a tune that the tuner has not started yet: the key is grey
+    /// from the press, not only once the server says it tunes.
+    surface_tune_asked_at: Option<std::time::Instant>,
+    /// The MIDI tab was drawn this frame (MIDI learning stops when it is not).
+    midi_section_shown: bool,
     // CatSync (WebSDR browser mute on TX)
     catsync: crate::catsync::CatSync,
     catsync_target: CatSyncTarget,
@@ -1410,6 +1582,10 @@ pub(crate) enum VrxChannel {
     Vrx2,
 }
 impl VrxChannel {
+    /// VRX 1 or 2, as a radio function numbers them.
+    fn of(vrx: u8) -> Self {
+        if vrx == 2 { VrxChannel::Vrx2 } else { VrxChannel::Vrx1 }
+    }
     fn id(self) -> u8 {
         match self {
             VrxChannel::Vrx1 => 0,
@@ -1587,29 +1763,26 @@ impl SdrRemoteApp {
         }
     }
 
-    /// PTT side-effects that protect a built-in speaker+mic from the switch-on
-    /// spike: instantly mute local playback, and on keyup set the per-path mic
-    /// gate-delay so the spike decays before mic audio reaches TX. Sent right
-    /// before the PTT command so the engine applies the delay before it opens the
-    /// capture gate. Call edge-triggered only.
+    /// Mutes the local playback while anything of ours transmits (`transmits`), with spike
+    /// protection on: one decision for all three transmitters, so one that stops leaves it muted
+    /// for another that goes on. Only a change goes out, before the PTT it belongs to.
     ///
-    /// Playback-mute is now gated on spike-protection. ThetisLink is a
-    /// multi-receiver client (RX1/RX2/VRX/Yaesu); muting ALL local RX audio during
-    /// a TX on one of them is only wanted for a built-in speaker+mic (feedback +
-    /// switch-on spike). With a headset / well-isolated audio (spike-protection
-    /// off, the default) the operator wants to keep monitoring the other receivers
-    /// while transmitting, so we do NOT mute. Keyup always unmutes (harmless).
-    fn apply_ptt_spike_protection(&self, yaesu: bool, active: bool) {
-        if active {
-            let _ = self
-                .cmd_tx
-                .send(Command::SetMicGateDelayMs(self.ptt_gate_delay_ms(yaesu)));
-            if self.spike_protection {
-                let _ = self.cmd_tx.send(Command::SetPlaybackMute(true));
-            }
-        } else {
-            let _ = self.cmd_tx.send(Command::SetPlaybackMute(false));
+    /// Only with spike protection: ThetisLink plays several receivers at once, and with a headset
+    /// the operator wants to go on hearing the others while transmitting on one. It is for a
+    /// built-in speaker and microphone (feedback and the switch-on spike).
+    fn mute_playback_while(&mut self, transmits: bool) {
+        let mute = transmits && self.spike_protection;
+        if mute != self.playback_mute_sent {
+            self.playback_mute_sent = mute;
+            let _ = self.cmd_tx.send(Command::SetPlaybackMute(mute));
         }
+    }
+
+    /// The wait of the microphone after a PTT, so the switch-on spike of a built-in speaker is gone
+    /// before any audio reaches the transmitter. Sent before the PTT, so the engine has it when the
+    /// capture gate opens.
+    fn send_mic_gate_delay(&self, yaesu: bool) {
+        let _ = self.cmd_tx.send(Command::SetMicGateDelayMs(self.ptt_gate_delay_ms(yaesu)));
     }
 
     // ---------------------------------------------------------------------
@@ -1710,10 +1883,10 @@ impl SdrRemoteApp {
     /// Handle a band click from `controls::render_band_selector`.
     ///
     /// Band-switch is multi-command (SetMode, SetFrequency, filter-IDs, NR) via
-    /// `restore_band`. That's why `ctx.dispatch()` (single-command) is not used,
+    /// `band_memory::switch_to`. That's why `ctx.dispatch()` (single-command) is not used,
     /// but bookended manually: `IntentEmitted` + conditional `CommandSent` /
     /// `CommandBlocked`. Frame-race safety: connected is read at emit time,
-    /// the disconnected path skips `save_current_band`/`restore_band` to avoid
+    /// the disconnected path skips `band_memory::switch_to` to avoid
     /// UI drift.
     fn handle_band_switch(&mut self, vfo: Vfo, click: controls::BandClick) {
         let sink = self.ui_event_sink.clone();
@@ -1728,9 +1901,8 @@ impl SdrRemoteApp {
         };
         let intent_id = sink.record_intent(&intent, connected);
         if connected {
-            self.save_current_band(vfo);
-            self.restore_band(vfo, click.label, click.default_freq_hz);
-            self.save_full_config();
+            // The band left kept, the band chosen given back, the settings file saved.
+            sdr_remote_logic::band_memory::switch_to(self, matches!(vfo, Vfo::B), click.label, click.default_freq_hz);
             sink.emit(controls::UiEvent::CommandSent {
                 intent_kind: "select_band",
                 connected,
@@ -1756,45 +1928,7 @@ impl SdrRemoteApp {
     /// If Amplitec switch_b points to the UltraBeam port, use VFO B.
     /// If switch_a points to UltraBeam, use VFO A. Otherwise default to VFO A.
     fn ub_track_vfo(&self) -> (u64, &'static str) {
-        // Find UltraBeam port in Amplitec labels (positions 1-6, labels at offset 0-5)
-        if !self.amplitec_labels.is_empty() {
-            let parts: Vec<&str> = self.amplitec_labels.split(',').collect();
-            for i in 0..6usize {
-                if i < parts.len() {
-                    let lower = parts[i].to_lowercase();
-                    if lower.contains("ultrabeam") || lower.contains("ultra beam") || lower.contains("ub") {
-                        let ub_pos = (i + 1) as u8;
-                        if self.amplitec_switch_b == ub_pos {
-                            return (self.rx2_frequency_hz, "VFO B");
-                        }
-                        if self.amplitec_switch_a == ub_pos {
-                            return (self.frequency_hz, "VFO A");
-                        }
-                        break; // found UltraBeam label but neither switch points to it
-                    }
-                }
-            }
-        }
-        (self.frequency_hz, "VFO A")
+        sdr_remote_logic::radio_state::ub_track_vfo(self)
     }
 
-    fn amplitec_label_a(&self, pos: u8) -> String {
-        self.amplitec_label(pos, 0)
-    }
-
-    fn amplitec_label_b(&self, pos: u8) -> String {
-        self.amplitec_label(pos, 6)
-    }
-
-    fn amplitec_label(&self, pos: u8, offset: usize) -> String {
-        if pos == 0 || pos > 6 { return "?".to_string(); }
-        if !self.amplitec_labels.is_empty() {
-            let parts: Vec<&str> = self.amplitec_labels.split(',').collect();
-            let idx = offset + (pos as usize - 1);
-            if idx < parts.len() {
-                return parts[idx].to_string();
-            }
-        }
-        format!("{}", pos)
-    }
 }

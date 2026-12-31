@@ -6,8 +6,52 @@
 //! keeps it callable from the parent module tree (update/popouts).
 
 use super::*;
+use sdr_remote_surface::Receiver;
 
 impl SdrRemoteApp {
+    /// Whether RX1's spectrum has to come: for its window, or for a panel's meter that shows it.
+    /// The window's wish alone is what is saved.
+    pub(super) fn rx1_spectrum_wanted(&self) -> bool {
+        self.spectrum_enabled || sdr_remote_logic::panel_spectrum::panel_wants_spectrum(self, Receiver::Rx1)
+    }
+
+    /// The same for RX2: its window, or a panel's meter.
+    pub(super) fn rx2_spectrum_wanted(&self) -> bool {
+        self.rx2_spectrum_enabled || sdr_remote_logic::panel_spectrum::panel_wants_spectrum(self, Receiver::Rx2)
+    }
+
+    /// The one place that asks the engine for RX1's spectrum, once a frame, when the wish changed.
+    /// The engine keeps the wish and asks the server again in every new session.
+    pub(super) fn sync_rx1_spectrum_ask(&mut self) {
+        let want = self.rx1_spectrum_wanted();
+        if want != self.rx1_spectrum_asked {
+            log::info!(
+                "RX1 spectrum {}: window {}, panel meter {}",
+                if want { "asked for" } else { "no longer asked for" },
+                self.spectrum_enabled,
+                sdr_remote_logic::panel_spectrum::panel_wants_spectrum(self, Receiver::Rx1)
+            );
+            let _ = self.cmd_tx.send(Command::EnableSpectrum(want));
+            self.rx1_spectrum_asked = want;
+        }
+    }
+
+    /// The one place that asks the engine for RX2's spectrum, once a frame, when the wish changed:
+    /// the window's buttons and an RX2 that is gone only change the wish.
+    pub(super) fn sync_rx2_spectrum_ask(&mut self) {
+        let want = self.rx2_spectrum_wanted();
+        if want != self.rx2_spectrum_asked {
+            log::info!(
+                "RX2 spectrum {}: window {}, panel meter {}",
+                if want { "asked for" } else { "no longer asked for" },
+                self.rx2_spectrum_enabled,
+                sdr_remote_logic::panel_spectrum::panel_wants_spectrum(self, Receiver::Rx2)
+            );
+            let _ = self.cmd_tx.send(Command::EnableRx2Spectrum(want));
+            self.rx2_spectrum_asked = want;
+        }
+    }
+
     /// The "Zoom <2x" flag changed in a panel's rows: one flag for RX1, RX2 and
     /// VRX (build 242). TL2-1 ctun-auto-recenter setup: persisted and pushed to
     /// the server; the server enforces the strictest - as long as one client
@@ -83,6 +127,26 @@ impl SdrRemoteApp {
         *r = ref_db.clamp(*super::spectrum::REF_DB_RANGE.start(), *super::spectrum::REF_DB_RANGE.end());
         let was_auto = std::mem::replace(auto, false);
         self.rx_view_changed(rx2, super::spectrum::ViewChanges { ref_db: true, auto_ref: was_auto, ..Default::default() });
+    }
+
+    /// A spectrum range (dB from top to bottom) from MIDI, inside the rows' limits.
+    pub(super) fn midi_set_range(&mut self, rx2: bool, range_db: f32) {
+        let r = if rx2 { &mut self.rx2_spectrum_range_db } else { &mut self.spectrum_range_db };
+        *r = range_db.clamp(*super::spectrum::RANGE_DB_RANGE.start(), *super::spectrum::RANGE_DB_RANGE.end());
+        self.rx_view_changed(rx2, super::spectrum::ViewChanges { range_db: true, ..Default::default() });
+    }
+
+    /// The width of a receiver's rows and the width its waterfall shows now, in Hz: the
+    /// waterfall and a panel screen take it from here. Before the first waterfall row it is the
+    /// full row over the zoom, or the view row itself (already zoomed); 0 while neither came.
+    pub(super) fn visible_span_hz(&self, rx2: bool) -> (f64, f64) {
+        let (full_row, view_row, zoom, waterfall) = if rx2 {
+            (self.rx2_full_spectrum_span_hz, self.rx2_spectrum_span_hz, self.rx2_spectrum_zoom, &self.rx2_waterfall)
+        } else {
+            (self.full_spectrum_span_hz, self.spectrum_span_hz, self.spectrum_zoom, &self.waterfall)
+        };
+        let (full, before_rows) = row_spans(self.full_spectrum_enabled, full_row as f64, view_row as f64, zoom as f64);
+        (full, waterfall.display_span_hz(before_rows))
     }
 
     /// A waterfall contrast from MIDI, inside the rows' limits.
@@ -294,10 +358,10 @@ impl SdrRemoteApp {
             (&self.full_spectrum_bins, self.full_spectrum_center_hz, self.full_spectrum_span_hz)
         };
 
-        let full_span = if self.full_spectrum_enabled { self.full_spectrum_span_hz } else { self.spectrum_span_hz } as f64;
+        let (full_span, span_hz) = self.visible_span_hz(false);
         let wf_window = super::spectrum::WaterfallWindow {
             center_hz: smooth_center as f64,
-            span_hz: self.waterfall.display_span_hz(full_span / (self.spectrum_zoom as f64).max(1.0)),
+            span_hz,
             row_span_hz: full_span,
         };
         let mut texture = std::mem::take(&mut self.waterfall.texture);
@@ -373,5 +437,31 @@ impl SdrRemoteApp {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
             }
         }
+    }
+}
+
+/// The full width of a receiver's rows, and the width shown before the first waterfall row:
+/// with the full row on, the full row over the zoom; without it the row itself, which the
+/// server has zoomed already (dividing it again showed a zoom twice).
+fn row_spans(full_enabled: bool, full_row: f64, view_row: f64, zoom: f64) -> (f64, f64) {
+    if full_enabled {
+        (full_row, full_row / zoom.max(1.0))
+    } else {
+        (view_row, view_row)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::row_spans;
+
+    /// Before the first row the width is the zoomed one once, with the full row on and off;
+    /// nothing received yet is 0 (the key then shows the factor alone).
+    #[test]
+    fn the_width_before_the_first_row_is_zoomed_once() {
+        assert_eq!(row_spans(true, 384_000.0, 48_000.0, 8.0), (384_000.0, 48_000.0));
+        assert_eq!(row_spans(false, 384_000.0, 48_000.0, 8.0), (48_000.0, 48_000.0));
+        assert_eq!(row_spans(true, 384_000.0, 0.0, 0.5), (384_000.0, 384_000.0), "below 1x as 1x");
+        assert_eq!(row_spans(false, 0.0, 0.0, 8.0), (0.0, 0.0));
     }
 }

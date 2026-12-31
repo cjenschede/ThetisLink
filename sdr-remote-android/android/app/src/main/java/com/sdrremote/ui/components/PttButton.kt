@@ -44,6 +44,8 @@ fun PttButton(
     onDown: () -> Unit,
     onUp: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Its carrier tunes a StockCorner, as the server says: blue "Tune" over the rest. */
+    tuning: Boolean = false,
 ) {
     // This button used to hold two flags of its own - `pressed` and `toggled` -
     // and showed red if either of those or the real state was on. That made it
@@ -62,11 +64,13 @@ fun PttButton(
     val busyNow by rememberUpdatedState(busy)
 
     val bgColor = when {
+        tuning -> Color(0xFF3C78DC) // Blue, as the desktop's Tune face
         busy -> Color(0xFFC87800) // Orange: other client is transmitting
         active -> Color.Red
         else -> Color(0xFF3C3C3C)
     }
     val label = when {
+        tuning -> stringResource(R.string.ptt_tune)
         busy -> stringResource(R.string.ptt_tx_in_use)
         active -> "TX"
         else -> "PTT"

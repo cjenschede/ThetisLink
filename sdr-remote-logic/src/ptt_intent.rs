@@ -53,6 +53,10 @@ pub enum PttSource {
     /// reaching the app the moment the screen goes: surface-bound, despite one
     /// of them being a Bluetooth device.
     VolumeKey,
+    /// A key of a control surface (a MasterHub, a stream deck). Global like MIDI, and
+    /// like the Bluetooth button it can go away - a module taken off the board, the
+    /// cable pulled - which is a release, not an exit.
+    Surface,
 }
 
 impl PttSource {
@@ -73,13 +77,14 @@ impl PttSource {
         )
     }
 
-    const ALL: [PttSource; 6] = [
+    const ALL: [PttSource; 7] = [
         PttSource::Mouse,
         PttSource::Space,
         PttSource::Midi,
         PttSource::Screen,
         PttSource::Bluetooth,
         PttSource::VolumeKey,
+        PttSource::Surface,
     ];
 }
 
@@ -90,7 +95,7 @@ impl PttSource {
 /// cleared an outstanding request for Thetis.
 #[derive(Default, Debug, Clone)]
 pub struct PttIntent {
-    held: [bool; 6],
+    held: [bool; 7],
     /// The radio said no. Wait for a fresh press.
     ///
     /// Clearing the sources is enough for a click, and not for a held key: the
@@ -114,6 +119,7 @@ impl PttIntent {
             PttSource::Screen => 3,
             PttSource::Bluetooth => 4,
             PttSource::VolumeKey => 5,
+            PttSource::Surface => 6,
         }
     }
 
@@ -213,6 +219,31 @@ impl PttIntent {
     /// Is this source being held?
     pub fn is_held(&self, source: PttSource) -> bool {
         self.held[Self::idx(source)]
+    }
+
+    /// A latching control was pressed: it switches the transmission, whatever started it
+    /// ([`Latches::latching_press`]).
+    pub fn latching_press(&mut self, source: PttSource, resampled: &[PttSource]) {
+        if self.any_held() {
+            self.operator_stop(resampled);
+        } else {
+            self.set(source, true);
+        }
+    }
+
+    /// A hold-to-talk control: on its rising edge it takes over from every latching control, and
+    /// letting go stops it ([`Latches::hold`]).
+    pub fn hold(&mut self, source: PttSource, down: bool, resampled: &[PttSource]) {
+        if down && !self.is_held(source) {
+            for s in PttSource::ALL {
+                if !resampled.contains(&s) {
+                    self.set(s, false);
+                }
+            }
+        }
+        self.set(source, down);
+        // The only place a release is observed rather than reconstructed.
+        self.settle(resampled);
     }
 
     // ------------------------------------------------------------------ exits
@@ -335,7 +366,7 @@ impl PttIntent {
     /// `stop_and_wait_for_release`.
     fn clear_all(&mut self) {
         self.needs_new_press = false;
-        self.held = [false; 6];
+        self.held = [false; 7];
     }
 }
 
@@ -362,6 +393,10 @@ pub struct Latches {
     /// button goes out of range, and that must release what the button holds and
     /// nothing else.
     pub bluetooth: bool,
+    /// A control-surface key. A latch like the Bluetooth button, with the same kind of
+    /// exit: the module goes away, and that releases what the surface holds and
+    /// nothing else.
+    pub surface: bool,
     /// The radio dropped out of TX and nothing has been released since.
     ///
     /// Rides along with the latches because the caller already stores and
@@ -382,6 +417,7 @@ impl Latches {
         i.set(PttSource::Space, self.space);
         i.set(PttSource::Midi, self.midi);
         i.set(PttSource::Bluetooth, self.bluetooth);
+        i.set(PttSource::Surface, self.surface);
         i.set_needs_new_press(self.needs_new_press);
         i
     }
@@ -393,6 +429,7 @@ impl Latches {
             space: i.is_held(PttSource::Space),
             midi: i.is_held(PttSource::Midi),
             bluetooth: i.is_held(PttSource::Bluetooth),
+            surface: i.is_held(PttSource::Surface),
             needs_new_press: i.needs_new_press(),
         }
     }
@@ -416,11 +453,7 @@ impl Latches {
     /// the transmitter on after the spacebar came up.
     pub fn latching_press(self, source: PttSource, resampled: &[PttSource]) -> Self {
         let mut i = self.intent();
-        if i.any_held() {
-            i.operator_stop(resampled);
-        } else {
-            i.set(source, true);
-        }
+        i.latching_press(source, resampled);
         Self::from_intent(&i)
     }
 
@@ -438,21 +471,59 @@ impl Latches {
     /// its own rising edge, every frame, for as long as both were down.
     pub fn hold(self, source: PttSource, down: bool, resampled: &[PttSource]) -> Self {
         let mut i = self.intent();
-        if down && !i.is_held(source) {
-            for s in PttSource::ALL {
-                if !resampled.contains(&s) {
-                    i.set(s, false);
-                }
-            }
-        }
-        i.set(source, down);
-        // The only place a release is observed rather than reconstructed.
-        i.settle(resampled);
+        i.hold(source, down, resampled);
+        Self::from_intent(&i)
+    }
+
+    /// The window of this transmitter closed: what was pressed in it is let go, as when
+    /// `desktop_frame` sees no window. For a close with an opening right behind it, which no frame
+    /// sees as closed.
+    pub fn window_gone(self) -> Self {
+        let mut i = self.intent();
+        i.window_gone();
         Self::from_intent(&i)
     }
 
     pub fn released(self) -> Self {
         Self { needs_new_press: self.needs_new_press, ..Default::default() }
+    }
+}
+
+/// How long the space bar and the mouse button have to be up before a PTT may go on again after a
+/// screen without one. Another window that takes the keyboard reads a key still down as let go, and
+/// in that window it comes back with the keyboard's next repeat. The first one after a press takes
+/// longest: a second at most on Windows, 660 ms as X11 comes.
+pub const UP_AFTER_A_SCREEN_WITHOUT_PTT: std::time::Duration = std::time::Duration::from_millis(1_200);
+
+/// No PTT while a screen without one is there, nor after it until what was held is up.
+///
+/// Apart from the wait of a transmitter (`needs_new_press`): a busy transmitter, a closed window or a
+/// pointer that is not on the button end that one, and none of them is a key that came up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScreenWithoutPtt {
+    on: bool,
+    up_since: Option<std::time::Instant>,
+}
+
+impl ScreenWithoutPtt {
+    /// One frame: whether every PTT stays off. `held` is whether the space bar or the mouse button
+    /// is down, wherever the pointer is.
+    pub fn keeps_off(&mut self, screen: bool, held: bool, now: std::time::Instant) -> bool {
+        if screen {
+            self.on = true;
+        }
+        if screen || held {
+            self.up_since = None;
+        } else if self.on {
+            let since = *self.up_since.get_or_insert(now);
+            self.on = now.saturating_duration_since(since) < UP_AFTER_A_SCREEN_WITHOUT_PTT;
+        }
+        self.on
+    }
+
+    /// Whether every PTT was kept off in the last frame.
+    pub fn on(&self) -> bool {
+        self.on
     }
 }
 
@@ -600,6 +671,16 @@ pub enum PttTarget {
 
 impl PttTarget {
     pub const ALL: [PttTarget; 3] = [PttTarget::Thetis, PttTarget::Yaesu0, PttTarget::Yaesu1];
+
+    /// The transmitter of a panel's PTT by its number there: the SDR, radio 1, radio 2
+    /// (`RadioFunction::ptt_target`).
+    pub fn of_panel(target: u8) -> Self {
+        match target {
+            0 => PttTarget::Thetis,
+            1 => PttTarget::Yaesu0,
+            _ => PttTarget::Yaesu1,
+        }
+    }
 
     fn idx(self) -> usize {
         match self {
@@ -846,11 +927,102 @@ impl PhonePtt {
             self.intents[t.idx()].window_gone();
         }
     }
+
+    /// A key of a control surface on the PTT of `target`, pressed or let go, in the panel's own
+    /// PTT mode (`toggle`, from its file, not the app's setting): the desktop's rule
+    /// (`panel_ptt::surface_press`). And the phone's: one transmitter at a time, so a press that
+    /// keys this one lets go of the others. With `available` false a press only lets go.
+    pub fn surface(&mut self, target: PttTarget, down: bool, available: bool, toggle: bool) {
+        crate::panel_ptt::surface_press(&mut self.intents[target.idx()], toggle, available, down, &[]);
+        if self.intents[target.idx()].is_held(PttSource::Surface) {
+            for other in PttTarget::ALL {
+                if other != target {
+                    self.intents[other.idx()].clear_all();
+                }
+            }
+        }
+    }
+
+    /// The panels hold nothing any more: one went, the file or its PTT mode changed, learning
+    /// started. Only what a panel key holds; the screen button and the Bluetooth button stay.
+    pub fn surface_gone(&mut self) {
+        for t in PttTarget::ALL {
+            self.intents[t.idx()].release(PttSource::Surface);
+        }
+    }
+
+    /// Which transmitters a panel key holds: the SDR, radio 1, radio 2.
+    pub fn surface_held(&self) -> [bool; 3] {
+        PttTarget::ALL.map(|t| self.intents[t.idx()].is_held(PttSource::Surface))
+    }
 }
 
 #[cfg(test)]
 mod phone_tests {
     use super::*;
+
+    /// A panel key on the phone, in both of the panel's modes and twice on one object: it keys its
+    /// transmitter as on the desktop, lets go of the others (one at a time), a press with the
+    /// transmitter gone keys nothing and only lets go, and `surface_gone` takes what the panel
+    /// holds and nothing else.
+    #[test]
+    fn a_panel_key_keys_one_transmitter_and_its_exit_takes_only_the_panel() {
+        let mut p = PhonePtt::new();
+        for toggle in [false, true] {
+            for round in 0..2 {
+                let at = format!("toggle={toggle} round={round}");
+                p.surface(PttTarget::Yaesu0, true, true, toggle);
+                assert_eq!(p.asking(), Some(PttTarget::Yaesu0), "{at}");
+                assert_eq!(p.surface_held(), [false, true, false], "{at}");
+                // Another transmitter's key: that one, and the first lets go.
+                p.surface(PttTarget::Thetis, true, true, toggle);
+                assert_eq!(p.asking(), Some(PttTarget::Thetis), "{at}");
+                assert_eq!(p.surface_held(), [true, false, false], "{at}");
+                if toggle {
+                    // A release leaves it; the next press switches it off.
+                    p.surface(PttTarget::Thetis, false, true, toggle);
+                    assert_eq!(p.asking(), Some(PttTarget::Thetis), "{at}");
+                    p.surface(PttTarget::Thetis, true, true, toggle);
+                } else {
+                    p.surface(PttTarget::Thetis, false, true, toggle);
+                }
+                assert_eq!(p.asking(), None, "{at}");
+                // Gone: a press keys nothing, and a press on one that holds lets go.
+                p.surface(PttTarget::Yaesu1, true, false, toggle);
+                assert_eq!(p.asking(), None, "{at}");
+                p.surface(PttTarget::Yaesu1, true, true, toggle);
+                p.surface(PttTarget::Yaesu1, true, false, toggle);
+                assert_eq!(p.asking(), None, "a press with it gone only lets go, {at}");
+                // The panel's exit: what it holds goes, the Bluetooth button stays.
+                p.surface(PttTarget::Yaesu0, true, true, toggle);
+                p.surface_gone();
+                assert_eq!(p.asking(), None, "{at}");
+                p.set(PttTarget::Yaesu0, PttSource::Bluetooth, true);
+                p.surface_gone();
+                assert_eq!(p.asking(), Some(PttTarget::Yaesu0), "the Bluetooth button is not the panel's, {at}");
+                p.disconnected();
+                assert_eq!(p.asking(), None, "{at}");
+            }
+        }
+    }
+
+    /// The screen button held, then a panel key on the same transmitter: on hold it takes over as
+    /// on the desktop, and its release stops it; on toggle it switches the transmission off.
+    #[test]
+    fn a_panel_key_on_a_transmitter_the_screen_holds_acts_on_the_transmission() {
+        for toggle in [false, true] {
+            let mut p = PhonePtt::new();
+            p.set(PttTarget::Thetis, PttSource::Screen, true);
+            p.surface(PttTarget::Thetis, true, true, toggle);
+            if toggle {
+                assert_eq!(p.asking(), None, "switched off");
+            } else {
+                assert_eq!(p.asking(), Some(PttTarget::Thetis));
+                p.surface(PttTarget::Thetis, false, true, toggle);
+                assert_eq!(p.asking(), None, "the key took over, its release stops it");
+            }
+        }
+    }
 
     #[test]
     fn one_transmitter_at_a_time() {
@@ -1563,7 +1735,7 @@ mod desktop_frame_tests {
         }
         let want = (m || s || d) && !held;
         Decision {
-            latches: Latches { mouse: m, space: s, midi: d, bluetooth: false, needs_new_press: false },
+            latches: Latches { mouse: m, space: s, midi: d, bluetooth: false, surface: false, needs_new_press: false },
             want_tx: want,
             send: if want == last_sent { None } else { Some(want) },
         }
@@ -1590,18 +1762,38 @@ mod desktop_frame_tests {
         let both = Latches { bluetooth: true, midi: true, ..Default::default() };
         assert_eq!(both.released(), Latches::default(), "released() clears the new field too");
 
-        for bits in 0u8..16 {
+        for bits in 0u8..32 {
             let l = Latches {
                 mouse: bits & 1 != 0,
                 space: bits & 2 != 0,
                 midi: bits & 4 != 0,
                 bluetooth: bits & 8 != 0,
+                surface: bits & 16 != 0,
                 needs_new_press: false,
             };
             assert_eq!(Latches::from_intent(&l.intent()), l, "row {bits}");
         }
         let waiting = Latches { needs_new_press: true, ..Default::default() };
         assert_eq!(Latches::from_intent(&waiting.intent()), waiting, "the flag survives the round trip");
+    }
+
+    /// A control-surface key is a latch of its own, like the Bluetooth button: it
+    /// holds or latches, and the surface going away releases what it holds and
+    /// nothing else - a MIDI latch on the same transmitter stays.
+    #[test]
+    fn a_surface_key_is_a_latch_of_its_own() {
+        let resampled = &[PttSource::Space];
+        let held = Latches::default().hold(PttSource::Surface, true, resampled);
+        assert!(held.surface && held.intent().want_tx(), "held: transmitting");
+        let latched = Latches::default().latching_press(PttSource::Surface, resampled);
+        assert!(latched.surface, "toggle: the press latches");
+        assert!(!latched.latching_press(PttSource::Surface, resampled).surface, "the second press lets go");
+
+        let with_midi = Latches { surface: true, midi: true, ..Default::default() };
+        let gone = with_midi.hold(PttSource::Surface, false, resampled);
+        assert!(!gone.surface, "the surface went away: its press is released");
+        assert!(gone.midi && gone.intent().want_tx(), "MIDI's latch is not the surface's to release");
+        assert_eq!(with_midi.released(), Latches::default(), "released() clears it too");
     }
 
     /// **Today's truth table, pinned down.**
@@ -1623,7 +1815,7 @@ mod desktop_frame_tests {
             let last_sent = bits & 32 != 0;
 
             let got = desktop_frame(
-                Latches { mouse, space, midi, bluetooth: false, needs_new_press: false },
+                Latches { mouse, space, midi, bluetooth: false, surface: false, needs_new_press: false },
                 window_open,
                 held,
                 last_sent,
@@ -1645,18 +1837,19 @@ mod desktop_frame_tests {
     /// holds the transmitter: the booleans stayed latched there, this lets go.
     #[test]
     fn the_thetis_side_matches_the_booleans_it_replaced_except_when_busy() {
-        for bits in 0u8..64 {
+        for bits in 0u8..128 {
             let l = Latches {
                 mouse: bits & 1 != 0,
                 space: bits & 2 != 0,
                 midi: bits & 4 != 0,
                 bluetooth: bits & 8 != 0,
+                surface: bits & 64 != 0,
                 needs_new_press: false,
             };
             let other_tx = bits & 16 != 0;
             let last_sent = bits & 32 != 0;
             let d = desktop_frame(l, true, other_tx, last_sent);
-            let any = l.mouse || l.space || l.midi || l.bluetooth;
+            let any = l.mouse || l.space || l.midi || l.bluetooth || l.surface;
             assert_eq!(d.want_tx, any && !other_tx, "row {bits}: the OR the booleans made");
             if other_tx {
                 assert_eq!(d.latches, Latches::default(), "row {bits}: busy lets go");
@@ -1685,20 +1878,21 @@ mod desktop_frame_tests {
     #[test]
     fn a_closed_window_forgets_its_own_presses_and_keeps_midi() {
         let d = desktop_frame(
-            Latches { mouse: true, space: true, midi: true, bluetooth: false, needs_new_press: false },
+            Latches { mouse: true, space: true, midi: true, bluetooth: false, surface: true, needs_new_press: false },
             false,
             false,
             false,
         );
         assert!(!d.latches.mouse && !d.latches.space, "those lived in the window");
         assert!(d.latches.midi, "MIDI is global");
+        assert!(d.latches.surface, "a control surface is global too");
         assert!(d.want_tx, "still transmitting on MIDI");
     }
 
     #[test]
     fn busy_drops_everything_including_midi() {
         let d = desktop_frame(
-            Latches { mouse: true, space: true, midi: true, bluetooth: false, needs_new_press: false },
+            Latches { mouse: true, space: true, midi: true, bluetooth: false, surface: false, needs_new_press: false },
             true,
             true,
             false,
@@ -1772,7 +1966,7 @@ mod desktop_frame_tests {
     /// Dropping the presses of a slot does not end a wait for a fresh press.
     #[test]
     fn released_keeps_the_wait() {
-        let l = Latches { mouse: true, space: true, midi: true, bluetooth: false, needs_new_press: true };
+        let l = Latches { mouse: true, space: true, midi: true, bluetooth: false, surface: false, needs_new_press: true };
         let r = l.released();
         assert!(!r.mouse && !r.space && !r.midi, "the presses go");
         assert!(r.needs_new_press, "and the wait stays");
@@ -1997,5 +2191,24 @@ mod desktop_frame_tests {
         assert_eq!(still.send, None, "nothing changed, nothing to send");
         let off = desktop_frame(Latches::default(), true, false, true);
         assert_eq!(off.send, Some(false));
+    }
+
+    /// Off from the first frame of the screen, and after it until nothing is held for the whole
+    /// time: each hold starts that again. Never off without such a screen. Twice.
+    #[test]
+    fn after_a_screen_without_a_ptt_the_keys_come_up_first() {
+        let start = std::time::Instant::now();
+        let mut w = super::ScreenWithoutPtt::default();
+        for pass in 0..2u64 {
+            let at = |ms: u64| start + std::time::Duration::from_millis(pass * 60_000 + ms);
+            assert!(!w.keeps_off(false, true, at(0)) && !w.keeps_off(false, false, at(10)), "pass {pass}: no such screen");
+            assert!(w.keeps_off(true, false, at(1_000)) && w.keeps_off(true, false, at(9_000)), "pass {pass}: there");
+            for (held, ms, off) in [(true, 10_000, true), (true, 20_000, true), (false, 20_001, true), (false, 21_200, true), (true, 21_201, true), (false, 22_000, true), (false, 23_199, true), (false, 23_200, false), (true, 23_201, false)] {
+                assert_eq!((w.keeps_off(false, held, at(ms)), w.on()), (off, off), "pass {pass}: {ms}");
+            }
+            assert!(w.keeps_off(true, false, at(30_000)) && w.keeps_off(false, false, at(30_100)), "pass {pass}: the time counts from after it");
+            assert!(w.keeps_off(true, false, at(31_250)) && w.keeps_off(false, false, at(31_400)), "pass {pass}: it came back");
+            assert!(w.keeps_off(false, false, at(32_599)) && !w.keeps_off(false, false, at(32_600)), "pass {pass}");
+        }
     }
 }

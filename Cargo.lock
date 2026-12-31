@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "ab_glyph"
-version = "0.2.32"
+version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
 dependencies = [
  "ab_glyph_rasterizer",
  "owned_ttf_parser",
@@ -2948,6 +2948,8 @@ dependencies = [
  "moxcms",
  "num-traits",
  "png",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3238,12 +3240,13 @@ dependencies = [
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.39.1"
+version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
+checksum = "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"
 dependencies = [
  "cc",
  "pkg-config",
+ "sqlite-wasm-rs",
  "vcpkg",
 ]
 
@@ -4104,9 +4107,9 @@ dependencies = [
 
 [[package]]
 name = "owned_ttf_parser"
-version = "0.25.1"
+version = "0.25.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser",
 ]
@@ -4815,9 +4818,9 @@ dependencies = [
 
 [[package]]
 name = "rusqlite"
-version = "0.41.1"
+version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594"
+checksum = "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"
 dependencies = [
  "bitflags 2.11.1",
  "fallible-iterator",
@@ -4825,7 +4828,6 @@ dependencies = [
  "hashlink",
  "libsqlite3-sys",
  "smallvec",
- "sqlite-wasm-rs",
 ]
 
 [[package]]
@@ -5046,11 +5048,13 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-android"
-version = "2.14.3"
+version = "2.15.0"
 dependencies = [
+ "ab_glyph",
  "android_logger",
  "anyhow",
  "chrono",
+ "image",
  "log",
  "oboe",
  "ringbuf",
@@ -5058,13 +5062,14 @@ dependencies = [
  "sdr-remote-core",
  "sdr-remote-logic",
  "sdr-remote-relay",
+ "sdr-remote-surface",
  "tokio",
  "uniffi",
 ]
 
 [[package]]
 name = "sdr-remote-chat"
-version = "2.14.3"
+version = "2.15.0"
 dependencies = [
  "chrono",
  "eframe",
@@ -5080,13 +5085,16 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-client"
-version = "2.14.3"
+version = "2.15.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "chrono",
  "cpal",
  "eframe",
  "egui",
+ "hidapi",
+ "image",
  "log",
  "mcp2221-hal",
  "mdns-sd",
@@ -5100,6 +5108,7 @@ dependencies = [
  "sdr-remote-layout",
  "sdr-remote-logic",
  "sdr-remote-relay",
+ "sdr-remote-surface",
  "sdr-remote-theme",
  "tokio",
  "tracing",
@@ -5112,7 +5121,7 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-core"
-version = "2.14.3"
+version = "2.15.0"
 dependencies = [
  "anyhow",
  "audiopus",
@@ -5138,20 +5147,24 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-logic"
-version = "2.14.3"
+version = "2.15.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "chrono",
+ "epaint_default_fonts",
+ "image",
  "log",
  "ringbuf",
  "sdr-remote-core",
  "sdr-remote-quic",
+ "sdr-remote-surface",
  "tokio",
 ]
 
 [[package]]
 name = "sdr-remote-quic"
-version = "2.14.3"
+version = "2.15.0"
 dependencies = [
  "bytes",
  "log",
@@ -5165,7 +5178,7 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-relay"
-version = "2.14.3"
+version = "2.15.0"
 dependencies = [
  "futures-util",
  "log",
@@ -5177,7 +5190,7 @@ dependencies = [
 
 [[package]]
 name = "sdr-remote-server"
-version = "2.14.3"
+version = "2.15.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5212,10 +5225,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sdr-remote-surface"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "image",
+]
+
+[[package]]
 name = "sdr-remote-theme"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "sdr-remote-surface",
 ]
 
 [[package]]
@@ -5279,9 +5301,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.150"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8014e44b4736ed0538adeecded0fce2a272f22dc9578a7eb6b2d9993c74cfb9"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -5648,9 +5670,9 @@ dependencies = [
 
 [[package]]
 name = "sqlite-wasm-rs"
-version = "0.6.3"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
+checksum = "96a699020b511fe064f00451f05c8730f19da4d06a1c979e601737569e8ab468"
 dependencies = [
  "cc",
  "rsqlite-vfs",
@@ -8295,6 +8317,21 @@ name = "zmij"
 version = "1.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa"
+
+[[package]]
+name = "zune-core"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1a65ee146f41cb456b005bc898af3ab1495ded4ee61ac3637103f40ccacac18"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
+dependencies = [
+ "zune-core",
+]
 
 [[package]]
 name = "zvariant"

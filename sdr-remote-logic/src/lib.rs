@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#![deny(unused_must_use)] // a result that must be used and is not: a loss nobody sees (waarborg 11)
 
 pub mod after_tx;
 pub mod audio;
+pub mod band_memory;
 pub mod ble_ptt;
 pub mod buffer_view;
 pub mod commands;
@@ -9,6 +11,7 @@ pub mod cw_keyer;
 pub mod engine;
 pub mod eq;
 pub mod filter_width;
+pub mod full_row;
 pub mod i18n;
 pub mod ptt_button;
 pub mod ptt_denial;
@@ -16,16 +19,47 @@ pub mod ptt_intent;
 pub mod roger;
 pub mod rx_stream;
 pub mod loss_window;
+mod own_frequency;
 pub mod measure;
+pub mod nr_steps;
+pub mod panel_base;
+#[cfg(feature = "render")]
+pub mod panel_device;
+pub mod panel_follow;
+pub mod panel_frame;
+#[cfg(feature = "render")]
+pub mod panel_icons;
+pub mod panel_input;
+pub mod panel_layout;
+pub mod panel_leds;
+pub mod panel_levels;
+pub mod panel_look;
+pub mod panel_output;
+pub mod panel_ptt;
+pub mod panel_shown;
+pub mod panel_spectrum;
+pub mod panel_step;
 pub mod path_name;
+pub mod radio_fields;
+pub mod radio_function;
+pub mod radio_names;
 pub mod radio_software;
+pub mod radio_state;
 pub mod server_report;
 pub mod session_intent;
 pub mod sidetone;
+pub mod held_fields;
+pub mod tci_window;
+#[cfg(test)]
+mod test_rounds;
 pub mod thetis_streams;
 pub mod tx_stream;
 pub mod tx_tap;
+pub mod tx_profile_choice;
 pub mod tune_button;
+pub mod tune_key_at;
+pub use sdr_remote_core::held_power;
+pub mod tune_meter;
 pub mod state;
 pub mod station_notice;
 pub mod thetis_autostart;

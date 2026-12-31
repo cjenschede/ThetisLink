@@ -21,7 +21,8 @@ pub(crate) use sdr_remote_theme::{apply_visuals, colour_button, Palette, ThemeVa
 
 /// The only selected/toggled-ON fill. Blue is exclusively for toggled-ON state
 /// Momentary action buttons get NO
-/// fill (default `egui::Button`).
+/// fill (default `egui::Button`). As a text colour it is the emphasis of the panels'
+/// tab on a dark theme (`look::emphasis`, which has a darker blue for a light one).
 pub(crate) const TL_SELECTED_FILL: Color32 = Color32::from_rgb(100, 160, 230);
 
 /// Mode/status label in the frequency top-row (amber).

@@ -699,6 +699,15 @@ pub enum ControlId {
     VrxSpectrumSpanFine = 0xA0,
     /// VRX2 high-res spectrum width, the same encoding.
     VrxSpectrumSpanFine2 = 0xA1,
+    /// RX2 state subscription (value 0/1), separate from its audio and its spectrum, as
+    /// `YaesuStateEnable`: the frequency, mode, S-meter and controls of RX2 for a client that shows
+    /// them without either, such as a layer of a control surface. Default off; audio and spectrum
+    /// subscribers get them anyway.
+    Rx2StateEnable = 0xA2,
+    /// The forward power while the radio software tunes, in tenths of a watt (server -> client).
+    /// Apart from the S-meter packet, whose value is watts only with our own PTT: a client that does
+    /// not know this one would draw them as dBm. Only to clients with `Capabilities::TUNE_POWER`.
+    TunePower = 0xA3,
 }
 
 /// Controls that carry PER-SESSION server state.
@@ -730,6 +739,7 @@ pub const SESSION_SCOPED_CONTROLS: &[ControlId] = &[
     ControlId::SpectrumMaxBins,
     // RX2 audio and its own spectrum
     ControlId::Rx2Enable,
+    ControlId::Rx2StateEnable,
     ControlId::Rx2SpectrumEnable,
     ControlId::Rx2SpectrumFps,
     ControlId::Rx2SpectrumZoom,
@@ -938,6 +948,9 @@ impl Capabilities {
     /// Its own bit, so a client of builds 5 to 16, which asks for the transmit
     /// buffers, is not sent a packet type it does not know.
     pub const RX_BUFFER_VIEW: u32 = 1 << 7;
+    /// From the client in its heartbeat: it reads `ControlId::TunePower`. An
+    /// older one writes a line in its log for every control it does not know.
+    pub const TUNE_POWER: u32 = 1 << 8;
 
     pub fn has(self, flag: u32) -> bool {
         self.0 & flag != 0
@@ -1599,13 +1612,20 @@ impl MultiChannelAudioPacket {
         let timestamp = u32::from_be_bytes(buf[8..12].try_into().unwrap());
         let channel_count = buf[12] as usize;
 
+        // A packet with fewer channels than it says is refused, not read as
+        // fewer: a frame with a channel missing would count as arrived, and
+        // the gap would not be concealed as a lost frame is.
         let mut channels = Vec::with_capacity(channel_count);
         let mut pos = Self::HEADER_SIZE;
-        for _ in 0..channel_count {
-            if pos + 3 > buf.len() { break; }
+        for i in 0..channel_count {
+            if pos + 3 > buf.len() {
+                bail!("multi-ch audio packet cut after {i} of {channel_count} channels");
+            }
             let ch_id = buf[pos];
             let opus_len = u16::from_be_bytes(buf[pos + 1..pos + 3].try_into().unwrap()) as usize;
-            if pos + 3 + opus_len > buf.len() { break; }
+            if pos + 3 + opus_len > buf.len() {
+                bail!("multi-ch audio packet cut in channel {i} of {channel_count}");
+            }
             let opus_data = buf[pos + 3..pos + 3 + opus_len].to_vec();
             channels.push((ch_id, opus_data));
             pos += 3 + opus_len;
@@ -2835,6 +2855,45 @@ pub const CMD_ROTOR_CCW: u8 = 0x04;     // manual counter-clockwise
 
 /// Equipment status flags
 const EQUIPMENT_FLAG_HAS_LABELS: u8 = 0x01;
+/// Amplitec only: the Yaesu on port B transmits, or is about to (the server's
+/// `AntennaAir::yaesu_on_b_on_the_air`), so port B does not switch. A client of before
+/// build 169 reads only the labels bit and is not touched by it; a server of before sends none.
+const EQUIPMENT_FLAG_B_ON_AIR: u8 = 0x02;
+/// Tuner only: port A's antenna has no StockCorner, and the state beside it is no tune of anyone's
+/// (only a Yaesu on B can tune): the key shows grey. A client of before build 173 reads the state,
+/// which is then idle.
+const EQUIPMENT_FLAG_A_NO_TUNER: u8 = 0x04;
+/// Tuner only, two bits: whose PTT shows "Tune" (`TunerShows::tune_ptt` plus one; 0 is none's).
+const EQUIPMENT_TUNE_PTT_MASK: u8 = 0x30;
+const EQUIPMENT_TUNE_PTT_SHIFT: u8 = 4;
+/// Tuner only (build 195): A's antenna has a StockCorner, so the Tune key goes by the SDR. Read only
+/// beside `EQUIPMENT_TUNE_B_MASK` not 0: a server of before says neither.
+const EQUIPMENT_FLAG_TUNE_AT_SDR: u8 = 0x08;
+/// Tuner only, two bits (build 195): the Yaesu on B whose antenna has a StockCorner. 0 unsaid (a
+/// server of before), 1 none, 2 Yaesu 1, 3 Yaesu 2.
+const EQUIPMENT_TUNE_B_MASK: u8 = 0xC0;
+const EQUIPMENT_TUNE_B_SHIFT: u8 = 6;
+
+/// What the tuner's packet says beside its state (build 173); nothing for every other device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TunerShows {
+    /// Port A's antenna has no StockCorner and no tune of B's is shown: the key is grey.
+    pub a_no_tuner: bool,
+    /// The transmitter whose PTT shows "Tune", from the PTT that decided the tune until it is over:
+    /// 0 Thetis, 1 Yaesu 1, 2 Yaesu 2.
+    pub tune_ptt: Option<u8>,
+    /// Where the Tune key goes (build 195); none from a server of before.
+    pub tune_at: Option<TuneAt>,
+}
+
+/// Where the Tune key goes: by the SDR when A's antenna has a StockCorner, by the Yaesu on B when
+/// B's has one (a press waits for that radio's PTT). Both at once when both have one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TuneAt {
+    pub sdr: bool,
+    /// 1 Yaesu 1, 2 Yaesu 2.
+    pub yaesu: Option<u8>,
+}
 
 /// Equipment status packet: header(4) + device_type(1) + flags(1) + data(N)
 /// For Amplitec6x2: data = switch_a(1) + switch_b(1) + connected(1) [+ labels_len(2) + labels_utf8(N) if has_labels]
@@ -2845,6 +2904,10 @@ pub struct EquipmentStatusPacket {
     pub switch_b: u8,
     pub connected: bool,
     pub labels: Option<String>,
+    /// Amplitec only (`EQUIPMENT_FLAG_B_ON_AIR`); false for every other device.
+    pub b_on_air: bool,
+    /// Tuner only (`EQUIPMENT_FLAG_A_NO_TUNER`, `EQUIPMENT_TUNE_PTT_MASK`).
+    pub tuner_shows: TunerShows,
 }
 
 impl EquipmentStatusPacket {
@@ -2852,7 +2915,18 @@ impl EquipmentStatusPacket {
 
     pub fn serialize(&self, buf: &mut Vec<u8>) {
         let has_labels = self.labels.is_some();
-        let flags = if has_labels { EQUIPMENT_FLAG_HAS_LABELS } else { 0 };
+        let tune_ptt = self.tuner_shows.tune_ptt.filter(|t| *t < 3).map_or(0, |t| (t + 1) << EQUIPMENT_TUNE_PTT_SHIFT);
+        let flags = if has_labels { EQUIPMENT_FLAG_HAS_LABELS } else { 0 }
+            | if self.b_on_air { EQUIPMENT_FLAG_B_ON_AIR } else { 0 }
+            | if self.tuner_shows.a_no_tuner { EQUIPMENT_FLAG_A_NO_TUNER } else { 0 }
+            | tune_ptt
+            | match self.tuner_shows.tune_at {
+                None => 0,
+                Some(at) => {
+                    let b = match at.yaesu { Some(1) => 2, Some(2) => 3, _ => 1 };
+                    (b << EQUIPMENT_TUNE_B_SHIFT) | if at.sdr { EQUIPMENT_FLAG_TUNE_AT_SDR } else { 0 }
+                }
+            };
         let labels_bytes = self.labels.as_deref().unwrap_or("").as_bytes();
         let total = Self::MIN_SIZE + if has_labels { 2 + labels_bytes.len() } else { 0 };
 
@@ -2890,18 +2964,35 @@ impl EquipmentStatusPacket {
         let switch_b = buf[7];
         let connected = buf[8] != 0;
 
-        let labels = if flags & EQUIPMENT_FLAG_HAS_LABELS != 0 && buf.len() >= Self::MIN_SIZE + 2 {
-            let labels_len = u16::from_be_bytes(buf[9..11].try_into().unwrap()) as usize;
-            if buf.len() >= 11 + labels_len {
-                Some(String::from_utf8_lossy(&buf[11..11 + labels_len]).to_string())
-            } else {
-                None
+        // Labels said but not all there: refused. Read as "no labels", a cut
+        // packet would empty the tuners' live state (an old server, without
+        // labels, does not set the flag).
+        let labels = if flags & EQUIPMENT_FLAG_HAS_LABELS != 0 {
+            if buf.len() < Self::MIN_SIZE + 2 {
+                bail!("equipment status says labels but has no length");
             }
+            let labels_len = u16::from_be_bytes(buf[9..11].try_into().unwrap()) as usize;
+            if buf.len() < 11 + labels_len {
+                bail!("equipment status cut in its labels: {} < {}", buf.len(), 11 + labels_len);
+            }
+            Some(String::from_utf8_lossy(&buf[11..11 + labels_len]).to_string())
         } else {
             None
         };
 
-        Ok(Self { device_type, switch_a, switch_b, connected, labels })
+        let b_on_air = flags & EQUIPMENT_FLAG_B_ON_AIR != 0;
+        let tuner_shows = TunerShows {
+            a_no_tuner: flags & EQUIPMENT_FLAG_A_NO_TUNER != 0,
+            tune_ptt: match (flags & EQUIPMENT_TUNE_PTT_MASK) >> EQUIPMENT_TUNE_PTT_SHIFT {
+                0 => None,
+                n => Some(n - 1),
+            },
+            tune_at: match (flags & EQUIPMENT_TUNE_B_MASK) >> EQUIPMENT_TUNE_B_SHIFT {
+                0 => None,
+                n => Some(TuneAt { sdr: flags & EQUIPMENT_FLAG_TUNE_AT_SDR != 0, yaesu: (n > 1).then_some(n - 1) }),
+            },
+        };
+        Ok(Self { device_type, switch_a, switch_b, connected, labels, b_on_air, tuner_shows })
     }
 }
 
@@ -3041,6 +3132,10 @@ pub struct YaesuStatePacket {
     /// The client says so in the radio's window. Additive trailing field - 0
     /// on old servers: no notice, as before.
     pub loading: u8,
+    /// The radio's PO meter while ThetisLink keys it: 0-255 of its full scale (not
+    /// watts), read with `RM5`. Additive trailing field; 0 on old servers and when not
+    /// transmitting: no bar.
+    pub po: u8,
 }
 
 /// `YaesuStatePacket::loading`: the memory channels.
@@ -3062,7 +3157,10 @@ pub fn yaesu_loading_blocks_tx(loading: u8) -> bool {
 }
 
 impl YaesuStatePacket {
-    pub const SIZE: usize = Header::SIZE + 8 + 8 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1; // 40 bytes
+    pub const SIZE: usize = Header::SIZE + 8 + 8 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1; // 41 bytes
+    /// The shortest packet read: up to `memory_channel`, the fields every server sends. Named,
+    /// so a field added at the end does not raise it.
+    pub const MIN_SIZE: usize = 37;
 
     pub fn serialize(&self, buf: &mut [u8; Self::SIZE]) {
         self.serialize_as_type(buf, PacketType::YaesuState);
@@ -3093,15 +3191,16 @@ impl YaesuStatePacket {
         buf[pos] = self.hi_swr as u8; pos += 1;
         buf[pos] = self.tx_power_max; pos += 1;
         buf[pos] = self.held_by_other as u8; pos += 1;
-        buf[pos] = self.loading;
+        buf[pos] = self.loading; pos += 1;
+        buf[pos] = self.po;
     }
 
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
         // Accept old shorter packets (missing trailing additive fields squelch..
         // tuner_state/hi_swr) for backward compat; the per-field guards below fill
         // absent trailing bytes with defaults.
-        if buf.len() < Self::SIZE - 3 {
-            bail!("YaesuState packet too short: {} < {}", buf.len(), Self::SIZE - 3);
+        if buf.len() < Self::MIN_SIZE {
+            bail!("YaesuState packet too short: {} < {}", buf.len(), Self::MIN_SIZE);
         }
         let mut pos = Header::SIZE;
         let freq_a = u64::from_be_bytes(buf[pos..pos + 8].try_into().unwrap()); pos += 8;
@@ -3123,8 +3222,9 @@ impl YaesuStatePacket {
         let hi_swr = if buf.len() > pos { buf[pos] != 0 } else { false }; pos += 1;
         let tx_power_max = if buf.len() > pos { buf[pos] } else { 0 }; pos += 1;
         let held_by_other = if buf.len() > pos { buf[pos] != 0 } else { false }; pos += 1;
-        let loading = if buf.len() > pos { buf[pos] } else { 0 };
-        Ok(Self { freq_a, freq_b, mode, smeter, tx_active, power_on, af_gain, tx_power, vfo_select, memory_channel, squelch, rf_gain, mic_gain, split, scan, tuner_state, hi_swr, tx_power_max, held_by_other, loading })
+        let loading = if buf.len() > pos { buf[pos] } else { 0 }; pos += 1;
+        let po = if buf.len() > pos { buf[pos] } else { 0 };
+        Ok(Self { freq_a, freq_b, mode, smeter, tx_active, power_on, af_gain, tx_power, vfo_select, memory_channel, squelch, rf_gain, mic_gain, split, scan, tuner_state, hi_swr, tx_power_max, held_by_other, loading, po })
     }
 }
 
@@ -3176,16 +3276,128 @@ impl TxProfilesPacket {
         let active = buf[Header::SIZE + 1];
 
         let mut pos = Header::SIZE + 2;
+        // A packet with fewer names than it says is refused: since the client
+        // takes an empty list over, a cut one would otherwise wipe its list.
         let mut names = Vec::with_capacity(count);
-        for _ in 0..count {
-            if pos >= buf.len() { break; }
+        for i in 0..count {
+            if pos >= buf.len() {
+                bail!("TxProfiles packet cut after {i} of {count} names");
+            }
             let len = buf[pos] as usize;
             pos += 1;
-            if pos + len > buf.len() { break; }
+            if pos + len > buf.len() {
+                bail!("TxProfiles packet cut in name {i} of {count}");
+            }
             names.push(String::from_utf8_lossy(&buf[pos..pos + len]).to_string());
             pos += len;
         }
         Ok(Self { names, active })
+    }
+}
+
+#[cfg(test)]
+mod tx_profiles_packet_tests {
+    use super::*;
+
+    /// A list, an empty list, and a packet cut short: the last is refused,
+    /// never read as fewer names.
+    #[test]
+    fn a_cut_profile_list_is_refused() {
+        let pkt = TxProfilesPacket { names: vec!["nieuw1".into(), "rode usb".into()], active: 1 };
+        let mut buf = Vec::new();
+        pkt.serialize(&mut buf);
+        let back = TxProfilesPacket::deserialize(&buf).unwrap();
+        assert_eq!((back.names, back.active), (vec!["nieuw1".to_string(), "rode usb".to_string()], 1));
+
+        let mut empty = Vec::new();
+        TxProfilesPacket { names: Vec::new(), active: 0 }.serialize(&mut empty);
+        assert_eq!(empty.len(), Header::SIZE + 2);
+        assert!(TxProfilesPacket::deserialize(&empty).unwrap().names.is_empty(), "an empty list reads as one");
+
+        assert!(TxProfilesPacket::deserialize(&buf[..Header::SIZE + 2]).is_err(), "cut after the count");
+        assert!(TxProfilesPacket::deserialize(&buf[..buf.len() - 1]).is_err(), "cut in the last name");
+        assert!(matches!(Packet::deserialize(&buf[..Header::SIZE + 2]), Err(_)), "and through the one entry point");
+    }
+
+    /// The same for the two other packets that carry a count or a length:
+    /// whole, they read; cut, they are refused.
+    #[test]
+    fn a_cut_multi_channel_or_equipment_packet_is_refused() {
+        let pkt = MultiChannelAudioPacket {
+            sequence: 7,
+            timestamp: 960,
+            channels: vec![(0, vec![1, 2, 3]), (1, vec![4, 5])],
+            flags: Flags::NONE,
+        };
+        let mut buf = Vec::new();
+        pkt.serialize(&mut buf);
+        assert_eq!(MultiChannelAudioPacket::deserialize(&buf).unwrap().channels.len(), 2);
+        assert!(MultiChannelAudioPacket::deserialize(&buf[..buf.len() - 1]).is_err(), "cut in the last channel");
+        assert!(MultiChannelAudioPacket::deserialize(&buf[..MultiChannelAudioPacket::HEADER_SIZE + 3 + 3 + 1]).is_err(), "cut in a channel head");
+        assert!(MultiChannelAudioPacket::deserialize(&buf[..MultiChannelAudioPacket::HEADER_SIZE]).is_err(), "no channel at all");
+        assert!(Packet::deserialize(&buf[..buf.len() - 1]).is_err(), "and through the one entry point");
+
+        let eq = EquipmentStatusPacket {
+            device_type: DeviceType::Amplitec6x2,
+            switch_a: 1,
+            switch_b: 2,
+            connected: true,
+            labels: Some("a,b,c".into()),
+            b_on_air: false,
+            tuner_shows: TunerShows::default(),
+        };
+        let mut buf = Vec::new();
+        eq.serialize(&mut buf);
+        assert_eq!(EquipmentStatusPacket::deserialize(&buf).unwrap().labels.as_deref(), Some("a,b,c"));
+        assert!(EquipmentStatusPacket::deserialize(&buf[..buf.len() - 1]).is_err(), "cut in the labels");
+        assert!(EquipmentStatusPacket::deserialize(&buf[..EquipmentStatusPacket::MIN_SIZE + 1]).is_err(), "cut in the length");
+        assert!(Packet::deserialize(&buf[..buf.len() - 1]).is_err(), "and through the one entry point");
+        // Without labels (an old server): read, no labels.
+        let mut old = Vec::new();
+        EquipmentStatusPacket { labels: None, ..eq }.serialize(&mut old);
+        assert_eq!(old.len(), EquipmentStatusPacket::MIN_SIZE);
+        assert!(EquipmentStatusPacket::deserialize(&old).unwrap().labels.is_none());
+        // Port B on the air, both ways, with labels and without; only its own bit differs, so a
+        // client that reads only the labels bit (before build 169) reads the same packet.
+        for labels in [Some("a,b,c".to_string()), None] {
+            let mut quiet = Vec::new();
+            EquipmentStatusPacket { labels: labels.clone(), b_on_air: false, ..eq.clone() }.serialize(&mut quiet);
+            let mut on_air = Vec::new();
+            EquipmentStatusPacket { labels: labels.clone(), b_on_air: true, ..eq.clone() }.serialize(&mut on_air);
+            assert_eq!(on_air[5], quiet[5] | 0x02, "{labels:?}");
+            assert_eq!((&on_air[..5], &on_air[6..]), (&quiet[..5], &quiet[6..]), "{labels:?}");
+            let read = EquipmentStatusPacket::deserialize(&on_air).unwrap();
+            assert!(read.b_on_air && read.labels == labels, "{labels:?}");
+            assert!(!EquipmentStatusPacket::deserialize(&quiet).unwrap().b_on_air, "{labels:?}");
+        }
+        // The tuner's grey key and whose PTT tunes, each in its own bits, every value both ways; a
+        // client of before build 173 reads the rest of the packet unchanged.
+        let mut plain = Vec::new();
+        eq.serialize(&mut plain);
+        for a_no_tuner in [false, true] {
+            for tune_ptt in [None, Some(0), Some(1), Some(2)] {
+                let at = [None, Some(TuneAt { sdr: false, yaesu: None }), Some(TuneAt { sdr: true, yaesu: None }),
+                    Some(TuneAt { sdr: false, yaesu: Some(1) }), Some(TuneAt { sdr: true, yaesu: Some(2) })];
+                for tune_at in at {
+                    let shows = TunerShows { a_no_tuner, tune_ptt, tune_at };
+                    let mut b = Vec::new();
+                    EquipmentStatusPacket { tuner_shows: shows, ..eq.clone() }.serialize(&mut b);
+                    assert_eq!((&b[..5], &b[6..]), (&plain[..5], &plain[6..]), "{shows:?}");
+                    assert_eq!(b[5] & 0x03, plain[5], "{shows:?}: the labels and B bits as they were");
+                    assert_eq!(EquipmentStatusPacket::deserialize(&b).unwrap().tuner_shows, shows);
+                    // A client of before build 195 reads its two facts unchanged.
+                    let old = TunerShows { tune_at: None, ..shows };
+                    let mut o = Vec::new();
+                    EquipmentStatusPacket { tuner_shows: old, ..eq.clone() }.serialize(&mut o);
+                    assert_eq!(b[5] & 0x37, o[5], "{shows:?}: the bits of build 173 as they were");
+                }
+            }
+        }
+        // A server of before build 195 says no place: unsaid, not "nowhere".
+        let mut b = Vec::new();
+        EquipmentStatusPacket { tuner_shows: TunerShows { a_no_tuner: false, tune_ptt: None, tune_at: None }, ..eq.clone() }.serialize(&mut b);
+        b[5] |= EQUIPMENT_FLAG_TUNE_AT_SDR;
+        assert_eq!(EquipmentStatusPacket::deserialize(&b).unwrap().tuner_shows.tune_at, None, "the SDR bit alone is not read");
     }
 }
 
@@ -3225,6 +3437,27 @@ pub enum YaesuCtrl {
     XitOn = 22,     // toggle-bit 22 (TX-clarifier)
     ClarClear = 23, // momentary: offset → 0
     ClarStep = 24,  // value = i16-as-u16 signed step in Hz; current offset → freqs[3]
+}
+
+/// What a `YaesuCtrl` sets of what the server reports of the radio: a switch (that bit of
+/// `feature_toggles`, the value 0 or 1), a level (that index of `feature_levels`, the value as
+/// read back), or nothing kept there (a frequency, a step, a control not read back). The server's
+/// reading of the radio fills exactly these (a test in `yaesu/parse.rs` holds it to this).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum YaesuCtrlKind {
+    Switch(u8),
+    Level(u8),
+    Other,
+}
+
+impl YaesuCtrlKind {
+    pub fn of(control: u8) -> Self {
+        match control {
+            0..=3 | 13..=17 | 21 | 22 => Self::Switch(control),
+            6..=11 => Self::Level(control),
+            _ => Self::Other,
+        }
+    }
 }
 
 /// Typed Yaesu control (client→server): set `control` (a `YaesuCtrl`) on `slot`
@@ -3326,6 +3559,16 @@ pub fn radio_model_name(code: u8) -> &'static str {
         0 => "991A",
         1 => "FTX1",
         _ => "Radio",
+    }
+}
+
+/// The radio's type as it is written on the radio, for a key of a control panel: "FT991A" where
+/// `radio_model_name` says "991A". `None` for a code without a name there.
+pub fn radio_type_name(code: u8) -> Option<&'static str> {
+    match code {
+        0 => Some("FT991A"),
+        1 => Some("FTX-1"),
+        _ => None,
     }
 }
 
@@ -3928,6 +4171,22 @@ mod tests {
         }
     }
 
+    /// The two names of a radio go together: every code with a short name has its type name, with
+    /// the same characters, and no other code has one.
+    #[test]
+    fn every_radio_model_has_its_type_name() {
+        use super::{radio_model_name, radio_type_name, RADIO_MODEL_UNKNOWN};
+        let nameless = radio_model_name(RADIO_MODEL_UNKNOWN);
+        for code in 0..=u8::MAX {
+            let short = radio_model_name(code);
+            match radio_type_name(code) {
+                Some(full) => assert!(short != nameless && full.replace('-', "").ends_with(short), "{code}: {short} {full}"),
+                None => assert_eq!(short, nameless, "{code} has no type name"),
+            }
+        }
+        assert_eq!((radio_type_name(0), radio_type_name(1)), (Some("FT991A"), Some("FTX-1")));
+    }
+
     /// An unnamed slot must not read as a radio type anywhere a label is drawn.
     /// Both front ends draw this now, so getting it wrong here goes wrong twice.
     #[test]
@@ -4479,12 +4738,12 @@ mod held_by_other_tests {
             tx_active: true, power_on: true, af_gain: 30, tx_power: 50,
             vfo_select: 0, memory_channel: 0, squelch: 0, rf_gain: 255,
             mic_gain: 50, split: false, scan: false, tuner_state: 0,
-            hi_swr: false, held_by_other: true, tx_power_max: 100, loading: 0,
+            hi_swr: false, held_by_other: true, tx_power_max: 100, loading: 0, po: 0,
         };
         pkt.serialize(&mut full);
         assert!(YaesuStatePacket::deserialize(&full).unwrap().held_by_other);
 
-        let short = &full[..YaesuStatePacket::SIZE - 2];
+        let short = &full[..YaesuStatePacket::SIZE - 3];
         assert!(!YaesuStatePacket::deserialize(short).unwrap().held_by_other);
     }
 
@@ -4499,14 +4758,34 @@ mod held_by_other_tests {
             vfo_select: 0, memory_channel: 0, squelch: 0, rf_gain: 255,
             mic_gain: 50, split: false, scan: false, tuner_state: 0,
             hi_swr: false, held_by_other: true, tx_power_max: 100,
-            loading: YAESU_LOADING_TONES | YAESU_LOADING_MENUS,
+            loading: YAESU_LOADING_TONES | YAESU_LOADING_MENUS, po: 0,
         };
         pkt.serialize(&mut full);
         let back = YaesuStatePacket::deserialize(&full).unwrap();
         assert_eq!(back.loading, YAESU_LOADING_TONES | YAESU_LOADING_MENUS);
         assert!(back.held_by_other, "the field before it is where it was");
-        let old = &full[..YaesuStatePacket::SIZE - 1];
+        let old = &full[..YaesuStatePacket::SIZE - 2];
         assert_eq!(YaesuStatePacket::deserialize(old).unwrap().loading, 0);
+    }
+
+    /// The PO reading travels, a packet without it (an old server) reads as no reading, and
+    /// the shortest packet any server sends is still read.
+    #[test]
+    fn the_po_reading_travels_and_an_old_server_means_none() {
+        let mut full = [0u8; YaesuStatePacket::SIZE];
+        let pkt = YaesuStatePacket {
+            freq_a: 7_100_000, freq_b: 0, mode: 1, smeter: 0,
+            tx_active: true, power_on: true, af_gain: 30, tx_power: 50,
+            vfo_select: 0, memory_channel: 0, squelch: 0, rf_gain: 255,
+            mic_gain: 50, split: false, scan: false, tuner_state: 0,
+            hi_swr: false, held_by_other: false, tx_power_max: 100, loading: 2, po: 173,
+        };
+        pkt.serialize(&mut full);
+        let back = YaesuStatePacket::deserialize(&full).unwrap();
+        assert_eq!((back.po, back.loading), (173, 2));
+        assert_eq!(YaesuStatePacket::deserialize(&full[..YaesuStatePacket::SIZE - 1]).unwrap().po, 0);
+        assert!(YaesuStatePacket::deserialize(&full[..YaesuStatePacket::MIN_SIZE]).is_ok());
+        assert!(YaesuStatePacket::deserialize(&full[..YaesuStatePacket::MIN_SIZE - 1]).is_err());
     }
 
     #[test]
@@ -5150,6 +5429,13 @@ mod spectrum_view_wire_tests {
         }
         assert_eq!(Capabilities::SIGNED_AGC_GAIN & Capabilities::BUFFER_VIEW, 0);
         assert_eq!(Capabilities::SIGNED_AGC_GAIN & Capabilities::RX_BUFFER_VIEW, 0);
+        assert_eq!(Capabilities::TUNE_POWER, 1 << 8, "the next free bit");
+        // The first one past a byte, so over the wire as well.
+        let caps = Capabilities::NONE.with(Capabilities::TUNE_POWER);
+        let said = Heartbeat { flags: Flags::NONE, sequence: 1, local_time: 2, rtt_ms: 3, loss_percent: 4, jitter_ms: 5, capabilities: caps, version: None };
+        let mut buf = [0u8; Heartbeat::SIZE];
+        said.serialize(&mut buf);
+        assert_eq!(Heartbeat::deserialize(&buf).unwrap().capabilities, caps);
     }
 
     /// The VRX width in steps of 25 Hz (build 75), and the whole kHz beside it

@@ -520,6 +520,19 @@ group dialout:
 then log out and in again. USB HID devices such as an MCP2221 need read and
 write access to their /dev/hidraw device.
 
+A control surface (a MasterHub, a Streonor S6 Mini, a Stream Dock N4 Pro) is such a device. To use it
+as the user who is logged in, without root, give udev a rule, once:
+
+    sudo tee /etc/udev/rules.d/70-thetislink-surfaces.rules <<'RULES'
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2516", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1500", ATTRS{idProduct}=="3006", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="5548", ATTRS{idProduct}=="1021", MODE="0660", TAG+="uaccess"
+RULES
+    sudo udevadm control --reload-rules
+    sudo udevadm trigger
+
+then take the panel off and put it back.
+
 ThetisLink is free software under the GNU General Public License, version 2 or
 later (LICENSE). The source code: $source_at
 NOTICE.md and ATTRIBUTION.md name what is built into these programs and under

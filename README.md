@@ -1,47 +1,47 @@
 # ThetisLink
 
-> **Current release: [v2.14.3](https://github.com/cjenschede/ThetisLink/releases/tag/v2.14.3)**:
-> **Power with hpsdr-rs, a sturdier relay, and the security updates of the dependencies.**
-> Power on/off works with hpsdr-rs, and shutting the program down is a control of its own. A long problem report from
-> the server arrives whole. The relay and the chat set limits before a station signs in, and the relay stops when its
-> station registry does not open. Dependencies with a published security advisory are updated; see Security in the
+> **Current release: [v2.15.0](https://github.com/cjenschede/ThetisLink/releases/tag/v2.15.0)**:
+> **Control panels on the desktop and the phone, and the automatic StockCorner tuner with a Yaesu on the Amplitec.**
+> A MasterHub, a Streonor S6 Mini or a Stream Dock N4 Pro drives ThetisLink with its keys, knobs and screens, from the
+> desktop client and from the Android app over USB OTG. Amplitec port B can go to a Yaesu, which then tunes the
+> StockCorner on that antenna automatically. On Linux a stop from the system closes the
+> server's window, which lets go of the PTT and puts the radios back. `serde_json` is updated for three security advisories; see Security in the
 > changelog, and [SECURITY.md](https://github.com/cjenschede/ThetisLink/security/policy) for how to report a vulnerability.
-> **Works with 2.14.2, 2.14.1, 2.14.0, 2.13.1 and 2.13.2 in both directions**, so you can update one program at a time.
+> **Works with 2.14.3, 2.14.2, 2.14.1, 2.14.0, 2.13.1 and 2.13.2 in both directions**, so you can update one program at a time.
 > Coming from 2.12 or older? Then update the server, the desktop client and the Android app
 > together: 2.13 does not talk to 2.12 (see the changelog for 2.13.0). Coming from 2.13.0? Read the
 > 2.13.1 notes on the receive levels first.
 > **Stock Thetis v2.10.3.15 suffices**; the Thetis fork **PA3GHM TL2-18** adds the extras listed
 > in the changelog.
-> Download `ThetisLink-2.14.3.zip` from the
+> Download `ThetisLink-2.15.0.zip` from the
 > [Releases page](https://github.com/cjenschede/ThetisLink/releases). The ZIP
 > contains both Windows binaries, the Android APK, all manuals,
 > `SHA256SUMS.txt` and the licence files (`LICENSE`, `NOTICE.md`, `ATTRIBUTION.md`, the SBOM, the
 > third-party licence list and the licence texts), which are also attached to the
 > release as separate downloads. The two Linux packages
-> (`ThetisLink-2.14.3-linux-x86_64.tar.gz`, `ThetisLink-2.14.3-linux-aarch64.tar.gz`) are separate
+> (`ThetisLink-2.15.0-linux-x86_64.tar.gz`, `ThetisLink-2.15.0-linux-aarch64.tar.gz`) are separate
 > downloads beside it.
 
 Remote control for your SDR over the network: audio, spectrum, PTT and full radio
-control via TCI WebSocket. ThetisLink works with two SDR programs:
+control via TCI WebSocket.
+
+**ThetisLink works with every radio that Thetis or hpsdr-rs supports, and with the Yaesu
+FT-991A and FTX-1.** ThetisLink talks to the SDR program, not to the radio behind it, so the
+radio that program drives is the radio you operate. It works with two SDR programs:
 
 - **Thetis**: the reference. Everything ThetisLink does, it does with Thetis (stock
   v2.10.3.15, or the PA3GHM fork for the extras).
 - **hpsdr-rs**: a TCI server for HPSDR radios by another author, on Windows, on Linux
-  and on a Raspberry Pi. Still in development, as hpsdr-rs itself is: the basics work,
-  not everything ThetisLink does with Thetis works with hpsdr-rs yet.
+  and on a Raspberry Pi. Stable from hpsdr-rs 0.19.0; not everything ThetisLink does
+  with Thetis works with hpsdr-rs yet.
 
-ThetisLink talks to the SDR program and never to the radio behind it, so the radio
-that program drives is the radio you operate: developed here on an Apache Labs ANAN,
-with other stations reporting Hermes-Lite 2 and Red Pitaya. What a radio offers is
-what the SDR program offers for it: a single-receiver radio has no RX2, and the
-spectrum width follows the sample rate that radio can deliver. A Yaesu FT-991A or
-FTX-1 is a separate matter: those connect straight to the server over CAT and USB
-audio, one model at a time, and are named individually below. Where this
-documentation says Thetis, it means Thetis; what holds for hpsdr-rs is said there.
+A Yaesu FT-991A or FTX-1 connects straight to the server over CAT and USB audio, up to
+two at a time, beside the SDR. Where this documentation says Thetis, it means Thetis; what
+holds for hpsdr-rs is said there.
 
 ## Components
 
-- **ThetisLink Server**: runs on the Thetis PC (Windows), controls the radio via TCI; also for Linux (x86_64 and Raspberry Pi); on Windows and Linux it works together with hpsdr-rs as well (in development)
+- **ThetisLink Server**: runs on the Thetis PC (Windows), controls the radio via TCI; also for Linux (x86_64 and Raspberry Pi); on Windows and Linux it works together with hpsdr-rs as well (from 0.19.0)
 - **ThetisLink Client**: desktop client (Windows and Linux, the Linux one in development; also builds from source on macOS, experimental) with spectrum, waterfall and full control
 - **ThetisLink Android**: mobile client app
 
@@ -56,6 +56,7 @@ documentation says Thetis, it means Thetis; what holds for hpsdr-rs is said ther
 - External device control: Amplitec 6/2, up to six StockCorner JC-4s/JC-3s tuners in parallel (MCP2221A USB-HID), SPE Expert 1.3K-FA, RF2K-S, UltraBeam RCU-06 (the Amplitec, the SPE and the UltraBeam reconnect by themselves over USB), and three rotor backends (EA7HG Visual Rotor, PstRotator, and direct Yaesu G-1000DXC via MCP2221A: 5 V breakout, BST82 gate switches, position-feedback ADC)
 - Up to two Yaesu radios (FT-991A and/or FTX-1, any mix) running in parallel as independent channels alongside the Thetis SDR: each with its own CAT COM port, USB audio, frequency, mode, PTT and memory channels (model auto-detected)
 - MIDI controller support (desktop + Android)
+- Control panels (MasterHub, Streonor S6 Mini, Stream Dock N4 Pro) with keys, knobs and screens (desktop + Android over USB OTG)
 - Bluetooth PTT on the phone, of two kinds. A **BLE transmit button** of the YPC21 / PTT-Z01 class is found, connected and reconnected by the app itself under **Settings > BT PTT button**: no pairing in the Android settings, it keeps working behind a locked screen because the button is in your hand, and a button that goes out of range releases the transmitter instead of leaving it keyed (Android 12 or newer). Shutter-style buttons (e.g. ZL-01), which present themselves as an external touch device, still work as they did: those need the screen awake
 - Embedded WebSDR / KiwiSDR panel with frequency sync and auto-mute on TX (Windows)
 - DX Cluster with spectrum overlay
@@ -136,6 +137,9 @@ install guide names the fork build that carries all of them. All
 extensions are gated behind the **ThetisLink extensions** checkbox in Setup
 > Network > IQ Stream; with the checkbox unchecked the fork behaves like
 stock Thetis, apart from a few fixes of defects in standard Thetis that always apply (see the fork's release notes).
+
+**hpsdr-rs** works stably with ThetisLink from version **0.19.0**. Not everything ThetisLink does with Thetis is there
+with hpsdr-rs: what hpsdr-rs does not take is greyed and sends nothing.
 
 The Thetis fork is maintained separately from this repository. Its per-file
 source headers grant the GNU General Public License "version 2 or (at your

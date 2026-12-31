@@ -1,20 +1,20 @@
 {
   "SPDXID": "SPDXRef-DOCUMENT",
   "creationInfo": {
-    "created": "2026-12-04T19:07:39Z",
+    "created": "2026-12-31T15:41:46Z",
     "creators": [
       "Tool: cargo-sbom-v0.10.0"
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://spdx.org/spdxdocs/sdr-remote-4575068a-223c-4237-a1a9-e62b1758d574",
+  "documentNamespace": "https://spdx.org/spdxdocs/sdr-remote-4bdbf4ec-dbee-4b6a-ae6a-2b4da6a44948",
   "files": [
     {
       "SPDXID": "SPDXRef-File-ThetisLink-Client",
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -28,7 +28,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -42,7 +42,21 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
+        }
+      ],
+      "fileName": ".\\Cargo.lock",
+      "fileTypes": [
+        "SOURCE",
+        "TEXT"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-panel-bench",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -56,7 +70,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -70,7 +84,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -84,7 +98,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -98,7 +112,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -112,7 +126,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -126,7 +140,21 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
+        }
+      ],
+      "fileName": ".\\Cargo.lock",
+      "fileTypes": [
+        "SOURCE",
+        "TEXT"
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-File-sdr_remote_surface",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -140,7 +168,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -154,7 +182,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -168,7 +196,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -182,7 +210,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -196,7 +224,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -210,7 +238,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -224,7 +252,7 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "c0987369bc4579acd0dc8b71105fad75746b7c0c"
+          "checksumValue": "c3fa617d1b4bd0f851eafe3166a9daf0f1207bf6"
         }
       ],
       "fileName": ".\\Cargo.lock",
@@ -253,20 +281,20 @@
       "versionInfo": "0.1.10"
     },
     {
-      "SPDXID": "SPDXRef-Package-ab--glyph-0.2.32",
+      "SPDXID": "SPDXRef-Package-ab--glyph-0.2.33",
       "description": "API for loading, scaling, positioning and rasterizing OpenType font glyphs.",
       "downloadLocation": "registry+https://github.com/rust-lang/crates.io-index",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
-          "referenceLocator": "pkg:cargo/ab_glyph@0.2.32",
+          "referenceLocator": "pkg:cargo/ab_glyph@0.2.33",
           "referenceType": "purl"
         }
       ],
       "licenseConcluded": "Apache-2.0",
       "licenseDeclared": "Apache-2.0",
       "name": "ab_glyph",
-      "versionInfo": "0.2.32"
+      "versionInfo": "0.2.33"
     },
     {
       "SPDXID": "SPDXRef-Package-accesskit--atspi--common-0.9.3",
@@ -5052,20 +5080,20 @@
       "versionInfo": "0.1.17"
     },
     {
-      "SPDXID": "SPDXRef-Package-libsqlite3-sys-0.39.1",
+      "SPDXID": "SPDXRef-Package-libsqlite3-sys-0.41.0",
       "description": "Native bindings to the libsqlite3 library",
       "downloadLocation": "registry+https://github.com/rust-lang/crates.io-index",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
-          "referenceLocator": "pkg:cargo/libsqlite3-sys@0.39.1",
+          "referenceLocator": "pkg:cargo/libsqlite3-sys@0.41.0",
           "referenceType": "purl"
         }
       ],
       "licenseConcluded": "MIT",
       "licenseDeclared": "MIT",
       "name": "libsqlite3-sys",
-      "versionInfo": "0.39.1"
+      "versionInfo": "0.41.0"
     },
     {
       "SPDXID": "SPDXRef-Package-libudev-0.3.0",
@@ -7273,20 +7301,20 @@
       "versionInfo": "0.2.0"
     },
     {
-      "SPDXID": "SPDXRef-Package-owned--ttf--parser-0.25.1",
+      "SPDXID": "SPDXRef-Package-owned--ttf--parser-0.25.3",
       "description": "ttf-parser plus support for owned data",
       "downloadLocation": "registry+https://github.com/rust-lang/crates.io-index",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
-          "referenceLocator": "pkg:cargo/owned_ttf_parser@0.25.1",
+          "referenceLocator": "pkg:cargo/owned_ttf_parser@0.25.3",
           "referenceType": "purl"
         }
       ],
       "licenseConcluded": "Apache-2.0",
       "licenseDeclared": "Apache-2.0",
       "name": "owned_ttf_parser",
-      "versionInfo": "0.25.1"
+      "versionInfo": "0.25.3"
     },
     {
       "SPDXID": "SPDXRef-Package-pango-0.18.3",
@@ -8397,20 +8425,20 @@
       "versionInfo": "0.14.1"
     },
     {
-      "SPDXID": "SPDXRef-Package-rusqlite-0.41.1",
+      "SPDXID": "SPDXRef-Package-rusqlite-0.44.0",
       "description": "Ergonomic wrapper for SQLite",
       "downloadLocation": "registry+https://github.com/rust-lang/crates.io-index",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
-          "referenceLocator": "pkg:cargo/rusqlite@0.41.1",
+          "referenceLocator": "pkg:cargo/rusqlite@0.44.0",
           "referenceType": "purl"
         }
       ],
       "licenseConcluded": "MIT",
       "licenseDeclared": "MIT",
       "name": "rusqlite",
-      "versionInfo": "0.41.1"
+      "versionInfo": "0.44.0"
     },
     {
       "SPDXID": "SPDXRef-Package-rust-i18n-3.1.3",
@@ -8721,36 +8749,36 @@
       "versionInfo": "0.10.1"
     },
     {
-      "SPDXID": "SPDXRef-Package-sdr-remote-android-2.14.3",
+      "SPDXID": "SPDXRef-Package-sdr-remote-android-2.15.0",
       "downloadLocation": "NONE",
       "licenseConcluded": "GPL-2.0-or-later",
       "licenseDeclared": "GPL-2.0-or-later",
       "name": "sdr-remote-android",
-      "versionInfo": "2.14.3"
+      "versionInfo": "2.15.0"
     },
     {
-      "SPDXID": "SPDXRef-Package-sdr-remote-chat-2.14.3",
+      "SPDXID": "SPDXRef-Package-sdr-remote-chat-2.15.0",
       "downloadLocation": "NONE",
       "licenseConcluded": "GPL-2.0-or-later",
       "licenseDeclared": "GPL-2.0-or-later",
       "name": "sdr-remote-chat",
-      "versionInfo": "2.14.3"
+      "versionInfo": "2.15.0"
     },
     {
-      "SPDXID": "SPDXRef-Package-sdr-remote-client-2.14.3",
+      "SPDXID": "SPDXRef-Package-sdr-remote-client-2.15.0",
       "downloadLocation": "NONE",
       "licenseConcluded": "GPL-2.0-or-later",
       "licenseDeclared": "GPL-2.0-or-later",
       "name": "sdr-remote-client",
-      "versionInfo": "2.14.3"
+      "versionInfo": "2.15.0"
     },
     {
-      "SPDXID": "SPDXRef-Package-sdr-remote-core-2.14.3",
+      "SPDXID": "SPDXRef-Package-sdr-remote-core-2.15.0",
       "downloadLocation": "NONE",
       "licenseConcluded": "GPL-2.0-or-later",
       "licenseDeclared": "GPL-2.0-or-later",
       "name": "sdr-remote-core",
-      "versionInfo": "2.14.3"
+      "versionInfo": "2.15.0"
     },
     {
       "SPDXID": "SPDXRef-Package-sdr-remote-layout-0.1.0",
@@ -8761,36 +8789,44 @@
       "versionInfo": "0.1.0"
     },
     {
-      "SPDXID": "SPDXRef-Package-sdr-remote-logic-2.14.3",
+      "SPDXID": "SPDXRef-Package-sdr-remote-logic-2.15.0",
       "downloadLocation": "NONE",
       "licenseConcluded": "GPL-2.0-or-later",
       "licenseDeclared": "GPL-2.0-or-later",
       "name": "sdr-remote-logic",
-      "versionInfo": "2.14.3"
+      "versionInfo": "2.15.0"
     },
     {
-      "SPDXID": "SPDXRef-Package-sdr-remote-quic-2.14.3",
+      "SPDXID": "SPDXRef-Package-sdr-remote-quic-2.15.0",
       "downloadLocation": "NONE",
       "licenseConcluded": "GPL-2.0-or-later",
       "licenseDeclared": "GPL-2.0-or-later",
       "name": "sdr-remote-quic",
-      "versionInfo": "2.14.3"
+      "versionInfo": "2.15.0"
     },
     {
-      "SPDXID": "SPDXRef-Package-sdr-remote-relay-2.14.3",
+      "SPDXID": "SPDXRef-Package-sdr-remote-relay-2.15.0",
       "downloadLocation": "NONE",
       "licenseConcluded": "GPL-2.0-or-later",
       "licenseDeclared": "GPL-2.0-or-later",
       "name": "sdr-remote-relay",
-      "versionInfo": "2.14.3"
+      "versionInfo": "2.15.0"
     },
     {
-      "SPDXID": "SPDXRef-Package-sdr-remote-server-2.14.3",
+      "SPDXID": "SPDXRef-Package-sdr-remote-server-2.15.0",
       "downloadLocation": "NONE",
       "licenseConcluded": "GPL-2.0-or-later",
       "licenseDeclared": "GPL-2.0-or-later",
       "name": "sdr-remote-server",
-      "versionInfo": "2.14.3"
+      "versionInfo": "2.15.0"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-sdr-remote-surface-0.1.0",
+      "downloadLocation": "NONE",
+      "licenseConcluded": "GPL-2.0-or-later",
+      "licenseDeclared": "GPL-2.0-or-later",
+      "name": "sdr-remote-surface",
+      "versionInfo": "0.1.0"
     },
     {
       "SPDXID": "SPDXRef-Package-sdr-remote-theme-0.1.0",
@@ -8867,20 +8903,20 @@
       "versionInfo": "1.0.228"
     },
     {
-      "SPDXID": "SPDXRef-Package-serde--json-1.0.150",
+      "SPDXID": "SPDXRef-Package-serde--json-1.0.157",
       "description": "A JSON serialization file format",
       "downloadLocation": "registry+https://github.com/rust-lang/crates.io-index",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
-          "referenceLocator": "pkg:cargo/serde_json@1.0.150",
+          "referenceLocator": "pkg:cargo/serde_json@1.0.157",
           "referenceType": "purl"
         }
       ],
       "licenseConcluded": "MIT OR Apache-2.0",
       "licenseDeclared": "MIT OR Apache-2.0",
       "name": "serde_json",
-      "versionInfo": "1.0.150"
+      "versionInfo": "1.0.157"
     },
     {
       "SPDXID": "SPDXRef-Package-serde--path--to--error-0.1.20",
@@ -9406,20 +9442,20 @@
       "versionInfo": "0.3.0+sdk-1.3.268.0"
     },
     {
-      "SPDXID": "SPDXRef-Package-sqlite-wasm-rs-0.6.3",
+      "SPDXID": "SPDXRef-Package-sqlite-wasm-rs-0.7.1",
       "description": "`wasm32-unknown-unknown` bindings to the libsqlite3 library.",
       "downloadLocation": "registry+https://github.com/rust-lang/crates.io-index",
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
-          "referenceLocator": "pkg:cargo/sqlite-wasm-rs@0.6.3",
+          "referenceLocator": "pkg:cargo/sqlite-wasm-rs@0.7.1",
           "referenceType": "purl"
         }
       ],
       "licenseConcluded": "MIT",
       "licenseDeclared": "MIT",
       "name": "sqlite-wasm-rs",
-      "versionInfo": "0.6.3"
+      "versionInfo": "0.7.1"
     },
     {
       "SPDXID": "SPDXRef-Package-stable--deref--trait-1.2.1",
@@ -13235,6 +13271,38 @@
       "versionInfo": "1.0.21"
     },
     {
+      "SPDXID": "SPDXRef-Package-zune-core-0.5.4",
+      "description": "Core utilities for image processing in the zune family of crates",
+      "downloadLocation": "registry+https://github.com/rust-lang/crates.io-index",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/zune-core@0.5.4",
+          "referenceType": "purl"
+        }
+      ],
+      "licenseConcluded": "MIT OR Apache-2.0 OR Zlib",
+      "licenseDeclared": "MIT OR Apache-2.0 OR Zlib",
+      "name": "zune-core",
+      "versionInfo": "0.5.4"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-zune-jpeg-0.5.15",
+      "description": "A fast, correct and safe jpeg decoder",
+      "downloadLocation": "registry+https://github.com/rust-lang/crates.io-index",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:cargo/zune-jpeg@0.5.15",
+          "referenceType": "purl"
+        }
+      ],
+      "licenseConcluded": "MIT OR Apache-2.0 OR Zlib",
+      "licenseDeclared": "MIT OR Apache-2.0 OR Zlib",
+      "name": "zune-jpeg",
+      "versionInfo": "0.5.15"
+    },
+    {
       "SPDXID": "SPDXRef-Package-zvariant--derive-4.2.0",
       "description": "D-Bus & GVariant encoding & decoding",
       "downloadLocation": "registry+https://github.com/rust-lang/crates.io-index",
@@ -13300,6 +13368,11 @@
       "spdxElementId": "SPDXRef-DOCUMENT"
     },
     {
+      "relatedSpdxElement": "SPDXRef-File-panel-bench",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
       "relatedSpdxElement": "SPDXRef-File-sdr_remote_chat",
       "relationshipType": "DESCRIBES",
       "spdxElementId": "SPDXRef-DOCUMENT"
@@ -13326,6 +13399,11 @@
     },
     {
       "relatedSpdxElement": "SPDXRef-File-sdr_remote_relay",
+      "relationshipType": "DESCRIBES",
+      "spdxElementId": "SPDXRef-DOCUMENT"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-File-sdr_remote_surface",
       "relationshipType": "DESCRIBES",
       "spdxElementId": "SPDXRef-DOCUMENT"
     },
@@ -13365,12 +13443,12 @@
       "spdxElementId": "SPDXRef-DOCUMENT"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-client-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-client-2.15.0",
       "relationshipType": "GENERATED_FROM",
       "spdxElementId": "SPDXRef-File-ThetisLink-Client"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-server-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-server-2.15.0",
       "relationshipType": "GENERATED_FROM",
       "spdxElementId": "SPDXRef-File-ThetisLink-Server"
     },
@@ -13380,12 +13458,17 @@
       "spdxElementId": "SPDXRef-File-mcp2221-test"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-chat-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-client-2.15.0",
+      "relationshipType": "GENERATED_FROM",
+      "spdxElementId": "SPDXRef-File-panel-bench"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-chat-2.15.0",
       "relationshipType": "GENERATED_FROM",
       "spdxElementId": "SPDXRef-File-sdr_remote_chat"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.15.0",
       "relationshipType": "GENERATED_FROM",
       "spdxElementId": "SPDXRef-File-sdr_remote_core"
     },
@@ -13395,19 +13478,24 @@
       "spdxElementId": "SPDXRef-File-sdr_remote_layout"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-logic-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-logic-2.15.0",
       "relationshipType": "GENERATED_FROM",
       "spdxElementId": "SPDXRef-File-sdr_remote_logic"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-quic-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-quic-2.15.0",
       "relationshipType": "GENERATED_FROM",
       "spdxElementId": "SPDXRef-File-sdr_remote_quic"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-relay-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-relay-2.15.0",
       "relationshipType": "GENERATED_FROM",
       "spdxElementId": "SPDXRef-File-sdr_remote_relay"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-surface-0.1.0",
+      "relationshipType": "GENERATED_FROM",
+      "spdxElementId": "SPDXRef-File-sdr_remote_surface"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-sdr-remote-theme-0.1.0",
@@ -13425,7 +13513,7 @@
       "spdxElementId": "SPDXRef-File-thetislink-relay"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-android-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-android-2.15.0",
       "relationshipType": "GENERATED_FROM",
       "spdxElementId": "SPDXRef-File-uniffi-bindgen"
     },
@@ -13447,12 +13535,12 @@
     {
       "relatedSpdxElement": "SPDXRef-Package-ab--glyph--rasterizer-0.1.10",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-ab--glyph-0.2.32"
+      "spdxElementId": "SPDXRef-Package-ab--glyph-0.2.33"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-owned--ttf--parser-0.25.1",
+      "relatedSpdxElement": "SPDXRef-Package-owned--ttf--parser-0.25.3",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-ab--glyph-0.2.32"
+      "spdxElementId": "SPDXRef-Package-ab--glyph-0.2.33"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-accesskit--consumer-0.24.3",
@@ -14430,7 +14518,7 @@
       "spdxElementId": "SPDXRef-Package-axum-0.7.9"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.150",
+      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.157",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-axum-0.7.9"
     },
@@ -14795,7 +14883,7 @@
       "spdxElementId": "SPDXRef-Package-cargo--metadata-0.15.4"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.150",
+      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.157",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-cargo--metadata-0.15.4"
     },
@@ -15775,7 +15863,7 @@
       "spdxElementId": "SPDXRef-Package-env--logger-0.11.10"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-ab--glyph-0.2.32",
+      "relatedSpdxElement": "SPDXRef-Package-ab--glyph-0.2.33",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-epaint-0.29.1"
     },
@@ -17465,6 +17553,16 @@
       "spdxElementId": "SPDXRef-Package-image-0.25.10"
     },
     {
+      "relatedSpdxElement": "SPDXRef-Package-zune-core-0.5.4",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-image-0.25.10"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-zune-jpeg-0.5.15",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-image-0.25.10"
+    },
+    {
       "relatedSpdxElement": "SPDXRef-Package-arrayvec-0.7.6",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-immutable-chunkmap-2.1.2"
@@ -17763,6 +17861,11 @@
       "relatedSpdxElement": "SPDXRef-Package-redox--syscall-0.8.0",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-libredox-0.1.17"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-sqlite-wasm-rs-0.7.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-libsqlite3-sys-0.41.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-libc-0.2.186",
@@ -18852,7 +18955,7 @@
     {
       "relatedSpdxElement": "SPDXRef-Package-ttf-parser-0.25.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-owned--ttf--parser-0.25.1"
+      "spdxElementId": "SPDXRef-Package-owned--ttf--parser-0.25.3"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-gio-0.18.4",
@@ -19580,7 +19683,7 @@
       "spdxElementId": "SPDXRef-Package-reqwest-0.12.28"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.150",
+      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.157",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-reqwest-0.12.28"
     },
@@ -19717,37 +19820,32 @@
     {
       "relatedSpdxElement": "SPDXRef-Package-bitflags-2.11.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-rusqlite-0.41.1"
+      "spdxElementId": "SPDXRef-Package-rusqlite-0.44.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-fallible-iterator-0.3.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-rusqlite-0.41.1"
+      "spdxElementId": "SPDXRef-Package-rusqlite-0.44.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-fallible-streaming-iterator-0.1.9",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-rusqlite-0.41.1"
+      "spdxElementId": "SPDXRef-Package-rusqlite-0.44.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-hashlink-0.12.2",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-rusqlite-0.41.1"
+      "spdxElementId": "SPDXRef-Package-rusqlite-0.44.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-libsqlite3-sys-0.39.1",
+      "relatedSpdxElement": "SPDXRef-Package-libsqlite3-sys-0.41.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-rusqlite-0.41.1"
+      "spdxElementId": "SPDXRef-Package-rusqlite-0.44.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-smallvec-1.15.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-rusqlite-0.41.1"
-    },
-    {
-      "relatedSpdxElement": "SPDXRef-Package-sqlite-wasm-rs-0.6.3",
-      "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-rusqlite-0.41.1"
+      "spdxElementId": "SPDXRef-Package-rusqlite-0.44.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-once--cell-1.21.4",
@@ -19795,7 +19893,7 @@
       "spdxElementId": "SPDXRef-Package-rust-i18n-macro-3.1.3"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.150",
+      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.157",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-rust-i18n-macro-3.1.3"
     },
@@ -19860,7 +19958,7 @@
       "spdxElementId": "SPDXRef-Package-rust-i18n-support-3.1.3"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.150",
+      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.157",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-rust-i18n-support-3.1.3"
     },
@@ -20050,7 +20148,7 @@
       "spdxElementId": "SPDXRef-Package-scroll-0.12.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-ab--glyph-0.2.32",
+      "relatedSpdxElement": "SPDXRef-Package-ab--glyph-0.2.33",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-sctk-adwaita-0.10.1"
     },
@@ -20075,304 +20173,329 @@
       "spdxElementId": "SPDXRef-Package-sctk-adwaita-0.10.1"
     },
     {
+      "relatedSpdxElement": "SPDXRef-Package-ab--glyph-0.2.33",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
+    },
+    {
       "relatedSpdxElement": "SPDXRef-Package-android--logger-0.14.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-anyhow-1.0.105",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-chrono-0.4.44",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-log-0.4.30",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-oboe-0.6.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-ringbuf-0.4.8",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-chat-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-chat-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-logic-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-logic-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-relay-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-relay-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-surface-0.1.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-tokio-1.54.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-uniffi-0.28.3",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-android-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-chrono-0.4.44",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-eframe-0.29.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-egui-0.29.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-log-0.4.30",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-reqwest-0.12.28",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-rust-i18n-3.1.3",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-relay-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-relay-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-sdr-remote-theme-0.1.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.150",
+      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.157",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-chat-2.15.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-ab--glyph-0.2.33",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-anyhow-1.0.105",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-chrono-0.4.44",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-cpal-0.15.3",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-eframe-0.29.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-egui-0.29.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-hidapi-2.6.6",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-log-0.4.30",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-mcp2221-hal-0.1.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-mdns-sd-0.19.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-midir-0.10.4",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-open-5.3.5",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-ringbuf-0.4.8",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-rust-i18n-3.1.3",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-rustfft-6.4.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-chat-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-chat-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-sdr-remote-layout-0.1.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-logic-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-logic-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-relay-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-relay-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-surface-0.1.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-sdr-remote-theme-0.1.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-tokio-1.54.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-tracing-0.1.44",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-tracing-appender-0.2.5",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-tracing-subscriber-0.3.23",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-windows-0.58.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-wry-0.54.4",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-client-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-anyhow-1.0.105",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-audiopus-0.3.0-rc.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-base32-0.5.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-cpal-0.15.3",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-hkdf-0.12.4",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-hmac-0.12.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-log-0.4.30",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-num--enum-0.7.6",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-rand-0.8.6",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-rubato-0.14.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-sha2-0.10.9",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-totp-lite-2.0.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-windows-0.58.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-core-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-egui-0.29.1",
@@ -20380,252 +20503,282 @@
       "spdxElementId": "SPDXRef-Package-sdr-remote-layout-0.1.0"
     },
     {
+      "relatedSpdxElement": "SPDXRef-Package-ab--glyph-0.2.33",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.15.0"
+    },
+    {
       "relatedSpdxElement": "SPDXRef-Package-anyhow-1.0.105",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-chrono-0.4.44",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.15.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-epaint--default--fonts-0.29.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-log-0.4.30",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-ringbuf-0.4.8",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-quic-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-quic-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.15.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-surface-0.1.0",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-tokio-1.54.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-logic-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-bytes-1.11.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-log-0.4.30",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-quinn-0.11.9",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-rcgen-0.13.2",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-rustls-0.23.46",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-relay-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-relay-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-tokio-1.54.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-quic-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-futures-util-0.3.32",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-relay-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-relay-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-log-0.4.30",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-relay-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-relay-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-rustls-0.23.46",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-relay-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-relay-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-tokio-1.54.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-relay-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-relay-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-tokio-tungstenite-0.24.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-relay-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-relay-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-anyhow-1.0.105",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-chrono-0.4.44",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-cpal-0.15.3",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-eframe-0.29.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-egui-0.29.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-env--logger-0.11.10",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-futures-util-0.3.32",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-log-0.4.30",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-mcp2221-hal-0.1.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-mdns-sd-0.19.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-qrcode-0.14.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-reqwest-0.12.28",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-ringbuf-0.4.8",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-rust-i18n-3.1.3",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-rustfft-6.4.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-chat-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-chat-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-core-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-sdr-remote-layout-0.1.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-quic-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-quic-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-relay-2.14.3",
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-relay-2.15.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-sdr-remote-theme-0.1.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.150",
+      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.157",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-serde-1.0.228",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-serialport-4.9.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-socket2-0.5.10",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-tokio-1.54.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-tokio-tungstenite-0.24.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-vrx-rs-0.1.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-windows-0.58.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.14.3"
+      "spdxElementId": "SPDXRef-Package-sdr-remote-server-2.15.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-ab--glyph-0.2.33",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-sdr-remote-surface-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-image-0.25.10",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-sdr-remote-surface-0.1.0"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-egui-0.29.1",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-sdr-remote-theme-0.1.0"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-sdr-remote-surface-0.1.0",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-sdr-remote-theme-0.1.0"
     },
@@ -20712,27 +20865,27 @@
     {
       "relatedSpdxElement": "SPDXRef-Package-itoa-1.0.18",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-serde--json-1.0.150"
+      "spdxElementId": "SPDXRef-Package-serde--json-1.0.157"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-memchr-2.8.1",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-serde--json-1.0.150"
+      "spdxElementId": "SPDXRef-Package-serde--json-1.0.157"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-serde--core-1.0.228",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-serde--json-1.0.150"
+      "spdxElementId": "SPDXRef-Package-serde--json-1.0.157"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-serde-1.0.228",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-serde--json-1.0.150"
+      "spdxElementId": "SPDXRef-Package-serde--json-1.0.157"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-zmij-1.0.21",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-serde--json-1.0.150"
+      "spdxElementId": "SPDXRef-Package-serde--json-1.0.157"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-itoa-1.0.18",
@@ -21232,7 +21385,7 @@
     {
       "relatedSpdxElement": "SPDXRef-Package-rsqlite-vfs-0.2.0",
       "relationshipType": "DEPENDS_ON",
-      "spdxElementId": "SPDXRef-Package-sqlite-wasm-rs-0.6.3"
+      "spdxElementId": "SPDXRef-Package-sqlite-wasm-rs-0.7.1"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-new--debug--unreachable-1.0.6",
@@ -21400,12 +21553,12 @@
       "spdxElementId": "SPDXRef-Package-thetislink-chat-0.1.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-rusqlite-0.41.1",
+      "relatedSpdxElement": "SPDXRef-Package-rusqlite-0.44.0",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-thetislink-chat-0.1.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.150",
+      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.157",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-thetislink-chat-0.1.0"
     },
@@ -21460,12 +21613,12 @@
       "spdxElementId": "SPDXRef-Package-thetislink-relay-0.1.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-rusqlite-0.41.1",
+      "relatedSpdxElement": "SPDXRef-Package-rusqlite-0.44.0",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-thetislink-relay-0.1.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.150",
+      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.157",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-thetislink-relay-0.1.0"
     },
@@ -22095,7 +22248,7 @@
       "spdxElementId": "SPDXRef-Package-tracing-subscriber-0.3.23"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.150",
+      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.157",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-tracing-subscriber-0.3.23"
     },
@@ -24405,7 +24558,7 @@
       "spdxElementId": "SPDXRef-Package-wit-component-0.244.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.150",
+      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.157",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-wit-component-0.244.0"
     },
@@ -24465,7 +24618,7 @@
       "spdxElementId": "SPDXRef-Package-wit-parser-0.244.0"
     },
     {
-      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.150",
+      "relatedSpdxElement": "SPDXRef-Package-serde--json-1.0.157",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-wit-parser-0.244.0"
     },
@@ -25143,6 +25296,11 @@
       "relatedSpdxElement": "SPDXRef-Package-syn-2.0.117",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-zerovec-derive-0.11.3"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-zune-core-0.5.4",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-zune-jpeg-0.5.15"
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-proc-macro-crate-3.5.0",

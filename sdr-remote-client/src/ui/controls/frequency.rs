@@ -21,7 +21,7 @@ use super::{ControlContext, RxChannel, UiDensity, UiEvent};
 use crate::ui::helpers::{format_frequency, render_freq_scroll};
 
 /// Available freq-steps in Hz. Order matches `FREQ_STEP_LABELS`.
-pub(crate) const FREQ_STEPS: &[u64] = &[10, 100, 500, 1_000, 10_000];
+pub(crate) const FREQ_STEPS: &[u64] = sdr_remote_logic::radio_function::FREQ_STEPS;
 
 /// Labels for the step-size selector. Must-match `FREQ_STEPS` len.
 pub(crate) const FREQ_STEP_LABELS: &[&str] = &["10 Hz", "100 Hz", "500 Hz", "1 kHz", "10 kHz"];

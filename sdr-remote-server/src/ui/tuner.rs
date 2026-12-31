@@ -2,11 +2,13 @@
 
 use egui::{Color32, RichText};
 
-use crate::tuner::{self, Jc4sTuner};
+use crate::tuner;
 
+/// The tuner window's row. Tune and Abort press the Tune key (`crate::amplitec_b::TuneKey`), as a
+/// client does; until the server is up there is none and they are off.
 pub(super) fn render_tuner_panel(
     ui: &mut egui::Ui,
-    tuner: &Jc4sTuner,
+    tune_key: Option<&crate::amplitec_b::TuneKey>,
     status: &tuner::TunerStatus,
     show_log: &mut bool,
 ) {
@@ -26,7 +28,12 @@ pub(super) fn render_tuner_panel(
         sdr_remote_theme::rule(ui);
 
         // Tune button
-        let can_start = status.connected
+        // The key's own word on whether a tune waits or runs, on any StockCorner: a Yaesu on B tunes
+        // B's, not the one shown here.
+        let busy = tune_key.is_some_and(|key| key.busy());
+        let can_start = tune_key.is_some()
+            && !busy
+            && status.connected
             && (status.state == tuner::TUNER_IDLE
                 || status.state == tuner::TUNER_DONE_OK);
         let (tune_color, tune_text): (Color32, String) = match status.state {
@@ -41,13 +48,17 @@ pub(super) fn render_tuner_panel(
             .fill(tune_color);
         if ui.add_enabled(can_start, btn).clicked() {
             // Safe tune (PA standby/operate) is handled inside the tuner thread
-            tuner.send_command(crate::tuner::TunerCmd::StartTune);
+            if let Some(key) = tune_key {
+                key.press();
+            }
         }
 
         // Abort button
-        let abort_enabled = status.state == tuner::TUNER_TUNING;
+        let abort_enabled = busy;
         if ui.add_enabled(abort_enabled, egui::Button::new(rust_i18n::t!("srv_abort").to_string())).clicked() {
-            tuner.send_command(crate::tuner::TunerCmd::AbortTune);
+            if let Some(key) = tune_key {
+                key.abort();
+            }
         }
 
         // Status text

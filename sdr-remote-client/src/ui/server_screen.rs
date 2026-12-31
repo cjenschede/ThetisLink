@@ -21,14 +21,9 @@ use super::buffer_view::DrawBuffers;
 /// left no trace at all.
 fn rec_source(ui: &mut egui::Ui, exists: bool, audio_on: bool, on: &mut bool, label: &str) {
     if !exists {
-        *on = false;
         return;
     }
-    if !audio_on {
-        // Never leave a tick standing on a channel that cannot deliver: the
-        // Rec button reads these straight out.
-        *on = false;
-    }
+    // The tick stands while its source is not heard; a recording asks for both (`rec_sources`).
     ui.add_enabled_ui(audio_on, |ui| {
         ui.checkbox(on, label)
             .on_disabled_hover_text(rust_i18n::t!("screen_rec_needs_audio").to_string());
@@ -36,6 +31,18 @@ fn rec_source(ui: &mut egui::Ui, exists: bool, audio_on: bool, on: &mut bool, la
 }
 
 impl SdrRemoteApp {
+    /// The device lists the thread brought in since the last frame, in place of the old ones; while it
+    /// is still asking, the window comes back to look in a quarter of a second.
+    pub(super) fn take_device_lists(&mut self, ctx: &egui::Context) {
+        if let Some((inputs, outputs)) = self.device_lists.take() {
+            self.input_devices = inputs;
+            self.output_devices = outputs;
+        }
+        if self.device_lists.asking() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+    }
+
     pub(super) fn render_server_screen(&mut self, ui: &mut egui::Ui) {
         // Repaint at 30fps when connected (live audio levels), slow when idle
         let ms = if self.connected { 33 } else { 500 };
@@ -504,15 +511,9 @@ impl SdrRemoteApp {
             super::config::Fold::Audio,
             RichText::new(rust_i18n::t!("screen_group_audio").to_string()).strong(),
             |ui| {
-            // Audio device selection - refresh device list only when combo opened or first time
-            // Device enumeration (cpal/WASAPI) blocks the UI thread for 50-200ms on Windows,
-            // causing audio hiccups. Only refresh on first render or when user opens the combo.
-            let needs_device_refresh = self.device_refresh_at.is_none();
-            if needs_device_refresh {
-                self.input_devices = crate::audio::list_input_devices();
-                self.output_devices = crate::audio::list_output_devices();
-                self.device_refresh_at = Some(Instant::now());
-            }
+            // The device lists, asked at start and again when a list is opened, on their own thread:
+            // asking the system can take from a tenth of a second to a minute (`device_lists`).
+            self.take_device_lists(ui.ctx());
             ui.horizontal(|ui| {
                 ui.label(rust_i18n::t!("screen_input").to_string());
                 let default_label = rust_i18n::t!("screen_default").to_string();
@@ -538,9 +539,9 @@ impl SdrRemoteApp {
                             }
                         }
                     });
-                // Refresh device list when combo is opened (not every frame)
+                // Asked again when the list is opened (not every frame).
                 if resp.response.clicked() {
-                    self.input_devices = crate::audio::list_input_devices();
+                    self.device_lists.ask(crate::audio::list_devices);
                 }
             });
             ui.horizontal(|ui| {
@@ -568,38 +569,59 @@ impl SdrRemoteApp {
                             }
                         }
                     });
-                // Refresh device list when combo is opened (not every frame)
+                // Asked again when the list is opened (not every frame).
                 if resp.response.clicked() {
-                    self.output_devices = crate::audio::list_output_devices();
+                    self.device_lists.ask(crate::audio::list_devices);
                 }
             });
 
-            // Mic -> TX Profile auto-switch mapping
-            if !self.tx_profiles.is_empty() && !self.input_devices.is_empty() {
+            // Mic -> TX Profile auto-switch mapping, against the radio
+            // software's list in this connection; a choice replaces only the
+            // name of this radio software (`tx_profile_choice`, build 19).
+            if !self.server_tx_profile_names.is_empty() && !self.input_devices.is_empty() {
                 super::helpers::rule(ui);
                 ui.label(rust_i18n::t!("screen_mic_tx_profile_mapping").to_string());
                 let mut changed = false;
                 for dev_name in &self.input_devices {
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(dev_name).size(11.0));
-                        let current = self.mic_profile_map.get(dev_name).cloned().unwrap_or_default();
+                        use sdr_remote_logic::tx_profile_choice::{choose, current};
+                        let list = &self.server_tx_profile_names;
+                        let names = self.mic_profile_map.get(dev_name).cloned().unwrap_or_default();
+                        let here = current(&names, list).cloned().unwrap_or_default();
                         let none_label = rust_i18n::t!("screen_none_paren").to_string();
-                        let display = if current.is_empty() { none_label.clone() } else { current.clone() };
+                        let display = if !here.is_empty() {
+                            here.clone()
+                        } else if !names.is_empty() {
+                            // Names of another radio software only: none here.
+                            rust_i18n::t!("screen_mic_profile_other_software", names = names.join(", ")).to_string()
+                        } else {
+                            none_label.clone()
+                        };
+                        let mut pick: Option<Option<String>> = None;
                         egui::ComboBox::from_id_salt(format!("mic_prof_{}", dev_name))
                             .selected_text(display)
                             .width(150.0)
                             .show_ui(ui, |ui| {
-                                if ui.selectable_label(current.is_empty(), none_label.as_str()).clicked() {
-                                    self.mic_profile_map.remove(dev_name);
-                                    changed = true;
+                                if ui.selectable_label(here.is_empty(), none_label.as_str()).clicked() {
+                                    pick = Some(None);
                                 }
-                                for (_, prof_name) in &self.tx_profiles {
-                                    if ui.selectable_label(current == *prof_name, prof_name).clicked() {
-                                        self.mic_profile_map.insert(dev_name.clone(), prof_name.clone());
-                                        changed = true;
+                                for prof_name in list {
+                                    if ui.selectable_label(here == *prof_name, prof_name).clicked() {
+                                        pick = Some(Some(prof_name.clone()));
                                     }
                                 }
                             });
+                        if let Some(chosen) = pick {
+                            let mut names = names;
+                            choose(&mut names, list, chosen.as_deref());
+                            if names.is_empty() {
+                                self.mic_profile_map.remove(dev_name);
+                            } else {
+                                self.mic_profile_map.insert(dev_name.clone(), names);
+                            }
+                            changed = true;
+                        }
                     });
                 }
                 if changed {
@@ -669,15 +691,9 @@ impl SdrRemoteApp {
         // width ("Yaesu 1: 991A" against "RX1:"), and spaces in a proportional
         // font never lined them up.
         egui::Grid::new("audio_level_bars").num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
-            let (mic_label, mic_level) = if self.yaesu_tx_active || self.yaesu2_tx_active {
-                ("Yaesu Mic:".to_string(), self.yaesu_mic_level)
-            } else if self.ptt && self.thetis_configured {
-                (format!("{} Mic:", self.radio_software_name()), self.capture_level)
-            } else {
-                ("Mic:".to_string(), self.capture_level)
-            };
+            let (mic_label, mic_level) = self.mic_level_now();
             ui.label(mic_label);
-            level_bar(ui, mic_level, "mic");
+            level_bar(ui, mic_level, "mic", self.session_generation_seen);
             // The bar is the end of the chain; this is its start. A microphone
             // that clips before ThetisLink reads fine on the bar.
             if self.mic_input_clip {
@@ -687,42 +703,29 @@ impl SdrRemoteApp {
                 ui.label("");
             }
             ui.end_row();
+            let session = self.session_generation_seen;
             let mut row = |ui: &mut egui::Ui, label: String, level: f32, id: &str| {
                 ui.label(label);
-                level_bar(ui, level, id);
+                level_bar(ui, level, id, session);
                 ui.label("");
                 ui.end_row();
             };
-            if self.thetis_configured {
-                // Only show when RX1 audio is subscribed (rx1_enabled). NOT on
-                // playback_level: concealed audio keeps it > 0, which left RX1 showing.
-                if self.rx1_enabled {
-                    if self.binaural && self.playback_level_bin_r > 0.0 {
-                        row(ui, "RX1 L:".into(), self.playback_level, "rx1");
-                        row(ui, "RX1 R:".into(), self.playback_level_bin_r, "rx1r");
-                    } else {
-                        row(ui, "RX1:".into(), self.playback_level, "rx1");
-                    }
-                }
-                if self.rx2_enabled {
-                    row(ui, "RX2:".into(), self.playback_level_rx2, "rx2");
-                }
-            }
-            // Only show when the Yaesu audio is subscribed (yaesu_enabled), not when
-            // the radio is merely hardware-connected (yaesu_connected). Consistent
-            // name via yaesu_slot_label (same as the detail tab).
-            if self.yaesu_enabled {
-                row(ui, self.yaesu_slot_label(0), self.playback_level_yaesu, "yaesu1");
-            }
-            if self.yaesu2_enabled {
-                row(ui, self.yaesu_slot_label(1), self.playback_level_yaesu2, "yaesu2");
-            }
-            if self.thetis_configured {
-                if self.vrx1_enabled {
-                    row(ui, "VRX1:".into(), self.playback_level_vrx1, "vrx1");
-                }
-                if self.vrx2_enabled {
-                    row(ui, "VRX2:".into(), self.playback_level_vrx2, "vrx2");
+            // Only what this client hears (`audio_level`).
+            use sdr_remote_surface::RadioFunction::*;
+            for (f, label, id) in [
+                (Rx1Level, "RX1:".to_string(), "rx1"),
+                (Rx2Level, "RX2:".to_string(), "rx2"),
+                (Radio1Level, self.yaesu_slot_label(0), "yaesu1"),
+                (Radio2Level, self.yaesu_slot_label(1), "yaesu2"),
+                (Vrx1Level, "VRX1:".to_string(), "vrx1"),
+                (Vrx2Level, "VRX2:".to_string(), "vrx2"),
+            ] {
+                let Some(level) = self.audio_level(f) else { continue };
+                if f == Rx1Level && self.binaural && self.playback_level_bin_r > 0.0 {
+                    row(ui, "RX1 L:".into(), self.playback_level, "rx1");
+                    row(ui, "RX1 R:".into(), self.playback_level_bin_r, "rx1r");
+                } else {
+                    row(ui, label, level, id);
                 }
             }
         });
@@ -851,47 +854,17 @@ impl SdrRemoteApp {
                     .highlight()
                     .clicked()
                 {
-                    let _ = self.cmd_tx.send(Command::StopRecording);
-                    self.recording = false;
+                    self.toggle_recording();
                 }
             } else {
-                let thetis = self.thetis_configured;
-                let both_rx = thetis && self.rx2_present;
-                rec_source(ui, thetis, self.rx1_enabled, &mut self.rec_rx1, "RX1");
-                rec_source(ui, both_rx, self.rx2_enabled, &mut self.rec_rx2, "RX2");
-                rec_source(
-                    ui,
-                    self.yaesu_present_last,
-                    self.yaesu_enabled,
-                    &mut self.rec_yaesu,
-                    rec_yaesu_label.as_str(),
-                );
-                rec_source(
-                    ui,
-                    self.yaesu2_present_last,
-                    self.yaesu2_enabled,
-                    &mut self.rec_yaesu2,
-                    rec_yaesu2_label.as_str(),
-                );
-                rec_source(ui, thetis, self.vrx1_enabled, &mut self.rec_vrx1, "VRX1");
-                rec_source(ui, both_rx, self.vrx2_enabled, &mut self.rec_vrx2, "VRX2");
-                let any = self.rec_rx1 || self.rec_rx2 || self.rec_yaesu
-                    || self.rec_yaesu2 || self.rec_vrx1 || self.rec_vrx2;
-                if ui.add_enabled(any, egui::Button::new("Rec")).clicked() {
-                    let path = std::env::current_exe()
-                        .ok()
-                        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-                        .unwrap_or_default();
-                    let _ = self.cmd_tx.send(Command::StartRecording {
-                        rx1: self.rec_rx1,
-                        rx2: self.rec_rx2,
-                        yaesu: self.rec_yaesu,
-                        yaesu2: self.rec_yaesu2,
-                        vrx1: self.rec_vrx1,
-                        vrx2: self.rec_vrx2,
-                        path: path.to_string_lossy().to_string(),
-                    });
-                    self.recording = true;
+                for (source, label) in
+                    ["RX1", "RX2", rec_yaesu_label.as_str(), rec_yaesu2_label.as_str(), "VRX1", "VRX2"].into_iter().enumerate()
+                {
+                    let (exists, audio_on) = self.rec_source_state(source);
+                    rec_source(ui, exists, audio_on, self.rec_tick(source), label);
+                }
+                if ui.add_enabled(self.record_usable(), egui::Button::new("Rec")).clicked() {
+                    self.toggle_recording();
                 }
                 // Play, and - when the last Start wrote more than one file -
                 // which of them. Without the picker the button silently meant
@@ -912,33 +885,23 @@ impl SdrRemoteApp {
                         // Changing the selection mid-playback would leave the
                         // button offering to stop something else.
                         if changed && self.playing {
-                            let _ = self.cmd_tx.send(Command::StopPlayback);
-                            self.playing = false;
+                            self.toggle_playback();
                         }
                     }
-                    let wav_paths: Vec<String> = self
-                        .last_recorded
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, _)| self.play_ticked.get(*i).copied().unwrap_or(false))
-                        .map(|(_, (_, path))| path.clone())
-                        .collect();
                     if !self.playing {
                         if ui
                             .add_enabled(
-                                !wav_paths.is_empty(),
+                                self.play_usable(),
                                 egui::Button::new(rust_i18n::t!("screen_play_icon").to_string()),
                             )
                             .on_disabled_hover_text(rust_i18n::t!("screen_play_none_ticked").to_string())
                             .clicked()
                         {
-                            let _ = self.cmd_tx.send(Command::PlayRecording { paths: wav_paths });
-                            self.playing = true;
+                            self.toggle_playback();
                         }
                     } else {
                         if ui.button(rust_i18n::t!("screen_stop_icon").to_string()).clicked() {
-                            let _ = self.cmd_tx.send(Command::StopPlayback);
-                            self.playing = false;
+                            self.toggle_playback();
                         }
                     }
                     // Play volume: scales the WAV playback (speaker + TX-inject).
@@ -1370,5 +1333,53 @@ impl SdrRemoteApp {
                 }
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod device_list_tests {
+    use crate::ui::radio_function_record::{app, settings_file};
+
+    /// The lists come from the thread into the settings once it answers, the old ones kept until then;
+    /// the drawing itself never asks the system. Twice.
+    #[test]
+    fn the_device_lists_come_from_their_own_thread() {
+        let file = settings_file();
+        let (mut app, _cmd) = app(&file);
+        let ctx = egui::Context::default();
+        for pass in 0..2 {
+            let (go, wait) = std::sync::mpsc::channel::<()>();
+            let name = format!("mic {pass}");
+            let answer = (vec![name.clone()], vec![format!("speaker {pass}")]);
+            assert!(app.device_lists.ask(move || {
+                wait.recv().ok();
+                answer
+            }), "pass {pass}: asked");
+            app.take_device_lists(&ctx);
+            let before = if pass == 0 { Vec::new() } else { vec!["mic 0".to_string()] };
+            assert_eq!(app.input_devices, before, "pass {pass}: the old list until the answer");
+            go.send(()).unwrap();
+            for _ in 0..500 {
+                app.take_device_lists(&ctx);
+                if app.input_devices == [name.clone()] {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert_eq!(app.input_devices, [name], "pass {pass}: the inputs in");
+            assert_eq!(app.output_devices, [format!("speaker {pass}")], "pass {pass}: the outputs in");
+            while app.device_lists.asking() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+        let code = |src: &str| sdr_remote_core::source_text::without_line_comments(&sdr_remote_core::source_text::production_code(src));
+        let (ui, start) = (code(include_str!("server_screen.rs")), code(include_str!("app_state.rs")));
+        for (file, code) in [("server_screen.rs", &ui), ("app_state.rs", &start)] {
+            assert_eq!(code.matches("list_input_devices(").count() + code.matches("list_output_devices(").count(), 0, "{file}: no list asked on the drawing's thread");
+            assert_eq!(code.matches("list_devices()").count(), 0, "{file}: nor both at once");
+        }
+        // Asked at the start (behind `cfg!(test)`, so only the text shows it) and when either list opens.
+        assert_eq!(start.matches("device_lists.ask(crate::audio::list_devices);").count(), 1, "asked at the start");
+        assert_eq!(ui.matches("self.device_lists.ask(crate::audio::list_devices);").count(), 2, "and when the inputs or the outputs open");
     }
 }

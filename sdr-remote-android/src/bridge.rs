@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use log::{info, warn};
 use tokio::sync::{mpsc, watch};
@@ -16,6 +16,12 @@ use sdr_remote_logic::ptt_intent::{
 };
 use sdr_remote_logic::engine::ClientEngine;
 use sdr_remote_logic::state::RadioState;
+
+/// Whether a USB device is a panel ThetisLink works, by its ids: the app asks for permission only
+/// for those.
+pub fn is_panel_device(vendor: u16, product: u16) -> bool {
+    crate::panels::is_panel(vendor, product)
+}
 
 /// Namespace function: returns shared version string (with build number in dev)
 pub fn version() -> String {
@@ -74,15 +80,21 @@ pub fn filter_width_label(mode: u8, low_hz: i32, high_hz: i32) -> String {
     sdr_remote_logic::filter_width::width_label(mode, low_hz, high_hz)
 }
 
+/// The band a frequency is on, `None` outside every band: the one table of the desktop and the
+/// server (`band_plan`), for the app's waterfall contrast per band.
+pub fn band_of(hz: u64) -> Option<String> {
+    sdr_remote_core::band_plan::band_of(hz).map(String::from)
+}
+
 /// The S reading for a level in dBm (build 218).
 pub fn s_meter_text(dbm: f32) -> String {
     sdr_remote_core::s_meter::text(dbm)
 }
 
 /// Where a level in dBm sits on the S-meter bar, 0 to 1: the desktop's scale
-/// (`dbm_to_display`), so the bar stands where the desktop has it (build 219).
+/// (`s_meter::scale`), so the bar stands where the desktop has it (build 219).
 pub fn s_meter_fraction(dbm: f32) -> f32 {
-    f32::from(sdr_remote_core::dbm_to_display(dbm)) / 228.0
+    sdr_remote_core::s_meter::scale::share_of_dbm(dbm)
 }
 
 /// The TX gain slider in dB (Thetis and the Yaesu radios), the desktop's: its
@@ -354,72 +366,99 @@ impl PhonePtt {
         Self { inner: Mutex::new(LogicPhonePtt::new()) }
     }
 
+    /// Also after a thread fell over while it held the lock: a PTT has to be able to go off.
+    fn lock(&self) -> std::sync::MutexGuard<'_, LogicPhonePtt> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// One source, pressed or let go. Pressing releases the other transmitters - the
     /// phone keys one at a time, and here that is a rule.
     pub fn set(&self, target: PttTarget, source: PttSource, held: bool) {
-        self.inner.lock().unwrap().set(target.to_logic(), source.to_logic(), held);
+        self.lock().set(target.to_logic(), source.to_logic(), held);
     }
 
     pub fn want_tx(&self, target: PttTarget) -> bool {
-        self.inner.lock().unwrap().want_tx(target.to_logic())
+        self.lock().want_tx(target.to_logic())
     }
 
     /// Which transmitter is the operator asking for? At most one.
     pub fn asking(&self) -> Option<PttTarget> {
-        self.inner.lock().unwrap().asking().map(PttTarget::from_logic)
+        self.lock().asking().map(PttTarget::from_logic)
     }
 
     pub fn refused(&self) {
-        self.inner.lock().unwrap().refused();
+        self.lock().refused();
     }
 
     pub fn busy(&self, target: PttTarget) {
-        self.inner.lock().unwrap().busy(target.to_logic());
+        self.lock().busy(target.to_logic());
     }
 
     pub fn disconnected(&self) {
-        self.inner.lock().unwrap().disconnected();
+        self.lock().disconnected();
     }
 
     pub fn radio_left_tx(&self, target: PttTarget) {
-        self.inner.lock().unwrap().radio_left_tx(target.to_logic());
+        self.lock().radio_left_tx(target.to_logic());
     }
 
     /// The operator switches the on-screen button off: everything on that transmitter
     /// ends, including a Bluetooth button that is still held. That is the way out when
     /// it jams.
     pub fn operator_stop(&self, target: PttTarget) {
-        self.inner.lock().unwrap().operator_stop(target.to_logic());
+        self.lock().operator_stop(target.to_logic());
     }
 
     /// The screen is gone - locked or in the background. Only the sources that die
     /// with the screen; the Bluetooth button stays.
     pub fn screen_gone(&self) {
-        self.inner.lock().unwrap().screen_gone();
+        self.lock().screen_gone();
     }
 
     /// The Bluetooth button is no longer holding anything. Every link event
     /// reports this, and it is unconditional - see PhonePtt::bluetooth_gone.
     pub fn bluetooth_gone(&self) {
-        self.inner.lock().unwrap().bluetooth_gone();
+        self.lock().bluetooth_gone();
     }
 
     /// Hold to transmit, or one press on and the next off. Compose re-applies
     /// this on every redraw, so setting it to what it already is changes nothing.
     pub fn set_toggle_mode(&self, toggle: bool) {
-        self.inner.lock().unwrap().set_toggle_mode(toggle);
+        self.lock().set_toggle_mode(toggle);
     }
 
     /// A control went down. What that means - latch, or hold - is decided here
     /// and not by the button.
     pub fn down(&self, target: PttTarget, source: PttSource) {
-        self.inner.lock().unwrap().down(target.to_logic(), source.to_logic());
+        self.lock().down(target.to_logic(), source.to_logic());
     }
 
     /// A control came up.
     pub fn up(&self, target: PttTarget, source: PttSource) {
-        self.inner.lock().unwrap().up(target.to_logic(), source.to_logic());
+        self.lock().up(target.to_logic(), source.to_logic());
     }
+
+    /// A panel key on a PTT, in the panel's own mode (`PhonePtt::surface`); from the panels, not
+    /// from Kotlin.
+    pub(crate) fn surface(&self, target: LogicPttTarget, down: bool, available: bool, toggle: bool) {
+        self.lock().surface(target, down, available, toggle);
+    }
+
+    /// What a panel key holds goes: the panels' way out (`PhonePtt::surface_gone`).
+    pub(crate) fn surface_gone(&self) {
+        self.lock().surface_gone();
+    }
+
+    /// Which transmitters a panel key holds: the SDR, radio 1, radio 2.
+    pub(crate) fn surface_held(&self) -> [bool; 3] {
+        self.lock().surface_held()
+    }
+}
+
+/// A tuning step of a panel's knob the settings offer.
+pub struct BridgeEncoderStep {
+    pub hz: u64,
+    pub label: String,
 }
 
 /// DX cluster spot exposed to Kotlin via uniffi.
@@ -646,6 +685,10 @@ pub struct BridgeRadioState {
     pub power_on: bool,
     pub tx_profile: u8,
     pub nr_level: u8,
+    /// What the NR button says and the step a press goes to: the steps of the
+    /// radio software (`nr_steps`).
+    pub nr_text: String,
+    pub nr_next: u8,
     pub anf_on: bool,
     pub nb_level: u8,
     pub diversity_enabled: bool,
@@ -692,6 +735,9 @@ pub struct BridgeRadioState {
     pub path_hint: String,
     pub path_coupling: bool,
     pub other_tx: bool,
+    /// The radio software transmits, whoever keyed it (`RadioState::radio_transmits`): a TUNE or a
+    /// MOX at the radio PC too.
+    pub radio_transmits: bool,
     /// The Thetis meter carries watts now - what the meter chooses its scale
     /// on, not the phone's own PTT (`RadioState::smeter_tx`, build 169).
     pub smeter_tx: bool,
@@ -738,6 +784,15 @@ pub struct BridgeRadioState {
     pub amplitec_connected: bool,
     pub amplitec_switch_a: u8,
     pub amplitec_switch_b: u8,
+    /// The Yaesu on port B transmits, as the server says: port B does not switch.
+    pub amplitec_b_on_air: bool,
+    /// Whose PTT shows "Tune": 0 Thetis, 1 Yaesu 1, 2 Yaesu 2 (`TunerShows::tune_ptt`).
+    pub tune_ptt: Option<u8>,
+    /// Where the StockCorner's Tune key goes (`sdr_remote_logic::tune_key_at`): by the SDR, by
+    /// Yaesu 1, by Yaesu 2 (the one on Amplitec port B, when B's antenna has one).
+    pub tune_key_sdr: bool,
+    pub tune_key_yaesu1: bool,
+    pub tune_key_yaesu2: bool,
     pub amplitec_labels: String,
     // Tuner
     pub tuner_connected: bool,
@@ -751,6 +806,7 @@ pub struct BridgeRadioState {
     pub spe_band: u8,
     pub spe_ptt: bool,
     pub spe_power_w: u16,
+    pub spe_held_power_w: u16,
     pub spe_swr_x10: u16,
     pub spe_temp: u8,
     pub spe_warning: u8,
@@ -772,6 +828,7 @@ pub struct BridgeRadioState {
     pub rf2k_voltage_x10: u16,
     pub rf2k_current_x10: u16,
     pub rf2k_forward_w: u16,
+    pub rf2k_held_power_w: u16,
     pub rf2k_reflected_w: u16,
     pub rf2k_swr_x100: u16,
     pub rf2k_max_forward_w: u16,
@@ -987,6 +1044,8 @@ impl From<RadioState> for BridgeRadioState {
             power_on: s.power_on,
             tx_profile: s.tx_profile,
             nr_level: s.nr_level,
+            nr_text: sdr_remote_logic::nr_steps::button_text(s.nr_level, s.radio_is_hpsdr_rs).to_string(),
+            nr_next: sdr_remote_logic::nr_steps::next(s.nr_level, s.radio_is_hpsdr_rs),
             anf_on: s.anf_on,
             nb_level: s.nb_level,
             diversity_enabled: s.diversity_enabled,
@@ -1014,6 +1073,7 @@ impl From<RadioState> for BridgeRadioState {
             path_hint: s.path.map(|k| sdr_remote_logic::path_name::hint(k, sdr_remote_logic::i18n::Lang::En)).unwrap_or_default(),
             path_coupling: s.path == Some(sdr_remote_core::path::PathKind::RelayCoupling),
             other_tx: s.other_tx,
+            radio_transmits: s.radio_transmits(),
             smeter_tx: s.smeter_tx,
             auto_ref_paused: s.auto_ref_paused,
             filter_low_hz: s.filter_low_hz,
@@ -1059,6 +1119,11 @@ impl From<RadioState> for BridgeRadioState {
             amplitec_connected: s.amplitec_connected,
             amplitec_switch_a: s.amplitec_switch_a,
             amplitec_switch_b: s.amplitec_switch_b,
+            amplitec_b_on_air: s.amplitec_b_on_air,
+            tune_ptt: s.tune_ptt,
+            tune_key_sdr: sdr_remote_logic::tune_key_at::tune_key_at(s.tuner_can_tune, s.tuner_connected, s.tune_at).sdr,
+            tune_key_yaesu1: sdr_remote_logic::tune_key_at::tune_key_at(s.tuner_can_tune, s.tuner_connected, s.tune_at).yaesu1,
+            tune_key_yaesu2: sdr_remote_logic::tune_key_at::tune_key_at(s.tuner_can_tune, s.tuner_connected, s.tune_at).yaesu2,
             amplitec_labels: s.amplitec_labels,
             tuner_connected: s.tuner_connected,
             tuner_state: s.tuner_state,
@@ -1081,6 +1146,7 @@ impl From<RadioState> for BridgeRadioState {
             spe_band: s.spe_band,
             spe_ptt: s.spe_ptt,
             spe_power_w: s.spe_power_w,
+            spe_held_power_w: s.spe_held_power_w,
             spe_swr_x10: s.spe_swr_x10,
             spe_temp: s.spe_temp,
             spe_warning: s.spe_warning,
@@ -1101,6 +1167,7 @@ impl From<RadioState> for BridgeRadioState {
             rf2k_voltage_x10: s.rf2k_voltage_x10,
             rf2k_current_x10: s.rf2k_current_x10,
             rf2k_forward_w: s.rf2k_forward_w,
+            rf2k_held_power_w: s.rf2k_held_power_w,
             rf2k_reflected_w: s.rf2k_reflected_w,
             rf2k_swr_x100: s.rf2k_swr_x100,
             rf2k_max_forward_w: s.rf2k_max_forward_w,
@@ -1280,7 +1347,16 @@ pub struct SdrBridge {
     /// The Thetis TUNE button with its PA bypass (2.13.3 build 4). Here and not
     /// in Compose: a screen that left the composition took the PA's memory with
     /// it, so after a dropped link the PA stayed in standby.
-    thetis_tune: Mutex<sdr_remote_logic::tune_button::TuneButton>,
+    thetis_tune: Arc<Mutex<sdr_remote_logic::tune_button::TuneButton>>,
+    /// What a panel on the phone reads that the phone holds by its own rules (`held_fields`), and
+    /// the last value its screens sent of what only it knows (`PhoneLocal`); both taken by the
+    /// panels' frame (`panels`), and set where a command goes out (`phone_send`).
+    panel_held: Arc<PanelHeldFields>,
+    panel_local: Arc<Mutex<sdr_remote_logic::radio_fields::PhoneLocal>>,
+    /// The panels on USB, from `panels_start` on, and what the app set for them (kept for a start
+    /// after it was set).
+    panels: Mutex<Option<Arc<crate::panels::Panels>>>,
+    panel_settings: crate::panels::PanelSettings,
     /// Keeps the relay monitor alive for as long as the bridge exists (it runs
     /// on a thread of its own), and passes the phone's network events on to it.
     /// `None` in direct mode.
@@ -1415,7 +1491,11 @@ impl SdrBridge {
             ui_language: Mutex::new("en".to_string()),
             measurement_log: Mutex::new(crate::logging::MeasurementLogFollower::default()),
             live_buffers: Mutex::new(Default::default()),
-            thetis_tune: Mutex::new(Default::default()),
+            thetis_tune: Arc::default(),
+            panel_local: Arc::default(),
+            panels: Mutex::new(None),
+            panel_settings: crate::panels::PanelSettings::default(),
+            panel_held: Arc::default(),
             relay_monitor: Mutex::new(relay_monitor),
             relay_status,
             chat_relay_url: if relay_active {
@@ -1440,9 +1520,122 @@ impl SdrBridge {
     /// The app calls it once at startup with the language Android resolved
     /// `strings.xml` to, so this side cannot drift from the strings around it.
     pub fn set_language(&self, lang: String) {
-        *self.ui_language.lock().unwrap() = sdr_remote_logic::i18n::Lang::from_code(&lang)
-            .code()
-            .to_string();
+        let lang = sdr_remote_logic::i18n::Lang::from_code(&lang);
+        *self.ui_language.lock().unwrap() = lang.code().to_string();
+        if let Some(p) = self.panels() {
+            p.set_language(lang);
+        }
+    }
+
+    /// The panels start: from now on a panel the app finds is worked (`panel_attached`). `ptt` is
+    /// the app's own, so every way out of a transmission it has also ends what a panel key holds;
+    /// `listener` is told when that changed. A second call changes nothing.
+    pub fn panels_start(&self, ptt: Arc<PhonePtt>, listener: Box<dyn crate::panels::PanelListener>) {
+        // A setting set while the panels start is either read by their start or given to them.
+        self.panel_settings.starting(|settings| {
+            let mut panels = self.panels.lock().unwrap();
+            if panels.is_some() {
+                return;
+            }
+            let shared = crate::panels::PanelShared {
+                tx: self.cmd_tx.clone(),
+                state: self.state_rx.lock().unwrap().clone(),
+                held: Arc::clone(&self.panel_held),
+                local: Arc::clone(&self.panel_local),
+                tune: Arc::clone(&self.thetis_tune),
+                without_controls: settings.without_controls(),
+            };
+            let lang = sdr_remote_logic::i18n::Lang::from_code(&self.ui_language.lock().unwrap());
+            let started = crate::panels::Panels::start(shared, ptt, listener, lang);
+            settings.start(&started);
+            *panels = Some(Arc::new(started));
+        })
+    }
+
+    /// The panel file (the desktop's `thetislink-surfaces.conf`): what it says that cannot be read,
+    /// line by line, empty when all of it can.
+    pub fn set_panel_config(&self, text: String) -> Vec<String> {
+        let (config, problems) = sdr_remote_surface::mapping::SurfaceConfig::parse(&text);
+        log::info!("Panels: panel file of {} lines, {} mappings, {} lines not read", text.lines().count(), config.mappings.len(), problems.len());
+        self.with_panel_settings(|settings, running| settings.set_config(config, running));
+        problems
+    }
+
+    /// A setting of the panels: kept, and given to running panels, as one step against their start
+    /// (`PanelSettings::set_with`, `starting`), so none is kept after the start read the settings
+    /// and before the panels could be told.
+    fn with_panel_settings<R>(&self, set: impl FnOnce(&crate::panels::PanelSettings, Option<&dyn crate::panels::PanelOrders>) -> R) -> R {
+        self.panel_settings.set_with(|| self.panels(), set)
+    }
+
+    /// The panels, out of their lock at once: no call into them holds it, so none waits on another.
+    fn panels(&self) -> Option<Arc<crate::panels::Panels>> {
+        self.panels.lock().unwrap().clone()
+    }
+
+    /// Whether the app should open this USB device for the panels: one ThetisLink works, with a
+    /// serial that can be stored, not open already. Asked before it is opened; the answer of
+    /// `panel_attached` is the one that counts.
+    pub fn panel_wanted(&self, vendor: u16, product: u16, serial: String) -> bool {
+        self.panels().is_some_and(|p| p.wanted(vendor, product, &serial))
+    }
+
+    /// A USB device the app found and opened, with its link: true when it is a panel that is now
+    /// worked; false and the app lets it go.
+    pub fn panel_attached(&self, vendor: u16, product: u16, serial: String, path: String, link: Box<dyn crate::panels::PanelUsbLink>) -> bool {
+        // Outside the lock: starting a module waits for its handshake, seconds at worst, and the
+        // app's main thread asks the panels too.
+        match self.panels() {
+            Some(p) => p.attached(vendor, product, serial, path, link),
+            None => {
+                link.close();
+                false
+            }
+        }
+    }
+
+    /// A USB device went (`USB_DEVICE_DETACHED`), by its path.
+    pub fn panel_detached(&self, path: String) {
+        if let Some(p) = self.panels() {
+            p.detached(&path);
+        }
+    }
+
+    /// The tuning steps of a click of a panel's knob the settings offer, in Hz, with their words.
+    pub fn panel_encoder_steps(&self) -> Vec<BridgeEncoderStep> {
+        sdr_remote_logic::radio_function::ENCODER_STEPS
+            .iter()
+            .map(|&hz| BridgeEncoderStep { hz, label: sdr_remote_logic::radio_function::encoder_step_label(hz) })
+            .collect()
+    }
+
+    /// The tuning step of a click of a panel's knob now, in Hz.
+    pub fn panel_encoder_step(&self) -> u64 {
+        self.panel_settings.encoder_step()
+    }
+
+    /// The tuning step of a click of a panel's knob, one of `panel_encoder_steps`; another is not
+    /// taken and the step stays. The panels take it at once and at their next start.
+    pub fn set_panel_encoder_step(&self, hz: u64) -> bool {
+        self.with_panel_settings(|settings, running| settings.set_encoder_step(hz, running))
+    }
+
+    /// Where the app keeps its copy of the pictures for the panels' keys: in `home`, its own files.
+    /// The folder to copy them into; the panels read it from then on.
+    pub fn set_panel_icon_home(&self, home: String) -> String {
+        let dir = self.with_panel_settings(|settings, running| settings.set_icon_home(std::path::Path::new(&home), running));
+        dir.to_string_lossy().into_owned()
+    }
+
+    /// Whether a file of a folder the user chose is copied as a picture for a key: the reader's own
+    /// rule (`panel_icons::is_icon_file`).
+    pub fn panel_icon_wanted(&self, name: String, size: u64) -> bool {
+        sdr_remote_logic::panel_icons::is_icon_file(&name, size)
+    }
+
+    /// A screen without the controls of a PTT is up (the setup wizard): a panel key only lets go.
+    pub fn set_panel_screen_without_controls(&self, shown: bool) {
+        self.with_panel_settings(|settings, running| settings.set_without_controls(shown, running));
     }
 
     pub fn connect(&self, addr: String, password: String) {
@@ -1461,7 +1654,7 @@ impl SdrBridge {
     }
 
     pub fn set_ptt(&self, active: bool) {
-        let _ = self.cmd_tx.send(Command::SetPtt(active));
+        self.send_shown(Command::SetPtt(active));
     }
 
     /// Hand the beep settings to the engine.
@@ -1577,12 +1770,12 @@ impl SdrBridge {
     /// (ZZLA) and of the master. This is how Thetis audio is silenced while a Yaesu
     /// is being listened to: the master would silence the Yaesu along with it.
     pub fn set_vfo_a_volume(&self, volume: f32) {
-        let _ = self.cmd_tx.send(Command::SetVfoAVolume(volume));
+        self.send_shown(Command::SetVfoAVolume(volume));
     }
 
     /// Local RX2 playback volume, counterpart of `set_vfo_a_volume`.
     pub fn set_vfo_b_volume(&self, volume: f32) {
-        let _ = self.cmd_tx.send(Command::SetVfoBVolume(volume));
+        self.send_shown(Command::SetVfoBVolume(volume));
     }
 
     pub fn set_local_volume(&self, volume: f32) {
@@ -1590,15 +1783,15 @@ impl SdrBridge {
     }
 
     pub fn set_tx_gain(&self, gain: f32) {
-        let _ = self.cmd_tx.send(Command::SetTxGain(gain));
+        self.send_shown(Command::SetTxGain(gain));
     }
 
     pub fn set_frequency(&self, hz: u64) {
-        let _ = self.cmd_tx.send(Command::SetFrequency(hz));
+        self.send_shown(Command::SetFrequency(hz));
     }
 
     pub fn set_mode(&self, mode: u8) {
-        let _ = self.cmd_tx.send(Command::SetMode(mode));
+        self.send_shown(Command::SetMode(mode));
     }
 
     pub fn set_agc_enabled(&self, enabled: bool) {
@@ -1612,8 +1805,10 @@ impl SdrBridge {
     /// no test harness, and the unsubscribe has to travel through the engine's
     /// send path so it is replayed after a network switch. A saving a reconnect
     /// silently undoes is not a saving.
+    /// Through the one way out, so the panels' Yaesu audio keys show what the app listens to
+    /// (`PhoneLocal::yaesu_listening`).
     pub fn set_yaesu_is_listening_radio(&self, on: bool) {
-        let _ = self.cmd_tx.send(Command::SetYaesuIsListeningRadio(on));
+        self.send_shown(Command::SetYaesuIsListeningRadio(on));
     }
 
     /// The "Start Thetis automatically" option; the engine decides and
@@ -1624,12 +1819,40 @@ impl SdrBridge {
 
     pub fn set_control(&self, control_id: u8, value: u16) {
         if let Some(id) = ControlId::from_u8(control_id) {
-            let _ = self.cmd_tx.send(Command::SetControl(id, value));
+            self.send_control(id, value);
         }
     }
 
+    /// Every command the phone sends whose value a panel reads back goes here, from a screen and
+    /// from a panel alike: the hold it opens and the value it carries are taken before it goes
+    /// (`phone_send`).
+    fn send_shown(&self, command: Command) -> bool {
+        self.send_shown_from(|_| command)
+    }
+
+    /// `send_shown` with a command made from what the phone holds, under the same locks.
+    fn send_shown_from(&self, make: impl FnOnce(&mut sdr_remote_logic::radio_fields::PhoneLocal) -> Command) -> bool {
+        // Also after the panels' thread fell over while it held them: a PTT has to be able to go off.
+        let mut held = self.panel_held.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut local = self.panel_local.lock().unwrap_or_else(|e| e.into_inner());
+        let command = make(&mut local);
+        phone_send(&self.cmd_tx, &mut held, &mut local, command)
+    }
+
+    /// Every control the phone sends goes here: a control of the TCI window's list opens it, a filter
+    /// edge or a Yaesu's control their own hold, so the server's echo of an older value does not undo
+    /// the change (`tci_window`, `held_fields`, as on the desktop).
+    fn send_control(&self, id: ControlId, value: u16) {
+        self.send_shown(Command::SetControl(id, value));
+    }
+
+    /// The app's screen asks for RX1's spectrum, or no longer: what goes is its wish or a panel's
+    /// (`PhoneLocal::spectrum_wanted`), decided under the locks the panels send with.
     pub fn enable_spectrum(&self, enabled: bool) {
-        let _ = self.cmd_tx.send(Command::EnableSpectrum(enabled));
+        self.send_shown_from(|local| {
+            local.spectrum_app = enabled;
+            Command::EnableSpectrum(local.spectrum_wanted())
+        });
     }
 
     pub fn set_spectrum_fps(&self, fps: u8) {
@@ -1638,16 +1861,43 @@ impl SdrBridge {
 
     pub fn set_spectrum_max_bins(&self, bins: u16) {
         let _ = self.cmd_tx.send(Command::SetSpectrumMaxBins(bins));
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::Rx2SpectrumMaxBins, bins));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::Rx2SpectrumMaxBins, bins);
     }
 
+    /// Through the one way out, so the panels step on from the zoom the screen set
+    /// (`PhoneLocal::spectrum_zoom`).
     pub fn set_spectrum_zoom(&self, zoom: f32) {
-        let _ = self.cmd_tx.send(Command::SetSpectrumZoom(zoom));
+        self.send_shown(Command::SetSpectrumZoom(zoom));
+    }
+
+    /// RX1's spectrum view as the app changed it itself, at its start and at each change, so a
+    /// panel steps on from what the screen shows; `None` is a value the app did not change, and
+    /// `ref_by_auto` says its automatic reference is on (`told_view`). Not sent anywhere: the app
+    /// sends zoom and pan itself.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_phone_view(
+        &self,
+        zoom: Option<f32>,
+        pan: Option<f32>,
+        ref_db: Option<f32>,
+        range_db: Option<f32>,
+        contrast: Option<f32>,
+        auto_ref: Option<bool>,
+        allow_zoom_below_2x: Option<bool>,
+        ref_by_auto: bool,
+    ) {
+        let mut local = self.panel_local.lock().unwrap_or_else(|e| e.into_inner());
+        sdr_remote_logic::radio_fields::told_view(&mut local, zoom, pan, ref_db, range_db, contrast, auto_ref, allow_zoom_below_2x, ref_by_auto);
+    }
+
+    /// The app's tab up now and the radio its Yaesu tab shows: the panels' window keys show it.
+    pub fn set_phone_screen(&self, screen: sdr_remote_logic::radio_fields::PhoneScreen, radio: u8) {
+        self.panel_local.lock().unwrap_or_else(|e| e.into_inner()).screen = sdr_remote_logic::radio_fields::PhoneShows { screen, radio };
     }
 
     pub fn set_spectrum_pan(&self, pan: f32) {
-        let _ = self.cmd_tx.send(Command::SetSpectrumPan(pan));
+        self.send_shown(Command::SetSpectrumPan(pan));
     }
 
     pub fn set_amplitec_switch_a(&self, pos: u8) {
@@ -1828,19 +2078,19 @@ impl SdrBridge {
 
     // Yaesu FT-991A
     pub fn yaesu_enable(&self, on: bool) {
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::YaesuEnable, on as u16));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::YaesuEnable, on as u16);
     }
 
     /// Yaesu radio power on/off (CAT PS). Only meaningful on the 991A (PS0 = standby,
     /// USB stays up -> remote on again); the FTX-1 really switches off -> label only in the UI.
     pub fn yaesu_power_on_off(&self, on: bool) {
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::YaesuPowerOnOff, on as u16));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::YaesuPowerOnOff, on as u16);
     }
     pub fn yaesu2_power_on_off(&self, on: bool) {
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::Yaesu2PowerOnOff, on as u16));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::Yaesu2PowerOnOff, on as u16);
     }
 
     /// The server's copy of the memories (value 1), as the desktop asks: the
@@ -1849,26 +2099,26 @@ impl SdrBridge {
     /// server refused the PTT. A server
     /// without a copy still reads the radio.
     pub fn yaesu_read_memories(&self) {
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::YaesuReadMemories, 1));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::YaesuReadMemories, 1);
     }
 
     pub fn yaesu_ptt(&self, on: bool) {
-        let _ = self.cmd_tx.send(Command::SetYaesuPtt(on));
+        self.send_shown(Command::SetYaesuPtt(on));
     }
 
     pub fn yaesu_volume(&self, vol: f32) {
-        let _ = self.cmd_tx.send(Command::SetYaesuVolume(vol));
+        self.send_shown(Command::SetYaesuVolume(vol));
     }
 
     pub fn yaesu_select_vfo(&self, vfo: u8) {
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::YaesuSelectVfo, vfo as u16));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::YaesuSelectVfo, vfo as u16);
     }
 
     pub fn yaesu_recall_memory(&self, channel: u16) {
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::YaesuRecallMemory, channel));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::YaesuRecallMemory, channel);
     }
 
     pub fn yaesu_freq(&self, hz: u64) {
@@ -1876,12 +2126,12 @@ impl SdrBridge {
     }
 
     pub fn yaesu_mode(&self, mode: u8) {
-        let _ = self.cmd_tx.send(Command::SetYaesuMode(mode));
+        self.send_shown(Command::SetYaesuMode(mode));
     }
 
     pub fn yaesu_button(&self, button_id: u16) {
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::YaesuButton, button_id));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::YaesuButton, button_id);
     }
 
     pub fn yaesu_tx_gain(&self, gain: f32) {
@@ -1920,37 +2170,37 @@ impl SdrBridge {
     /// Typed DSP/function control for a slot (0 = radio 1, 1 = radio 2). Covers all
     /// DSP buttons + clarifier (YaesuCtrl index in `control`, value in `value`).
     pub fn yaesu_control(&self, slot: u8, control: u8, value: u16) {
-        let _ = self.cmd_tx.send(Command::SetYaesuControl(slot, control, value));
+        self.send_shown(Command::SetYaesuControl(slot, control, value));
     }
 
     // -- Radio 2 (yaesu2): a mirror of the yaesu_* functions, routed to slot 1 --
     pub fn yaesu2_enable(&self, on: bool) {
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::Yaesu2Enable, on as u16));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::Yaesu2Enable, on as u16);
     }
 
     /// As `yaesu_read_memories`, for the second radio.
     pub fn yaesu2_read_memories(&self) {
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::Yaesu2ReadMemories, 1));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::Yaesu2ReadMemories, 1);
     }
 
     pub fn yaesu2_ptt(&self, on: bool) {
-        let _ = self.cmd_tx.send(Command::SetYaesu2Ptt(on));
+        self.send_shown(Command::SetYaesu2Ptt(on));
     }
 
     pub fn yaesu2_volume(&self, vol: f32) {
-        let _ = self.cmd_tx.send(Command::SetYaesu2Volume(vol));
+        self.send_shown(Command::SetYaesu2Volume(vol));
     }
 
     pub fn yaesu2_select_vfo(&self, vfo: u8) {
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::Yaesu2SelectVfo, vfo as u16));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::Yaesu2SelectVfo, vfo as u16);
     }
 
     pub fn yaesu2_recall_memory(&self, channel: u16) {
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::Yaesu2RecallMemory, channel));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::Yaesu2RecallMemory, channel);
     }
 
     pub fn yaesu2_freq(&self, hz: u64) {
@@ -1958,12 +2208,12 @@ impl SdrBridge {
     }
 
     pub fn yaesu2_mode(&self, mode: u8) {
-        let _ = self.cmd_tx.send(Command::SetYaesu2Mode(mode));
+        self.send_shown(Command::SetYaesu2Mode(mode));
     }
 
     pub fn yaesu2_button(&self, button_id: u16) {
-        let _ = self.cmd_tx.send(Command::SetControl(
-            sdr_remote_core::protocol::ControlId::Yaesu2Button, button_id));
+        self.send_control(
+            sdr_remote_core::protocol::ControlId::Yaesu2Button, button_id);
     }
 
     pub fn yaesu2_tx_gain(&self, gain: f32) {
@@ -2016,13 +2266,8 @@ impl SdrBridge {
     }
 
     fn run_thetis_tune_actions(&self, acts: Vec<sdr_remote_logic::tune_button::Action>) {
-        use sdr_remote_logic::tune_button::Action;
         for a in acts {
-            let _ = self.cmd_tx.send(match a {
-                Action::Tune(on) => Command::ThetisTune(on),
-                Action::Rf2kOperate(on) => Command::Rf2kOperate(on),
-                Action::SpeToggle => Command::SpeOperate,
-            });
+            let _ = self.cmd_tx.send(a.command());
         }
     }
 
@@ -2289,6 +2534,14 @@ impl SdrBridge {
     }
 
     pub fn shutdown(&self) {
+        // The panels stop and let their modules go. What a panel key holds ends with the link, as
+        // every PTT of the app at shutdown: the app is no longer there to send its release.
+        // Stopped also when a handshake still holds them (`Panels::attached`), not only when the last
+        // of them goes.
+        let stopping = self.panels.lock().unwrap().take();
+        if let Some(p) = stopping {
+            p.stop();
+        }
         // A measurement still running when the app goes ends without the state
         // ever saying so: copy its log now, and here rather than on a thread of
         // its own, which the process could take with it.
@@ -2334,6 +2587,207 @@ impl SdrBridge {
                 &mine,
             );
         }
+    }
+}
+
+/// The fields a panel on the phone reads that the phone holds after it set them itself, each by its
+/// own rule as on the desktop (`tci_window`, `held_fields`); a new session ends every hold.
+#[derive(Default)]
+pub(crate) struct PanelHeldFields(pub(crate) Mutex<sdr_remote_logic::held_fields::PanelHeld>);
+
+#[cfg(test)]
+impl PanelHeldFields {
+    fn poll(&self, state: &sdr_remote_logic::state::RadioState, now: std::time::Instant) {
+        self.0.lock().unwrap().follow(state, now);
+    }
+
+    fn now(&self) -> sdr_remote_logic::held_fields::PanelHeld {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+/// Sends `command` with the hold it opens and the value it carries taken first
+/// (`PanelHeld::command_sent`, `PhoneLocal::command_sent`), under the lock a poll takes too, so no
+/// poll comes between; a send that fails puts both back as they were. The one way out for what a
+/// panel reads back, from the app's screens (`send_shown`) and from its panels (`panels`), each
+/// with both locks held, the holds' first.
+pub(crate) fn phone_send(
+    tx: &mpsc::UnboundedSender<Command>,
+    h: &mut sdr_remote_logic::held_fields::PanelHeld,
+    local: &mut sdr_remote_logic::radio_fields::PhoneLocal,
+    command: Command,
+) -> bool {
+    let (held_before, local_before) = (h.clone(), local.clone());
+    h.command_sent(&command, std::time::Instant::now());
+    local.command_sent(&command);
+    let sent = tx.send(command).is_ok();
+    if !sent {
+        *h = held_before;
+        *local = local_before;
+    }
+    sent
+}
+
+#[cfg(test)]
+mod panel_held_bridge_tests {
+    use super::{Command, PanelHeldFields};
+    use sdr_remote_logic::radio_fields::PhoneLocal;
+
+    fn send(tx: &mpsc::UnboundedSender<Command>, ours: &PanelHeldFields, command: Command) -> bool {
+        super::phone_send(tx, &mut ours.0.lock().unwrap(), &mut PhoneLocal::default(), command)
+    }
+    use sdr_remote_core::protocol::ControlId;
+    use sdr_remote_logic::panel_step::TCI_ACCEPT_AFTER;
+    use sdr_remote_logic::state::RadioState;
+    use std::time::{Duration, Instant};
+    use tokio::sync::mpsc;
+
+    /// A control sent through the one place opens its hold, and the polls hold until it is over;
+    /// a send that fails (the engine gone) opens nothing; a new session ends the hold at once.
+    /// Each twice, on one object.
+    #[test]
+    fn a_sent_control_holds_the_polls_and_a_failed_send_holds_nothing() {
+        let ours = PanelHeldFields::default();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut radio = RadioState::default();
+        radio.session_generation = 1;
+        radio.agc_gain = 80;
+        radio.rx_balance = 10;
+        ours.poll(&radio, Instant::now());
+        assert_eq!((ours.now().tci.agc_gain, ours.now().tci.rx_balance), (80, -10));
+        let mut shown = 80;
+        for round in 0..2i16 {
+            assert!(send(&tx, &ours, Command::SetControl(ControlId::AgcGain, 30)));
+            assert!(matches!(rx.try_recv(), Ok(Command::SetControl(ControlId::AgcGain, 30))), "it went");
+            let stamp = ours.now().tci.changed_at.expect("opened");
+            radio.agc_gain = 30 + round;
+            ours.poll(&radio, stamp + Duration::from_millis(100));
+            ours.poll(&radio, stamp + TCI_ACCEPT_AFTER);
+            assert_eq!(ours.now().tci.agc_gain, shown, "held at both polls");
+            ours.poll(&radio, stamp + TCI_ACCEPT_AFTER + Duration::from_millis(1));
+            assert_eq!(ours.now().tci.agc_gain, 30 + round, "taken once it is over");
+            shown = 30 + round;
+        }
+        // A new session: what the phone set in the last one holds no more.
+        send(&tx, &ours, Command::SetFrequency(7_074_000));
+        send(&tx, &ours, Command::SetControl(ControlId::RitOffset, 5));
+        radio.session_generation = 2;
+        radio.frequency_hz = 3_573_000;
+        radio.rit_offset = -7;
+        ours.poll(&radio, Instant::now());
+        assert_eq!((ours.now().frequency_hz, ours.now().tci.rit_offset), (3_573_000, -7));
+        // The engine gone: nothing opens, twice.
+        drop(rx);
+        for _ in 0..2 {
+            let before = ours.now();
+            assert!(!send(&tx, &ours, Command::SetMode(6)));
+            assert!(!send(&tx, &ours, Command::SetControl(ControlId::SqlLevel, 3)));
+            assert_eq!(ours.now(), before, "every hold as it was");
+        }
+    }
+
+    /// Each Yaesu's hold through the commands the bridge sends for it, as `yaesu_control` and
+    /// `send_control` send them, each on its own: a typed control, then (its hold over) the RF gain
+    /// as a control, for radio 1 and for radio 2. Each holds its own radio and not the other, and a
+    /// new session ends both. Twice, on one object, with other values each round.
+    #[test]
+    fn each_yaesu_holds_through_its_own_commands() {
+        let ours = PanelHeldFields::default();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut radio = RadioState::default();
+        radio.yaesu_connected = true;
+        radio.yaesu2_connected = true;
+        let over = sdr_remote_logic::panel_step::YAESU_ACCEPT_AFTER + Duration::from_millis(1);
+        for round in 1..=2u8 {
+            radio.session_generation = u64::from(round);
+            let mut ends = Instant::now();
+            ours.poll(&radio, ends);
+            for slot in 0..2u8 {
+                let other = 1 - slot as usize;
+                let id = if slot == 0 { ControlId::YaesuRfGain } else { ControlId::Yaesu2RfGain };
+                for n in 0..2u8 {
+                    let what = format!("round {round} slot {slot} command {n}");
+                    ours.poll(&radio, ends);
+                    assert!(ours.now().yaesu.iter().all(|y| y.changed_at.is_none()), "{what}: no hold before");
+                    if n == 0 {
+                        assert!(send(&tx, &ours, Command::SetYaesuControl(slot, 3, 1)));
+                        assert!(matches!(rx.try_recv(), Ok(Command::SetYaesuControl(s, 3, 1)) if s == slot), "{what}: it went");
+                    } else {
+                        assert!(send(&tx, &ours, Command::SetControl(id, 40)));
+                        assert!(matches!(rx.try_recv(), Ok(Command::SetControl(c, 40)) if c == id), "{what}: it went");
+                    }
+                    assert!(ours.now().yaesu[slot as usize].changed_at.is_some(), "{what}: its own radio holds");
+                    assert!(ours.now().yaesu[other].changed_at.is_none(), "{what}: the other does not");
+                    let held = ours.now().yaesu[slot as usize].clone();
+                    ends = held.changed_at.unwrap() + over;
+                    let gain = 10 * round + 3 * slot + n + 1;
+                    (radio.yaesu_rf_gain, radio.yaesu2_rf_gain) = (gain, gain + 50);
+                    (radio.yaesu_feature_toggles, radio.yaesu2_feature_toggles) = (u32::from(gain), u32::from(gain) << 8);
+                    ours.poll(&radio, Instant::now());
+                    let now = ours.now();
+                    assert_eq!((now.yaesu[slot as usize].rf_gain, now.yaesu[slot as usize].feature_toggles), (held.rf_gain, held.feature_toggles), "{what}: held");
+                    let theirs = if other == 0 { (u16::from(gain), u32::from(gain)) } else { (u16::from(gain + 50), u32::from(gain) << 8) };
+                    assert_eq!((now.yaesu[other].rf_gain, now.yaesu[other].feature_toggles), theirs, "{what}: the other radio takes the server's");
+                }
+            }
+            // A command for each radio, then a new session: both holds end at once.
+            for slot in 0..2u8 {
+                assert!(send(&tx, &ours, Command::SetYaesuControl(slot, 3, 1)));
+                let _ = rx.try_recv();
+            }
+            radio.session_generation = u64::from(round) + 10;
+            (radio.yaesu_rf_gain, radio.yaesu2_rf_gain) = (70 + round, 80 + round);
+            ours.poll(&radio, Instant::now());
+            let now = ours.now();
+            assert_eq!((now.yaesu[0].rf_gain, now.yaesu[1].rf_gain), (u16::from(70 + round), u16::from(80 + round)), "round {round}: a new session ends both");
+            assert!(now.yaesu.iter().all(|y| y.changed_at.is_none()));
+        }
+    }
+
+    /// The app's wish for RX1's spectrum goes out as the one wish of app and panels, made under the
+    /// locks the panels send with, in one place (`PhoneLocal::spectrum_wanted`).
+    #[test]
+    fn the_app_s_spectrum_wish_is_the_panels_too() {
+        let src = &sdr_remote_core::source_text::production_code(include_str!("bridge.rs"));
+        let at = src.find("pub fn enable_spectrum(&self, enabled: bool) {").expect("enable_spectrum");
+        let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+        assert!(body.contains("self.send_shown_from(|local| {\n            local.spectrum_app = enabled;\n            Command::EnableSpectrum(local.spectrum_wanted())\n        });"), "{body}");
+        assert_eq!(src.matches("Command::EnableSpectrum(").count(), 1, "the one place");
+        let mut local = PhoneLocal::default();
+        for (app, panel, wanted) in [(false, false, false), (true, false, true), (false, true, true), (true, true, true)] {
+            (local.spectrum_app, local.spectrum_panel) = (app, panel);
+            assert_eq!(local.spectrum_wanted(), wanted, "app {app}, panel {panel}");
+            local.command_sent(&Command::EnableSpectrum(wanted));
+            assert_eq!(local.spectrum_asked, wanted, "what went is kept");
+        }
+    }
+
+    /// Each command whose field the phone holds is sent in one place, through the one send that
+    /// opens its hold (`send_shown`, `PanelHeld::command_sent`).
+    #[test]
+    fn every_held_command_is_sent_through_its_hold() {
+        let src = &sdr_remote_core::source_text::production_code(include_str!("bridge.rs"));
+        for (command, hold) in [
+            ("Command::SetControl(id, value)", "a control"),
+            ("Command::SetFrequency(hz)", "the frequency"),
+            ("Command::SetMode(mode)", "the mode"),
+            ("Command::SetYaesuMode(mode)", "radio 1's mode"),
+            ("Command::SetYaesu2Mode(mode)", "radio 2's mode"),
+            ("Command::SetYaesuControl(slot, control, value)", "a Yaesu control"),
+            ("Command::SetYaesuIsListeningRadio(on)", "what the app listens to"),
+            ("Command::SetSpectrumZoom(zoom)", "RX1's zoom"),
+            ("Command::SetSpectrumPan(pan)", "RX1's pan"),
+        ] {
+            assert_eq!(src.matches(&format!("self.send_shown({command});")).count(), 1, "{hold}");
+            let name = command.split('(').next().unwrap();
+            assert_eq!(src.matches(&format!("{name}(")).count(), 1, "{hold} sent in one place");
+        }
+        // The holds and the values open in `phone_send` only, and the screens reach it through
+        // `send_shown` only.
+        assert_eq!((src.matches("h.command_sent(&command").count(), src.matches("local.command_sent(&command)").count()), (1, 1));
+        assert_eq!(src.matches("phone_send(&self.cmd_tx").count(), 1, "send_shown");
+        // The holds are followed by the panels' frame and nowhere else (`panels`).
+        assert!(!src.contains(".follow(&state"), "no poll of the holds here");
     }
 }
 
@@ -2424,6 +2878,27 @@ mod denial_bridge_tests {
             !bridged.ptt_released_by_server,
             "the reason outlived the refusal it belonged to"
         );
+    }
+}
+
+#[cfg(test)]
+mod nr_bridge_tests {
+    use super::*;
+
+    /// The NR button of the app says the step of the radio software the server works, and a press
+    /// goes to its next one: past the last of either, off.
+    #[test]
+    fn the_phone_has_the_nr_steps_of_the_radio_software() {
+        let mut state = RadioState::default();
+        for _ in 0..2 {
+            for (hpsdr_rs, level, text, next) in
+                [(true, 0, "NR", 1), (true, 1, "NR", 2), (true, 2, "NR2", 3), (true, 3, "NNR", 0), (false, 3, "NR3", 4), (false, 4, "NR4", 0)]
+            {
+                (state.radio_is_hpsdr_rs, state.nr_level) = (hpsdr_rs, level);
+                let app: BridgeRadioState = state.clone().into();
+                assert_eq!((app.nr_level, app.nr_text.as_str(), app.nr_next), (level, text, next), "hpsdr-rs {hpsdr_rs}");
+            }
+        }
     }
 }
 
@@ -2689,7 +3164,12 @@ mod udl_order_tests {
         let free = [include_str!("bridge.rs"), include_str!("logging.rs")];
         let mut compared = 0;
         let mut interfaces = 0;
-        for block in udl.split("\ninterface ").skip(1) {
+        let blocks = udl.split("\ninterface ").collect::<Vec<_>>();
+        for (before, block) in blocks.iter().zip(blocks.iter().skip(1)) {
+            // An error's variants are not functions.
+            if before.ends_with("[Error]") {
+                continue;
+            }
             interfaces += 1;
             let iface = block.split_whitespace().next().unwrap();
             let body = &block[..block.find("\n};").unwrap()];
@@ -2708,6 +3188,23 @@ mod udl_order_tests {
             }
         }
         assert_eq!(interfaces, 3, "SdrBridge, PhonePtt and BlePttGate");
+        // What the app gives the Rust: the trait of that name in `panels.rs`.
+        let panels = include_str!("panels.rs");
+        let mut callbacks = 0;
+        for block in udl.split("\ncallback interface ").skip(1) {
+            callbacks += 1;
+            let iface = block.split_whitespace().next().unwrap();
+            let body = &block[..block.find("\n};").unwrap()];
+            let start = panels.find(&format!("\npub trait {iface}: ")).unwrap_or_else(|| panic!("no `pub trait {iface}`"));
+            let end = start + 1 + panels[start + 1..].find("\n}\n").unwrap();
+            let imp = &panels[start..end];
+            for (name, args) in declarations(body) {
+                let at = imp.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("{iface}::{name} not in its trait"));
+                assert_eq!(names(&args, true), names(args_at(imp, at), false), "{iface}::{name}: the UDL and the Rust name the arguments differently");
+                compared += 1;
+            }
+        }
+        assert_eq!(callbacks, 2, "PanelUsbLink and PanelListener");
         let ns = &udl[udl.find("namespace sdr_remote {").expect("the namespace")..];
         let ns = &ns[..ns.find("\n};").unwrap()];
         let mut free_fns = 0;

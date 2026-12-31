@@ -47,22 +47,30 @@ impl SdrRemoteApp {
         self.run_thetis_tune_actions(acts);
     }
 
+    /// A TUNE started here stops when the screen with its button goes (`TuneButton::stop_ours`).
+    pub(super) fn stop_own_tune(&mut self, now: Instant) {
+        let server = sdr_remote_logic::tune_button::Server::of(&self.state_rx.borrow());
+        let acts = self.thetis_tune_button.stop_ours(now, server);
+        self.run_thetis_tune_actions(acts);
+    }
+
     /// The button follows the server, and the waits of the PA run out. Every
-    /// frame, from `sync_state`, so they also run off the Thetis screen.
-    pub(super) fn tick_thetis_tune(&mut self, state: &sdr_remote_logic::state::RadioState) {
+    /// frame, from `frame_ptt_with`, so they also run off the Thetis screen, and
+    /// after a screen without the button stopped what was ours: a start still
+    /// waiting does not go out in the frame that opens it.
+    pub(super) fn tick_thetis_tune(&mut self, now: Instant) {
         use sdr_remote_logic::tune_button::{Pa, Server};
-        let acts = self.thetis_tune_button.tick(Instant::now(), Server::of(state), Pa::of(state));
+        let (server, pa) = {
+            let state = self.state_rx.borrow();
+            (Server::of(&state), Pa::of(&state))
+        };
+        let acts = self.thetis_tune_button.tick(now, server, pa);
         self.run_thetis_tune_actions(acts);
     }
 
     fn run_thetis_tune_actions(&self, acts: Vec<sdr_remote_logic::tune_button::Action>) {
-        use sdr_remote_logic::tune_button::Action;
         for a in acts {
-            let _ = self.cmd_tx.send(match a {
-                Action::Tune(on) => Command::ThetisTune(on),
-                Action::Rf2kOperate(on) => Command::Rf2kOperate(on),
-                Action::SpeToggle => Command::SpeOperate,
-            });
+            let _ = self.cmd_tx.send(a.command());
         }
     }
 
@@ -221,6 +229,7 @@ impl SdrRemoteApp {
             ui.label(RichText::new(rust_i18n::t!("screen_tx_filter_unavailable").to_string()).weak());
         } else {
             if ui.checkbox(&mut self.tx_filter_follow_rx, rust_i18n::t!("screen_follow_rx_bandwidth").to_string()).changed() {
+                crate::ui::config::save_tx_filter_follow_rx(self.tx_filter_follow_rx);
                 self.last_tx_follow_sent = None; // force resend when following
                 if !self.tx_filter_follow_rx {
                     // Switched to independent -> apply the current manual band now.
@@ -378,7 +387,7 @@ impl SdrRemoteApp {
             // Row 1: AGC mode + NB + BIN + APF + Lock
             ui.horizontal(|ui| {
                 ui.label("AGC:");
-                let agc_labels = ["Off", "Long", "Slow", "Med", "Fast", "Custom"];
+                let agc_labels = super::helpers::AGC_MODE_LABELS;
                 let cur = agc_labels.get(self.agc_mode as usize).unwrap_or(&"?");
                 egui::ComboBox::from_id_salt("agc_mode_rx1")
                     .selected_text(*cur)
@@ -386,8 +395,7 @@ impl SdrRemoteApp {
                     .show_ui(ui, |ui| {
                         for (i, label) in agc_labels.iter().enumerate() {
                             if ui.selectable_label(self.agc_mode == i as u8, *label).clicked() {
-                                self.agc_mode = i as u8;
-                                tci_set!(self, CId::AgcMode, i as u16);
+                                sdr_remote_logic::radio_function::RadioHost::select_sdr_agc(self, false, i as u8);
                             }
                         }
                     });
@@ -441,7 +449,7 @@ impl SdrRemoteApp {
                     if resp.changed() || scrolled {
                         // Negate: slider visual left (-) -> TCI +40 (which is left audio in Thetis)
                         self.rx_balance = bal as i8;
-                        let tci_val = (-self.rx_balance) as i16 as u16;
+                        let tci_val = super::radio_function::rx_balance_wire(self.rx_balance as i16);
                         let _ = self.cmd_tx.send(Command::SetControl(CId::RxBalance, tci_val));
                         // Don't use tci_set! macro to avoid overwriting with server echo
                     }
@@ -469,28 +477,21 @@ impl SdrRemoteApp {
 
             // Row 2: RIT + XIT (with ±10 Hz fine tune buttons)
             ui.horizontal(|ui| {
+                use sdr_remote_logic::radio_function::rit_stepped;
                 let mut rit = self.rit_enable;
                 if ui.checkbox(&mut rit, "RIT").changed() {
                     self.rit_enable = rit;
                     tci_set!(self, CId::RitEnable, rit as u16);
                 }
                 if ui.small_button("-10").clicked() {
-                    self.rit_offset = (self.rit_offset - 10).max(-9999);
+                    self.rit_offset = rit_stepped(self.rit_offset, -1);
                     tci_set!(self, CId::RitOffset, self.rit_offset as u16);
                 }
-                let mut rit_hz = self.rit_offset as f32;
-                let rit_slider = egui::Slider::new(&mut rit_hz, -9999.0..=9999.0)
-                    .step_by(10.0)
-                    .suffix(" Hz")
-                    .custom_formatter(|v, _| format!("{:+.0}", v));
-                let resp = ui.add_sized([120.0, 16.0], rit_slider);
-                let scrolled = super::helpers::slider_wheel(ui, &resp, &mut rit_hz, -9999.0..=9999.0, 10.0);
-                if resp.changed() || scrolled {
-                    self.rit_offset = rit_hz as i16;
+                if super::helpers::rit_slider(ui, &mut self.rit_offset) {
                     tci_set!(self, CId::RitOffset, self.rit_offset as u16);
                 }
                 if ui.small_button("+10").clicked() {
-                    self.rit_offset = (self.rit_offset + 10).min(9999);
+                    self.rit_offset = rit_stepped(self.rit_offset, 1);
                     tci_set!(self, CId::RitOffset, self.rit_offset as u16);
                 }
                 if ui.small_button("0").clicked() {
@@ -506,22 +507,14 @@ impl SdrRemoteApp {
                     tci_set!(self, CId::XitEnable, xit as u16);
                 }
                 if ui.small_button("-10").clicked() {
-                    self.xit_offset = (self.xit_offset - 10).max(-9999);
+                    self.xit_offset = rit_stepped(self.xit_offset, -1);
                     tci_set!(self, CId::XitOffset, self.xit_offset as u16);
                 }
-                let mut xit_hz = self.xit_offset as f32;
-                let xit_slider = egui::Slider::new(&mut xit_hz, -9999.0..=9999.0)
-                    .step_by(10.0)
-                    .suffix(" Hz")
-                    .custom_formatter(|v, _| format!("{:+.0}", v));
-                let resp = ui.add_sized([120.0, 16.0], xit_slider);
-                let scrolled = super::helpers::slider_wheel(ui, &resp, &mut xit_hz, -9999.0..=9999.0, 10.0);
-                if resp.changed() || scrolled {
-                    self.xit_offset = xit_hz as i16;
+                if super::helpers::rit_slider(ui, &mut self.xit_offset) {
                     tci_set!(self, CId::XitOffset, self.xit_offset as u16);
                 }
                 if ui.small_button("+10").clicked() {
-                    self.xit_offset = (self.xit_offset + 10).min(9999);
+                    self.xit_offset = rit_stepped(self.xit_offset, 1);
                     tci_set!(self, CId::XitOffset, self.xit_offset as u16);
                 }
                 if ui.small_button("0").clicked() {
@@ -622,7 +615,7 @@ impl SdrRemoteApp {
             // Row 1: AGC mode + NB + BIN + APF
             ui.horizontal(|ui| {
                 ui.label("AGC:");
-                let agc_labels = ["Off", "Long", "Slow", "Med", "Fast", "Custom"];
+                let agc_labels = super::helpers::AGC_MODE_LABELS;
                 let cur = agc_labels.get(self.rx2_agc_mode as usize).unwrap_or(&"?");
                 egui::ComboBox::from_id_salt("agc_mode_rx2")
                     .selected_text(*cur)
@@ -630,8 +623,7 @@ impl SdrRemoteApp {
                     .show_ui(ui, |ui| {
                         for (i, label) in agc_labels.iter().enumerate() {
                             if ui.selectable_label(self.rx2_agc_mode == i as u8, *label).clicked() {
-                                self.rx2_agc_mode = i as u8;
-                                tci_set!(self, CId::Rx2AgcMode, i as u16);
+                                sdr_remote_logic::radio_function::RadioHost::select_sdr_agc(self, true, i as u8);
                             }
                         }
                     });

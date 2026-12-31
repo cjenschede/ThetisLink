@@ -44,6 +44,12 @@ pub fn production_code(src: &str) -> String {
     out
 }
 
+/// `src` with every `//` comment cut off its line, also after code on it: a call commented out does not
+/// count. A `/* */` comment stays, and a `//` inside a string cuts the line there.
+pub fn without_line_comments(src: &str) -> String {
+    src.lines().map(|l| l.split_once("//").map_or(l, |(code, _)| code)).collect::<Vec<_>>().join("\n")
+}
+
 /// Opened minus closed brackets on a line, outside strings, character
 /// literals and a `//` comment; `in_str` carries a string over to the next
 /// line. An escaped character literal needs no arm of its own: none holds a
@@ -82,6 +88,14 @@ pub fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `//` comment goes, also after code on its line; a `/* */` one stays.
+    #[test]
+    fn line_comments_go_also_after_code_and_block_comments_stay() {
+        let src = "a(); // b();\n// c();\nd(); /* e(); */\nf();";
+        assert_eq!(without_line_comments(src), "a(); \n\nd(); /* e(); */\nf();");
+        assert_eq!(without_line_comments("g();"), "g();", "a line without one is kept whole");
+    }
 
     /// Test code goes, production code after it stays.
     #[test]

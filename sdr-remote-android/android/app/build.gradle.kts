@@ -14,8 +14,8 @@ android {
         applicationId = "com.sdrremote"
         minSdk = 26
         targetSdk = 34
-        versionCode = 93
-        versionName = "2.14.3"
+        versionCode = 94
+        versionName = "2.15.0"
 
         // ThetisLink is a 64-bit ARM app, and this line is what makes Android
         // say so at install time instead of at the first tap.

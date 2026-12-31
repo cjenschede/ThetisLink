@@ -1,8 +1,48 @@
-# Bake the Caddyfile into a small Caddy image instead of bind-mounting a single file
-# (single-file bind mounts are fragile on some Docker hosts; ENOTDIR on start).
-# RELAY_DOMAIN is still substituted at runtime from the compose environment.
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Caddy, built here with repaired dependencies, and the Caddyfile baked into a small image
+# instead of bind-mounting a single file (single-file bind mounts are fragile on some Docker
+# hosts; ENOTDIR on start). RELAY_DOMAIN is still substituted at runtime from the compose
+# environment.
+#
+# Why built here: the Caddy release is built with Go 1.27.3 and golang.org/x/net 0.60.0, and
+# the server name of any TLS handshake reaches the IDNA code of that x/net with a cost that
+# grows with the square of its length: one handshake took 5.7 s of CPU (GO-2026-7051). The
+# same Caddy, built with a Go and with modules that repair it. A --replace can go once the
+# Caddy release carries that version or a newer one.
+FROM golang:1.27.5-alpine3.25 AS build
+ARG XCADDY=v0.4.7
+ARG X_NET=v0.64.0
+ARG CHI=v5.5.0
+ARG COMPRESS=v1.20.2
+# In one layer with the cleaning: the module and build caches (about 1.8 GB) do not stay in the
+# VPS's build cache.
+RUN go install github.com/caddyserver/xcaddy/cmd/xcaddy@${XCADDY} \
+ && CGO_ENABLED=0 xcaddy build v2.11.9 --output /caddy \
+      --replace golang.org/x/net=golang.org/x/net@${X_NET} \
+      --replace github.com/go-chi/chi/v5=github.com/go-chi/chi/v5@${CHI} \
+      --replace github.com/klauspost/compress=github.com/klauspost/compress@${COMPRESS} \
+ && go clean -cache -modcache
+# What was built is what was meant: each replacement at its version, or the build stops. These
+# lines compare with the same ARGs that chose the versions, so a --build-arg with an old version
+# passes them; the scan after the deployment sees it. The Go is the tag in FROM (this image
+# builds with GOTOOLCHAIN=local): its line catches only a toolchain that changed during the build.
+RUN /caddy build-info > /build-info \
+ && grep -Eq "^go[[:space:]]+$(go env GOVERSION)\$" /build-info \
+ && grep -Eq "^=>[[:space:]]+golang.org/x/net[[:space:]]+${X_NET}[[:space:]]" /build-info \
+ && grep -Eq "^=>[[:space:]]+github.com/go-chi/chi/v5[[:space:]]+${CHI}[[:space:]]" /build-info \
+ && grep -Eq "^=>[[:space:]]+github.com/klauspost/compress[[:space:]]+${COMPRESS}[[:space:]]" /build-info
+
 FROM caddy:2.11.9
+# The same Caddy as the base carries, or the build stops: the version above is written twice.
+# Each version read on its own, so a binary that does not start stops the build, and never two
+# empty ones that compare equal.
+COPY --from=build /caddy /usr/bin/caddy.built
+RUN base="$(caddy version)" && built="$(caddy.built version)" \
+ && base="${base%% *}" && built="${built%% *}" \
+ && [ -n "$base" ] && [ "$base" = "$built" ] \
+ && mv /usr/bin/caddy.built /usr/bin/caddy \
+ && setcap cap_net_bind_service=+p /usr/bin/caddy
 # The packages of the base, as repaired on this day; see the Dockerfile of the relay.
-ARG PACKAGES_AS_OF=2026-12-01
+ARG PACKAGES_AS_OF=2026-12-16
 RUN echo "packages as of $PACKAGES_AS_OF" && apk upgrade --no-cache
 COPY Caddyfile /etc/caddy/Caddyfile

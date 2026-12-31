@@ -330,21 +330,21 @@ impl SdrRemoteApp {
     /// not connection - `connected` gates the wire subscription + live-vs-placeholder
     /// inside an open window, never whether the window opens.
     pub(super) fn can_vrx(&self) -> bool {
-        self.thetis_configured
+        self.equipment_present(sdr_remote_surface::Equipment::Vrx1)
     }
 
     /// Model B `can(RX2)`: the RX2 spectrum comes from the Thetis DDC and only
     /// exists when the server actually has a second receiver (`rx2_present`;
     /// single-receiver servers report it absent). Availability, not connection.
     pub(super) fn can_rx2(&self) -> bool {
-        self.thetis_configured && self.rx2_present
+        self.equipment_present(sdr_remote_surface::Equipment::Rx2)
     }
 
     /// Model B `can(RX1)`: the RX1 spectrum is the main Thetis DDC spectrum, so it
     /// can only be shown when Thetis is configured. (Availability, not connection -
     /// `connected` gates live-vs-placeholder inside an already-shown spectrum.)
     pub(super) fn can_rx1(&self) -> bool {
-        self.thetis_configured
+        self.equipment_present(sdr_remote_surface::Equipment::Sdr)
     }
 
     pub(super) fn vrx_send_enabled(&self, ch: VrxChannel, on: bool) -> bool {
@@ -366,6 +366,139 @@ impl SdrRemoteApp {
             VrxChannel::Vrx1 => Command::SetVrxMode(mode),
             VrxChannel::Vrx2 => Command::SetVrx2Mode(mode),
         }).is_ok()
+    }
+
+    /// A VRX to mode `mode_val`, as its mode buttons: the mode, the default filter of that mode
+    /// for the width it has, and the settings saved; each only after a send that went. One place
+    /// for the window and a panel key.
+    pub(super) fn vrx_set_mode(&mut self, ch: VrxChannel, mode_val: u8) {
+        let (mode, filter) = self.vrx_mode_filter(ch);
+        self.vrx_set_mode_filter(ch, mode_val, vrx_mode_default_filter(mode, mode_val, filter));
+    }
+
+    /// A VRX `delta` steps along its mode buttons in one go, with the filter those steps one by one
+    /// would leave (`helpers::vrx_step_mode`).
+    pub(super) fn vrx_step_mode(&mut self, ch: VrxChannel, delta: i32) {
+        let (mode, filter) = self.vrx_mode_filter(ch);
+        let (to, filter) = super::helpers::vrx_step_mode(mode, delta, filter);
+        self.vrx_set_mode_filter(ch, to, filter);
+    }
+
+    /// Whether a VRX can be set: connected, and the radio has the receiver it rides.
+    pub(super) fn vrx_usable(&self, ch: VrxChannel) -> bool {
+        use sdr_remote_surface::Equipment;
+        self.connected && self.equipment_present(match ch { VrxChannel::Vrx1 => Equipment::Vrx1, VrxChannel::Vrx2 => Equipment::Vrx2 })
+    }
+
+    /// Whether a VRX can go to the frequency of its receiver: that one is known in this session.
+    fn vrx_can_copy(&self, ch: VrxChannel) -> bool {
+        use sdr_remote_surface::RadioFunction;
+        self.vrx_usable(ch) && self.heard(match ch { VrxChannel::Vrx1 => RadioFunction::Vrx1CopyVfo, VrxChannel::Vrx2 => RadioFunction::Vrx2CopyVfo })
+    }
+
+    /// A VRX to the frequency of its receiver. One place for the button and a panel key.
+    pub(super) fn vrx_copy_vfo(&mut self, ch: VrxChannel) {
+        let from = match ch { VrxChannel::Vrx1 => self.frequency_hz, VrxChannel::Vrx2 => self.rx2_frequency_hz };
+        if self.vrx_can_copy(ch) && self.vrx_send_freq(ch, from) {
+            match ch { VrxChannel::Vrx1 => self.vrx1_freq_hz = from, VrxChannel::Vrx2 => self.vrx2_freq_hz = from };
+            self.save_full_config();
+        }
+    }
+
+    /// A VRX one width of its BW row wider or narrower; nothing at the end of the row.
+    pub(super) fn vrx_step_filter(&mut self, ch: VrxChannel, dir: sdr_remote_logic::filter_width::Step) {
+        let (mode, (lo, hi)) = self.vrx_mode_filter(ch);
+        if let Some(preset) = super::helpers::vrx_next_preset(mode, hi - lo, dir).filter(|_| self.vrx_usable(ch)) {
+            self.vrx_set_filter(ch, vrx_filter_from_preset(mode, preset));
+        }
+    }
+
+    /// A VRX's filter sent and, once it went, kept and saved.
+    fn vrx_set_filter(&mut self, ch: VrxChannel, (lo, hi): (i32, i32)) {
+        if self.cmd_tx.send(Command::SetVrxFilter(ch.id(), lo, hi)).is_ok() {
+            match ch {
+                VrxChannel::Vrx1 => { self.vrx1_filter_low_hz = lo; self.vrx1_filter_high_hz = hi; }
+                VrxChannel::Vrx2 => { self.vrx2_filter_low_hz = lo; self.vrx2_filter_high_hz = hi; }
+            };
+            self.save_full_config();
+        }
+    }
+
+    pub(super) fn vrx_view(&self, ch: VrxChannel) -> sdr_remote_logic::radio_function::VrxView {
+        let (zoom, ref_db, range_db) = match ch {
+            VrxChannel::Vrx1 => (self.vrx1_spectrum_zoom, self.vrx1_ref_db, self.vrx1_range_db),
+            VrxChannel::Vrx2 => (self.vrx2_spectrum_zoom, self.vrx2_ref_db, self.vrx2_range_db),
+        };
+        sdr_remote_logic::radio_function::VrxView { zoom, ref_db, range_db }
+    }
+
+    /// A zoom from a panel or MIDI, inside the rows' limits; the pan follows into what the new zoom
+    /// allows, as in the rows.
+    pub(super) fn vrx_set_zoom(&mut self, ch: VrxChannel, zoom: f32) {
+        let zooms = super::spectrum::zoom_range(self.allow_zoom_below_2x);
+        let zoom = zoom.clamp(*zooms.start(), *zooms.end());
+        let max_pan = super::spectrum::pan_limit(zoom);
+        let (z, p) = match ch {
+            VrxChannel::Vrx1 => (&mut self.vrx1_spectrum_zoom, &mut self.vrx1_pan),
+            VrxChannel::Vrx2 => (&mut self.vrx2_spectrum_zoom, &mut self.vrx2_pan),
+        };
+        *z = zoom;
+        *p = p.clamp(-max_pan, max_pan);
+        self.vrx_view_changed(ch, super::spectrum::ViewChanges { zoom: true, ..Default::default() });
+    }
+
+    /// A reference level from a panel or MIDI, inside the rows' limits; it turns Auto off.
+    pub(super) fn vrx_set_ref(&mut self, ch: VrxChannel, ref_db: f32) {
+        let (r, auto) = match ch {
+            VrxChannel::Vrx1 => (&mut self.vrx1_ref_db, &mut self.vrx1_auto_ref),
+            VrxChannel::Vrx2 => (&mut self.vrx2_ref_db, &mut self.vrx2_auto_ref),
+        };
+        *r = ref_db.clamp(*super::spectrum::REF_DB_RANGE.start(), *super::spectrum::REF_DB_RANGE.end());
+        let was_auto = std::mem::replace(auto, false);
+        self.vrx_view_changed(ch, super::spectrum::ViewChanges { ref_db: true, auto_ref: was_auto, ..Default::default() });
+    }
+
+    /// A spectrum range from a panel or MIDI, inside the rows' limits.
+    pub(super) fn vrx_set_range(&mut self, ch: VrxChannel, range_db: f32) {
+        let r = match ch { VrxChannel::Vrx1 => &mut self.vrx1_range_db, VrxChannel::Vrx2 => &mut self.vrx2_range_db };
+        *r = range_db.clamp(*super::spectrum::RANGE_DB_RANGE.start(), *super::spectrum::RANGE_DB_RANGE.end());
+        self.vrx_view_changed(ch, super::spectrum::ViewChanges { range_db: true, ..Default::default() });
+    }
+
+    /// What follows a change of a VRX's view, from its rows or from a panel or MIDI.
+    fn vrx_view_changed(&mut self, ch: VrxChannel, changes: super::spectrum::ViewChanges) {
+        let auto_now = match ch { VrxChannel::Vrx1 => self.vrx1_auto_ref, VrxChannel::Vrx2 => self.vrx2_auto_ref };
+        if changes.restart_auto_ref(auto_now) {
+            match ch {
+                VrxChannel::Vrx1 => self.vrx1_spectrum.reset_auto_ref(),
+                VrxChannel::Vrx2 => self.vrx2_spectrum.reset_auto_ref(),
+            }
+        }
+        if changes.allow_zoom_below_2x {
+            self.zoom_below_2x_changed();
+        }
+        if changes.zoom {
+            match ch { VrxChannel::Vrx1 => self.vrx1_zoom_initialized = true, VrxChannel::Vrx2 => self.vrx2_zoom_initialized = true }
+        }
+        if changes.settings() || changes.zoom || changes.pan {
+            self.save_full_config();
+        }
+    }
+
+    fn vrx_mode_filter(&self, ch: VrxChannel) -> (u8, (i32, i32)) {
+        match ch {
+            VrxChannel::Vrx1 => (self.vrx1_mode, (self.vrx1_filter_low_hz, self.vrx1_filter_high_hz)),
+            VrxChannel::Vrx2 => (self.vrx2_mode, (self.vrx2_filter_low_hz, self.vrx2_filter_high_hz)),
+        }
+    }
+
+    /// The mode and its filter sent, the settings saved; each only after a send that went.
+    fn vrx_set_mode_filter(&mut self, ch: VrxChannel, mode_val: u8, filter: (i32, i32)) {
+        if self.vrx_send_mode(ch, mode_val) {
+            match ch { VrxChannel::Vrx1 => self.vrx1_mode = mode_val, VrxChannel::Vrx2 => self.vrx2_mode = mode_val };
+            // The default filter for this mode.
+            self.vrx_set_filter(ch, filter);
+        }
     }
 
     pub(super) fn vrx_send_volume(&self, ch: VrxChannel, v: f32) -> bool {
@@ -440,7 +573,6 @@ impl SdrRemoteApp {
         let mut volume = match ch { VrxChannel::Vrx1 => self.vrx1_volume, VrxChannel::Vrx2 => self.vrx2_volume };
         let smeter = match ch { VrxChannel::Vrx1 => self.vrx1_spectrum.smeter_dbm(), VrxChannel::Vrx2 => self.vrx2_spectrum.smeter_dbm() };
         let smeter_peak = match ch { VrxChannel::Vrx1 => self.vrx1_spectrum.smeter_peak(), VrxChannel::Vrx2 => self.vrx2_spectrum.smeter_peak() };
-        let source_freq = match ch { VrxChannel::Vrx1 => self.frequency_hz, VrxChannel::Vrx2 => self.rx2_frequency_hz };
         let cur_bw = (filter_high - filter_low).abs();
         let meter_ch = match ch { VrxChannel::Vrx1 => M_VRX1, VrxChannel::Vrx2 => M_VRX2 };
         let analog = self.meter_analog[meter_ch];
@@ -503,11 +635,8 @@ impl SdrRemoteApp {
             }
             ui.label(RichText::new(vrx_mode_label(mode)).size(theme::TL_MODE_STATUS_FONT).color(theme::TL_AMBER_TEXT));
             ui.label(RichText::new(format_bandwidth(cur_bw, false)).size(theme::TL_BW_STATUS_FONT).weak());
-            if theme::tl_action_button(ui, &rust_i18n::t!("main_copy_vfo").to_string(), connected, theme::TL_SEGMENT_FONT, &copy_hover).clicked()
-                && self.vrx_send_freq(ch, source_freq)
-            {
-                match ch { VrxChannel::Vrx1 => self.vrx1_freq_hz = source_freq, VrxChannel::Vrx2 => self.vrx2_freq_hz = source_freq };
-                self.save_full_config();
+            if theme::tl_action_button(ui, &rust_i18n::t!("main_copy_vfo").to_string(), self.vrx_can_copy(ch), theme::TL_SEGMENT_FONT, &copy_hover).clicked() {
+                self.vrx_copy_vfo(ch);
             }
         });
 
@@ -523,7 +652,7 @@ impl SdrRemoteApp {
             ui.label(rust_i18n::t!("main_volume_label").to_string());
             let resp = ui.add_enabled(connected, egui::Slider::new(&mut volume, 0.001..=1.0)
                 .logarithmic(true)
-                .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)))
+                .custom_formatter(|v, _| super::radio_state::volume_text(v)))
                 .on_hover_text(vol_hover);
             let scrolled = helpers::slider_wheel(ui, &resp, &mut volume, 0.001..=1.0, 0.02);
             if (resp.changed() || scrolled) && self.vrx_send_volume(ch, volume) {
@@ -540,20 +669,7 @@ impl SdrRemoteApp {
                 VRX_MODES.iter().map(|&(m, l)| (m, l.to_string())),
                 mode, connected, theme::TL_SEGMENT_FONT, &mode_hover,
             ) {
-                if self.vrx_send_mode(ch, mode_val) {
-                    match ch { VrxChannel::Vrx1 => self.vrx1_mode = mode_val, VrxChannel::Vrx2 => self.vrx2_mode = mode_val };
-                    let (lo, hi) = vrx_mode_default_filter(mode, mode_val, cur_bw);
-                    // Default filter for this mode: only commit local filter state + persist
-                    // after a confirmed send (dispatch-return discipline -
-                    // no UI/server drift on a failed send).
-                    if self.cmd_tx.send(Command::SetVrxFilter(id, lo, hi)).is_ok() {
-                        match ch {
-                            VrxChannel::Vrx1 => { self.vrx1_filter_low_hz = lo; self.vrx1_filter_high_hz = hi; }
-                            VrxChannel::Vrx2 => { self.vrx2_filter_low_hz = lo; self.vrx2_filter_high_hz = hi; }
-                        };
-                        self.save_full_config();
-                    }
-                }
+                self.vrx_set_mode(ch, mode_val);
             }
         });
 
@@ -579,14 +695,7 @@ impl SdrRemoteApp {
                 vrx_filter_presets(mode).iter().map(|&p| (p, format_bandwidth(p, false))),
                 vrx_preset_of_width(mode, cur_bw), connected, theme::TL_SEGMENT_FONT, &bw_hover,
             ) {
-                let (lo, hi) = vrx_filter_from_preset(mode, p);
-                if self.cmd_tx.send(Command::SetVrxFilter(id, lo, hi)).is_ok() {
-                    match ch {
-                        VrxChannel::Vrx1 => { self.vrx1_filter_low_hz = lo; self.vrx1_filter_high_hz = hi; }
-                        VrxChannel::Vrx2 => { self.vrx2_filter_low_hz = lo; self.vrx2_filter_high_hz = hi; }
-                    };
-                    self.save_full_config();
-                }
+                self.vrx_set_filter(ch, vrx_filter_from_preset(mode, p));
             }
         });
     }
@@ -615,7 +724,7 @@ impl SdrRemoteApp {
         if self.can_rx1() { n += 1; }
         if self.can_rx2() { n += 1; }
         if self.can_vrx() { n += 1; }              // VRX1 rides RX1
-        if self.can_vrx() && self.rx2_present { n += 1; } // VRX2 rides RX2
+        if self.equipment_present(sdr_remote_surface::Equipment::Vrx2) { n += 1; } // VRX2 rides RX2
         if self.yaesu_present_last { n += 1; }
         if self.yaesu2_present_last { n += 1; }
         n
@@ -826,22 +935,7 @@ impl SdrRemoteApp {
                 height: None,
             })
         };
-        let auto_now = match ch { VrxChannel::Vrx1 => self.vrx1_auto_ref, VrxChannel::Vrx2 => self.vrx2_auto_ref };
-        if changes.restart_auto_ref(auto_now) {
-            match ch {
-                VrxChannel::Vrx1 => self.vrx1_spectrum.reset_auto_ref(),
-                VrxChannel::Vrx2 => self.vrx2_spectrum.reset_auto_ref(),
-            }
-        }
-        if changes.allow_zoom_below_2x {
-            self.zoom_below_2x_changed();
-        }
-        if changes.zoom {
-            match ch { VrxChannel::Vrx1 => self.vrx1_zoom_initialized = true, VrxChannel::Vrx2 => self.vrx2_zoom_initialized = true }
-        }
-        if changes.settings() || changes.zoom || changes.pan {
-            self.save_full_config();
-        }
+        self.vrx_view_changed(ch, changes);
         let remaining = ui.available_height();
         // Plot and waterfall equal height (operator wish), the one rule for every
         // spectrum panel (build 241).
@@ -941,15 +1035,22 @@ mod tests {
             let handled = match name {
                 "RX1" => body.contains("self.rx_view_changed(false, changes);"),
                 "RX2" => body.contains("self.rx_view_changed(true, changes);"),
-                _ => body.contains("if changes.allow_zoom_below_2x {\n")
-                    && body.contains("self.zoom_below_2x_changed();")
-                    && body.contains("changes.settings()")
-                    && body.contains("changes.restart_auto_ref("),
+                _ => body.contains("self.vrx_view_changed(ch, changes);"),
             };
             assert!(handled, "{name}: a change is handled and saved");
             assert!(body.contains(band_markers) && body.contains(rit) && body.contains(filter), "{name}: its row of the table");
             assert!(body.contains("dx_spots: &self.dx_spots,"), "{name}: DX spots in every panel");
         }
+        let own = cut(include_str!("vrx.rs"));
+        let follows = &own[own.find("    fn vrx_view_changed(").unwrap()..];
+        let follows = &follows[..follows.find("\n    }\n").unwrap()];
+        for step in ["changes.restart_auto_ref(auto_now)", "if changes.allow_zoom_below_2x {\n            self.zoom_below_2x_changed();",
+            "self.vrx1_zoom_initialized = true", "self.vrx2_zoom_initialized = true", "if changes.settings() || changes.zoom || changes.pan {\n            self.save_full_config();"] {
+            assert_eq!(follows.matches(step).count(), 1, "{step}");
+        }
+        // A zoom from a panel or MIDI leaves the pan inside what that zoom allows.
+        let zoom = &own[own.find("    fn vrx_set_zoom(").or_else(|| own.find("    pub(super) fn vrx_set_zoom(")).unwrap()..];
+        assert!(zoom[..zoom.find("\n    }\n").unwrap()].contains("*p = p.clamp(-max_pan, max_pan);"));
         // The VRX: the FFT of the receiver it rides (build 242: VRX2 showed
         // RX1's), shown and not chosen; it tunes inside its DDC window.
         assert!(vrx.contains("VrxChannel::Vrx2 => self.rx2_spectrum_fft_size_k"), "VRX2 shows RX2's FFT size");
@@ -1322,7 +1423,10 @@ mod tests {
         let vrx = include_str!("vrx.rs");
         let vrx = &vrx[..vrx.find("#[cfg(test)]").unwrap()];
         let popouts = include_str!("popouts.rs");
-        let midi = include_str!("midi_screen.rs");
+        // MIDI: the screen and the executor it calls (build 28; in sdr-remote-logic since build 49).
+        let midi = &(sdr_remote_core::source_text::production_code(include_str!("midi_screen.rs"))
+            + &sdr_remote_core::source_text::production_code(include_str!("../../../sdr-remote-logic/src/radio_function.rs"))
+            + &sdr_remote_core::source_text::production_code(include_str!("../../../sdr-remote-logic/src/radio_state.rs")));
         assert_eq!(vrx.matches("self.vrx_ddc_centre(ch);").count(), 1, "the follow");
         // Each VRX asks its own receiver.
         for line in [

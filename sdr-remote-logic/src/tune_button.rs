@@ -128,6 +128,18 @@ pub enum Action {
     SpeToggle,
 }
 
+impl Action {
+    /// The command that carries it: one place for every front-end and for the panels.
+    pub fn command(self) -> crate::commands::Command {
+        use crate::commands::Command;
+        match self {
+            Action::Tune(on) => Command::ThetisTune(on),
+            Action::Rf2kOperate(on) => Command::Rf2kOperate(on),
+            Action::SpeToggle => Command::SpeOperate,
+        }
+    }
+}
+
 /// Where the put-back of the PAs stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Restore {
@@ -151,12 +163,19 @@ pub struct TuneButton {
     spe_bypassed: bool,
     pending_on: Option<Instant>,
     restore: Restore,
+    /// The TUNE the button shows was started here.
+    ours: bool,
 }
 
 impl TuneButton {
     /// "TUNE ON".
     pub fn shown(&self) -> bool {
         self.shown
+    }
+
+    /// A TUNE started here is on, or waits for the PA: what `stop_ours` stops.
+    pub fn holds_ours(&self) -> bool {
+        self.pending_on.is_some() || (self.shown && self.ours)
     }
 
     /// The PA goes to standby before the TUNE ("PA STBY...").
@@ -221,17 +240,36 @@ impl TuneButton {
             } else {
                 out.push(Action::Tune(true));
                 self.shown = true;
+                self.ours = true;
                 self.pressed_at = Some(now);
             }
         } else {
             out.push(Action::Tune(false));
             self.shown = false;
+            self.ours = false;
             self.pressed_at = Some(now);
             if self.bypassed() {
                 self.restore = Restore::Due(now);
             }
         }
         out
+    }
+
+    /// A screen without the button came: a TUNE started here goes off as with a press, and one still
+    /// waiting for the PA does not start. One of someone else goes on.
+    pub fn stop_ours(&mut self, now: Instant, s: Server) -> Vec<Action> {
+        if !s.ready() || !self.holds_ours() {
+            return Vec::new();
+        }
+        let off = if self.pending_on.take().is_some() { Vec::new() } else { vec![Action::Tune(false)] };
+        self.shown = false;
+        self.ours = false;
+        self.confirmed = false;
+        self.pressed_at = Some(now);
+        if self.bypassed() {
+            self.restore = Restore::Due(now);
+        }
+        off
     }
 
     /// Every frame (desktop) or every poll (Android).
@@ -254,6 +292,7 @@ impl TuneButton {
                 } else {
                     out.push(Action::Tune(true));
                     self.shown = true;
+                    self.ours = true;
                     self.pressed_at = Some(now);
                 }
             }
@@ -267,6 +306,7 @@ impl TuneButton {
                 self.pressed_at = None;
                 let ended = self.shown && self.confirmed && !s.tune;
                 self.shown = s.tune;
+                self.ours &= s.tune;
                 if ended {
                     self.confirmed = false;
                     if self.bypassed() && self.restore == Restore::None {
@@ -932,5 +972,49 @@ mod tests {
         s.server_tx = false;
         s.tx_window_open = true;
         assert_eq!(read(&s).1, Server { tx: true, ..Server::default() }, "our own transmission before the server says so");
+    }
+
+    /// The screen with the button goes: a TUNE started here goes off and its PA back, one that still
+    /// waits for the PA does not start, and one of someone else goes on. Twice.
+    #[test]
+    fn a_tune_of_our_own_stops_without_its_screen() {
+        let pa = |operate: bool| Pa { rf2k_operate: operate, rf2k_connected: true, rf2k_known: true, ..Pa::default() };
+        let start = Instant::now();
+        let mut b = TuneButton::default();
+        for pass in 0..2u64 {
+            let at = |n: u64| start + ms(pass * 100_000 + n);
+            assert!(b.stop_ours(at(0), up(false)).is_empty(), "pass {pass}: none");
+            // On, with no PA in operate.
+            assert_eq!(b.press(at(0), up(false), pa(false)), [Action::Tune(true)]);
+            assert_eq!(b.stop_ours(at(10), up(false)), [Action::Tune(false)], "pass {pass}: before the server said so");
+            assert!(b.stop_ours(at(20), up(true)).is_empty() && !b.shown(), "pass {pass}: once");
+            b.tick(at(2_000), up(false), pa(false));
+            // With the PA: confirmed, off, and the PA back a second later.
+            b.press(at(3_000), up(false), pa(true));
+            assert_eq!(b.tick(at(3_500), up(false), pa(false)), [Action::Tune(true)]);
+            b.tick(at(5_000), up(true), pa(false));
+            assert_eq!(b.stop_ours(at(6_000), up(true)), [Action::Tune(false)]);
+            assert!(b.tick(at(6_500), up(false), pa(false)).is_empty());
+            assert_eq!(b.tick(at(7_000), up(false), pa(false)), [Action::Rf2kOperate(true)], "pass {pass}");
+            // Still waiting for the PA: no TUNE, and the PA back.
+            b.press(at(10_000), up(false), pa(true));
+            assert!(b.stop_ours(at(10_100), up(false)).is_empty() && !b.waiting(), "pass {pass}: it does not start");
+            assert!(b.tick(at(10_600), up(false), pa(false)).is_empty());
+            assert_eq!(b.tick(at(11_100), up(false), pa(false)), [Action::Rf2kOperate(true)], "pass {pass}");
+            // Of someone else: first and after one of ours that ended there.
+            for n in [0, 10_000] {
+                b.tick(at(20_000 + n), up(true), pa(false));
+                assert!(b.shown() && b.stop_ours(at(20_010 + n), up(true)).is_empty(), "pass {pass}: not ours");
+                b.tick(at(21_000 + n), up(false), pa(false));
+                b.press(at(22_000 + n), up(false), pa(false));
+                b.tick(at(24_000 + n), up(true), pa(false));
+                b.tick(at(25_000 + n), up(false), pa(false));
+            }
+            // Without a link nothing is sent that would be lost.
+            b.press(at(40_000), up(false), pa(false));
+            assert!(b.stop_ours(at(40_010), Server::default()).is_empty());
+            assert_eq!(b.stop_ours(at(40_020), up(true)), [Action::Tune(false)], "pass {pass}: the link back");
+            b.tick(at(45_000), up(false), pa(false));
+        }
     }
 }

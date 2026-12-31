@@ -73,7 +73,6 @@ fun SettingsDialog(
     audioMode: Int, // 0=Auto, 1=Speaker, 2=Headset
     onAudioModeChange: (Int) -> Unit,
     txProfileNames: List<String> = emptyList(),
-    onTxProfileChange: (Int) -> Unit = {},
     smeterSource: Int = 1,
     onSmeterSourceChange: (Int) -> Unit = {},
     dxSpotsEnabled: Boolean = true,
@@ -91,6 +90,15 @@ fun SettingsDialog(
     onBleStopScan: () -> Unit = {},
     onBlePick: (String) -> Unit = {},
     onBleReconnect: () -> Unit = {},
+    // The control panels on USB: what the panel file said, and choosing one.
+    panelFileStatus: String = "",
+    onImportPanelFile: (android.net.Uri) -> Unit = {},
+    panelIconStatus: String = "",
+    onImportPanelIcons: (android.net.Uri) -> Unit = {},
+    // The tuning step of a click of a panel's knob: the steps offered, with their words, and the one chosen.
+    panelEncoderSteps: List<Pair<Long, String>> = emptyList(),
+    panelEncoderHz: Long = 0,
+    onPanelEncoderStep: (Long) -> Unit = {},
     // The roger beep: pitch, length, level, whether FM counts, and a tick per
     // channel. The tone and the rules live in the shared engine this app
     // already runs; this is only the way to say what it should do.
@@ -360,6 +368,47 @@ fun SettingsDialog(
                 }
                 Text(stringResource(R.string.settings_volume_keys_hint), fontSize = 11.sp, color = Color.Gray)
 
+                // The control panels on USB: the layout comes from the desktop's panel file.
+                Spacer(Modifier.height(8.dp))
+                val panelFilePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                ) { uri -> uri?.let(onImportPanelFile) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.panels_title), fontSize = 14.sp)
+                    Spacer(Modifier.weight(1f))
+                    // Any type: a .conf file has no type of its own. Spelled out, as the text
+                    // itself would open a block comment for a reader of this file.
+                    OutlinedButton(onClick = { panelFilePicker.launch(arrayOf("\u002A/\u002A")) }) {
+                        Text(stringResource(R.string.panels_import), fontSize = 12.sp)
+                    }
+                }
+                if (panelFileStatus.isNotEmpty()) Text(panelFileStatus, fontSize = 11.sp)
+                val panelIconPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+                ) { uri -> uri?.let(onImportPanelIcons) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.weight(1f))
+                    OutlinedButton(onClick = { panelIconPicker.launch(null) }) {
+                        Text(stringResource(R.string.panels_icons_import), fontSize = 12.sp)
+                    }
+                }
+                if (panelIconStatus.isNotEmpty()) Text(panelIconStatus, fontSize = 11.sp)
+                Text(stringResource(R.string.panels_icons_hint), fontSize = 11.sp, color = Color.Gray)
+                if (panelEncoderSteps.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(stringResource(R.string.panels_knob_step), fontSize = 12.sp)
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        panelEncoderSteps.forEachIndexed { index, (hz, label) ->
+                            SegmentedButton(
+                                selected = panelEncoderHz == hz,
+                                onClick = { onPanelEncoderStep(hz) },
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = panelEncoderSteps.size),
+                            ) { Text(label, fontSize = 11.sp, maxLines = 1) }
+                        }
+                    }
+                }
+                Text(stringResource(R.string.panels_hint), fontSize = 11.sp, color = Color.Gray)
+
                 // A Bluetooth PTT button on its own GATT connection. Unlike the
                 // two switches above this one is not a key or a touch event, so
                 // it needs the Bluetooth API - and that is why it starts at
@@ -627,9 +676,20 @@ fun SettingsDialog(
                         stringResource(R.string.settings_mic_bt),
                     )
                     val micKeys = listOf("android_mic", "android_bt")
+                    // One name per radio software, joined by `|` (build 19): this
+                    // radio software's name is shown and replaced, the others kept.
                     micLabels.forEachIndexed { i, label ->
-                        var selectedProfile by remember {
+                        var stored by remember {
                             mutableStateOf(prefs.getString("mic_profile_${micKeys[i]}", "") ?: "")
+                        }
+                        val names = stored.split('|').map { it.trim() }.filter { it.isNotEmpty() }
+                        // In the list's order, as the PTT chooses (build 20).
+                        val selectedProfile = txProfileNames.firstOrNull { it in names } ?: ""
+                        val others = names.filter { it !in txProfileNames }
+                        fun store(chosen: String?) {
+                            val kept = others + listOfNotNull(chosen)
+                            stored = kept.joinToString("|")
+                            prefs.edit().putString("mic_profile_${micKeys[i]}", stored).apply()
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(label, fontSize = 12.sp, modifier = Modifier.weight(0.4f))
@@ -637,7 +697,11 @@ fun SettingsDialog(
                             Box(modifier = Modifier.weight(0.6f)) {
                                 OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
                                     Text(
-                                        if (selectedProfile.isEmpty()) stringResource(R.string.settings_none) else selectedProfile,
+                                        when {
+                                            selectedProfile.isNotEmpty() -> selectedProfile
+                                            others.isNotEmpty() -> stringResource(R.string.settings_mic_profile_other_software, others.joinToString(", "))
+                                            else -> stringResource(R.string.settings_none)
+                                        },
                                         fontSize = 11.sp, maxLines = 1
                                     )
                                 }
@@ -645,8 +709,7 @@ fun SettingsDialog(
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.settings_none)) },
                                         onClick = {
-                                            selectedProfile = ""
-                                            prefs.edit().putString("mic_profile_${micKeys[i]}", "").apply()
+                                            store(null)
                                             expanded = false
                                         }
                                     )
@@ -654,8 +717,7 @@ fun SettingsDialog(
                                         DropdownMenuItem(
                                             text = { Text(name, fontSize = 12.sp) },
                                             onClick = {
-                                                selectedProfile = name
-                                                prefs.edit().putString("mic_profile_${micKeys[i]}", name).apply()
+                                                store(name)
                                                 expanded = false
                                             }
                                         )
@@ -794,19 +856,6 @@ fun SettingsDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         },
     )
-}
-
-/** Parse "21:Normaal,25:Remote" into list of (index, name) pairs. */
-fun parseTxProfiles(str: String): List<Pair<Int, String>> {
-    if (str.isBlank()) return emptyList()
-    return str.split(",").mapNotNull { entry ->
-        val parts = entry.trim().split(":", limit = 2)
-        if (parts.size == 2) {
-            val idx = parts[0].trim().toIntOrNull()
-            val name = parts[1].trim()
-            if (idx != null && name.isNotEmpty()) idx to name else null
-        } else null
-    }
 }
 
 /**

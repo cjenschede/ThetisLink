@@ -6,13 +6,21 @@
 
 use super::*;
 use crate::ui::controls::frequency::step_on_grid;
+use sdr_remote_logic::panel_ptt::only_lets_go;
+use sdr_remote_surface::InputValue;
 
 impl SdrRemoteApp {
     pub(super) fn process_midi_events(&mut self) {
-        use crate::midi::{MidiEvent, MidiAction};
-        use sdr_remote_core::protocol::ControlId;
+        use crate::midi::MidiEvent;
 
-        let freq_steps: &[u64] = &[10, 100, 500, 1_000, 10_000];
+        // MIDI learning lives on the MIDI tab: when it was not drawn last frame, learning stops,
+        // so a forgotten learn cannot turn the next MIDI control touched into a mapping unseen.
+        if !self.midi_section_shown && self.midi_learn_for.is_some() {
+            log::info!("MIDI: learning stopped, the MIDI tab is no longer shown");
+            self.midi_learn_for = None;
+            self.midi.set_learn_mode(false);
+        }
+        self.midi_section_shown = false;
 
         while let Ok(event) = self.midi.event_rx.try_recv() {
             match event {
@@ -31,29 +39,8 @@ impl SdrRemoteApp {
                             control_type: if is_note {
                                 crate::midi::ControlType::Button
                             } else {
-                                // Auto-detect: if action is encoder-type, default to Encoder
-                                match self.midi_learn_action {
-                                    MidiAction::VfoATune | MidiAction::VfoBTune
-                                    | MidiAction::Vrx1Tune | MidiAction::Vrx2Tune
-                                    | MidiAction::Radio1Tune | MidiAction::Radio2Tune
-                                    | MidiAction::NrLevel => crate::midi::ControlType::Encoder,
-                                    MidiAction::MasterVolume | MidiAction::VfoAVolume
-                                    | MidiAction::VfoBVolume | MidiAction::TxGain
-                                    | MidiAction::Drive | MidiAction::AgcGain
-                                    | MidiAction::SqlLevel | MidiAction::CwSpeed
-                                    | MidiAction::TuneDrive | MidiAction::MonVolume
-                                    | MidiAction::RxBalance | MidiAction::RitOffset
-                                    | MidiAction::XitOffset | MidiAction::YaesuVolume
-                                    | MidiAction::Radio2Volume | MidiAction::Vrx1Volume
-                                    | MidiAction::Vrx2Volume | MidiAction::YaesuRfGain
-                                    | MidiAction::YaesuMicGain
-                                    | MidiAction::SpectrumZoom | MidiAction::SpectrumPan
-                                    | MidiAction::RefLevel | MidiAction::WaterfallContrast
-                                    | MidiAction::Rx2SpectrumZoom | MidiAction::Rx2SpectrumPan
-                                    | MidiAction::Rx2RefLevel | MidiAction::Rx2WaterfallContrast
-                                        => crate::midi::ControlType::Slider,
-                                    _ => crate::midi::ControlType::Button,
-                                }
+                                // The function's own kind (sdr_remote_surface).
+                                crate::midi::ControlType::from_kind(self.midi_learn_action.default_control())
                             },
                             action: self.midi_learn_action,
                         };
@@ -64,392 +51,22 @@ impl SdrRemoteApp {
                     }
                 }
                 MidiEvent::Button(action, velocity) => {
-                    self.midi_last_event = format!("{} {}", action.label(), if velocity > 0 { "ON" } else { "OFF" });
-                    let pressed = velocity > 0;
-                    match action {
-                        MidiAction::Ptt => {
-                            // Thetis, the same way as YaesuPtt below (build 77).
-                            if self.midi_ptt_toggle_mode {
-                                if pressed {
-                                    self.thetis_latches = self.thetis_latches.latching_press(
-                                        sdr_remote_logic::ptt_intent::PttSource::Midi,
-                                        self.thetis_resampled_sources(),
-                                    );
-                                }
-                            } else {
-                                self.thetis_latches.midi = pressed;
-                            }
-                        }
-                        MidiAction::ModeCycle if pressed => {
-                            let modes: &[u8] = &[0, 1, 3, 4, 7, 9, 6, 5]; // LSB USB CWL CWU DIGU DIGL AM FM
-                            if let Some(idx) = modes.iter().position(|&m| m == self.mode) {
-                                let next = modes[(idx + 1) % modes.len()];
-                                let _ = self.cmd_tx.send(Command::SetMode(next));
-                            }
-                        }
-                        MidiAction::BandUp if pressed => {
-                            self.midi_band_step(1);
-                        }
-                        MidiAction::BandDown if pressed => {
-                            self.midi_band_step(-1);
-                        }
-                        MidiAction::Rx2BandUp if pressed => {
-                            self.midi_band_step_for(Vfo::B, 1);
-                        }
-                        MidiAction::Rx2BandDown if pressed => {
-                            self.midi_band_step_for(Vfo::B, -1);
-                        }
-                        MidiAction::Radio1BandUp if pressed => {
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::YaesuButton, 5));
-                        }
-                        MidiAction::Radio1BandDown if pressed => {
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::YaesuButton, 6));
-                        }
-                        MidiAction::Radio2BandUp if pressed => {
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::Yaesu2Button, 5));
-                        }
-                        MidiAction::Radio2BandDown if pressed => {
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::Yaesu2Button, 6));
-                        }
-                        MidiAction::NrToggle if pressed => {
-                            let new_nr = if self.nr_level > 0 { 0 } else { 2 };
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::NoiseReduction, new_nr as u16));
-                        }
-                        MidiAction::AnfToggle if pressed => {
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::AutoNotchFilter, if self.anf_on { 0 } else { 1 }));
-                        }
-                        MidiAction::Rx2Toggle if pressed => {
-                            self.rx2_enabled = !self.rx2_enabled;
-                            self.rx2_enabled_pending = Some((Instant::now(), self.rx2_enabled));
-                            let _ = self.cmd_tx.send(Command::SetRx2Enabled(self.rx2_enabled));
-                        }
-                        MidiAction::VfoSwap if pressed => {
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::VfoSwap, 2));
-                        }
-                        MidiAction::PowerToggle if pressed => {
-                            let val = if self.power_on { 0 } else { 1 };
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::PowerOnOff, val));
-                        }
-                        MidiAction::MicAgcToggle if pressed => {
-                            let new_val = !self.agc_enabled;
-                            let _ = self.cmd_tx.send(Command::SetAgcEnabled(new_val));
-                            self.agc_enabled = new_val;
-                        }
-                        MidiAction::FreqStepUp if pressed => {
-                            if self.freq_step_index < freq_steps.len() - 1 {
-                                self.freq_step_index += 1;
-                            }
-                        }
-                        MidiAction::FreqStepDown if pressed => {
-                            if self.freq_step_index > 0 {
-                                self.freq_step_index -= 1;
-                            }
-                        }
-                        // The width buttons' rule (`filter_width::step`, build 245):
-                        // one step to the next width, on the mode's own side of
-                        // the carrier. It was +/-50 Hz on both edges, and in USB
-                        // the low edge crossed the carrier after two presses,
-                        // a pair the server has refused since build 244.
-                        MidiAction::FilterWiden | MidiAction::FilterNarrow if pressed => {
-                            use sdr_remote_logic::filter_width::{step, Step};
-                            let dir = if matches!(action, MidiAction::FilterWiden) { Step::Wider } else { Step::Narrower };
-                            if let Some((new_low, new_high)) = step(self.mode, self.filter_low_hz, self.filter_high_hz, dir) {
-                                let _ = self.cmd_tx.send(Command::SetControl(ControlId::FilterLow, new_low as i16 as u16));
-                                let _ = self.cmd_tx.send(Command::SetControl(ControlId::FilterHigh, new_high as i16 as u16));
-                            }
-                        }
-                        MidiAction::NrLevel if pressed => {
-                            // Cycle NR level: 0 -> 1 -> 2 -> 3 -> 4 -> 0
-                            let next = (self.nr_level + 1) % 5;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::NoiseReduction, next as u16));
-                        }
-                        MidiAction::AgcMode if pressed => {
-                            // Cycle AGC: 0=Off,1=Long,2=Slow,3=Med,4=Fast
-                            let next = (self.agc_mode + 1) % 5;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::AgcMode, next as u16));
-                        }
-                        MidiAction::NbToggle if pressed => {
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::NoiseBlanker, if self.nb_enable { 0 } else { 1 }));
-                        }
-                        MidiAction::ApfToggle if pressed => {
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::ApfEnable, if self.apf_enable { 0 } else { 1 }));
-                        }
-                        MidiAction::VfoLock if pressed => {
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::VfoLock, if self.vfo_lock { 0 } else { 1 }));
-                        }
-                        MidiAction::RitToggle if pressed => {
-                            self.rit_enable = !self.rit_enable;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::RitEnable, self.rit_enable as u16));
-                        }
-                        MidiAction::XitToggle if pressed => {
-                            self.xit_enable = !self.xit_enable;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::XitEnable, self.xit_enable as u16));
-                        }
-                        MidiAction::SqlToggle if pressed => {
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::SqlEnable, if self.sql_enable { 0 } else { 1 }));
-                        }
-                        MidiAction::TuneToggle if pressed => {
-                            // The same press as the button (2.13.3 build 3), PA
-                            // standby and restore included. Until build 1 it
-                            // always sent "on"; build 1 made it a toggle that
-                            // skipped the PA.
-                            self.toggle_thetis_tune();
-                        }
-                        MidiAction::MuteAll if pressed => {
-                            self.mute = !self.mute;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::Mute, self.mute as u16));
-                        }
-                        MidiAction::Rx1Mute if pressed => {
-                            self.rx_mute = !self.rx_mute;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::RxMute, self.rx_mute as u16));
-                        }
-                        // A latch, exactly like MidiAction::Ptt above. It toggled
-                        // from `yaesu_tx_active` - the RADIO's state - so with
-                        // another client transmitting a press meant "switch that
-                        // off", and after our own press the toggle was inverted
-                        // for as long as the readback took. The LED is set by
-                        // drive_yaesu_ptt(), from what actually goes out.
-                        MidiAction::YaesuPtt => {
-                            if self.midi_ptt_toggle_mode {
-                                if pressed {
-                                    self.yaesu_latches[0] = self.yaesu_latches[0]
-                                        .latching_press(
-                                            sdr_remote_logic::ptt_intent::PttSource::Midi,
-                                            self.resampled_sources(0),
-                                        );
-                                }
-                            } else {
-                                self.yaesu_latches[0].midi = pressed;
-                            }
-                        }
-                        MidiAction::Radio2Ptt => {
-                            if self.midi_ptt_toggle_mode {
-                                if pressed {
-                                    self.yaesu_latches[1] = self.yaesu_latches[1]
-                                        .latching_press(
-                                            sdr_remote_logic::ptt_intent::PttSource::Midi,
-                                            self.resampled_sources(1),
-                                        );
-                                }
-                            } else {
-                                self.yaesu_latches[1].midi = pressed;
-                            }
-                        }
-                        _ => {}
+                    self.midi_last_event = format!("{} {}", self.radio_named(action.label()), if velocity > 0 { "ON" } else { "OFF" });
+                    if !self.screen_without_controls() || only_lets_go(action, InputValue::Press(velocity > 0)) {
+                        self.run_press(action, velocity > 0);
                     }
                 }
+                MidiEvent::Slider(..) | MidiEvent::Encoder(..) if self.screen_without_controls() => {}
                 MidiEvent::Slider(action, value) => {
-                    self.midi_last_event = format!("{} = {}", action.label(), value);
-                    let frac = value as f32 / 127.0;
-                    match action {
-                        MidiAction::MasterVolume => {
-                            self.rx_volume = frac;
-                            let _ = self.cmd_tx.send(Command::SetRxVolume(frac));
-                        }
-                        MidiAction::VfoAVolume => {
-                            // Log scale to match UI slider (0.001..=1.0 logarithmic)
-                            self.vfo_a_volume = (0.001_f32 * (1000.0_f32).powf(frac)).max(0.001);
-                            let _ = self.cmd_tx.send(Command::SetVfoAVolume(self.vfo_a_volume));
-                        }
-                        MidiAction::VfoBVolume => {
-                            self.vfo_b_volume = (0.001_f32 * (1000.0_f32).powf(frac)).max(0.001);
-                            let _ = self.cmd_tx.send(Command::SetVfoBVolume(self.vfo_b_volume));
-                        }
-                        MidiAction::TxGain => {
-                            // Over the slider's dB range; all the way down is off.
-                            self.tx_gain = sdr_remote_logic::commands::tx_gain_from_fraction(frac);
-                            let _ = self.cmd_tx.send(Command::SetTxGain(self.tx_gain));
-                        }
-                        MidiAction::Drive => {
-                            let drive = (frac * 100.0).round() as u8;
-                            self.drive_level = drive;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::DriveLevel, drive as u16));
-                        }
-                        MidiAction::SpectrumZoom | MidiAction::Rx2SpectrumZoom => {
-                            // Slider: bottom = the lowest zoom the rows allow, top = the
-                            // highest (logarithmic).
-                            let zooms = super::spectrum::zoom_range(self.allow_zoom_below_2x);
-                            let zoom = zooms.start() * (zooms.end() / zooms.start()).powf(frac);
-                            self.midi_set_zoom(matches!(action, MidiAction::Rx2SpectrumZoom), zoom);
-                        }
-                        MidiAction::SpectrumPan | MidiAction::Rx2SpectrumPan => {
-                            // Slider: 0 = full left, 64 = centre, 127 = full right, of
-                            // what the zoom allows.
-                            let rx2 = matches!(action, MidiAction::Rx2SpectrumPan);
-                            let zoom = if rx2 { self.rx2_spectrum_zoom } else { self.spectrum_zoom };
-                            self.midi_set_pan(rx2, (frac * 2.0 - 1.0) * super::spectrum::pan_limit(zoom));
-                        }
-                        MidiAction::RefLevel | MidiAction::Rx2RefLevel => {
-                            // Slider: over the rows' range.
-                            let r = super::spectrum::REF_DB_RANGE;
-                            self.midi_set_ref(matches!(action, MidiAction::Rx2RefLevel), r.start() + frac * (r.end() - r.start()));
-                        }
-                        MidiAction::WaterfallContrast | MidiAction::Rx2WaterfallContrast => {
-                            // Slider: over the rows' range.
-                            let c = super::spectrum::WF_CONTRAST_RANGE;
-                            self.midi_set_contrast(matches!(action, MidiAction::Rx2WaterfallContrast), c.start() + frac * (c.end() - c.start()));
-                        }
-                        MidiAction::AgcGain => {
-                            // The whole `agc_gain_range`, dB as i16 on the wire
-                            // (until build 5 cast straight to u16, so the bottom
-                            // seventh of the knob all landed on 0).
-                            let range = sdr_remote_core::agc_gain_range(self.server_signed_agc_gain);
-                            let (lo, hi) = (*range.start(), *range.end());
-                            let gain = (lo + frac * (hi - lo)).round() as i16 as u16;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::AgcGain, gain));
-                        }
-                        MidiAction::SqlLevel => {
-                            let level = (frac * sdr_remote_core::SQL_LEVEL_MAX as f32).round() as u16;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::SqlLevel, level));
-                        }
-                        MidiAction::CwSpeed => {
-                            let wpm = (1.0 + frac * 59.0).round() as u16;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::CwKeyerSpeed, wpm));
-                        }
-                        MidiAction::TuneDrive => {
-                            let drive = (frac * 100.0).round() as u16;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::TuneDrive, drive));
-                        }
-                        MidiAction::MonVolume => {
-                            // Slider: 0=-40dB, 127=0dB
-                            let db = (-40.0 + frac * 40.0).round() as i16;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::MonitorVolume, db as u16));
-                        }
-                        MidiAction::RxBalance => {
-                            // Slider: 0=-40, 64=0, 127=+40
-                            let bal = (-40.0 + frac * 80.0).round() as i16;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::RxBalance, bal as u16));
-                        }
-                        MidiAction::RitOffset => {
-                            // Slider: 0-127 -> ±1270 Hz in 20 Hz steps (center=0)
-                            let hz = ((value as i16 - 64) * 20).clamp(-9999, 9999);
-                            self.rit_offset = hz;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::RitOffset, hz as u16));
-                        }
-                        MidiAction::XitOffset => {
-                            let hz = ((value as i16 - 64) * 20).clamp(-9999, 9999);
-                            self.xit_offset = hz;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::XitOffset, hz as u16));
-                        }
-                        MidiAction::YaesuVolume => {
-                            self.yaesu_volume = Self::midi_log_volume(frac);
-                            let _ = self.cmd_tx.send(Command::SetYaesuVolume(self.yaesu_volume));
-                        }
-                        MidiAction::Radio2Volume => {
-                            self.yaesu2_volume = Self::midi_log_volume(frac);
-                            let _ = self.cmd_tx.send(Command::SetYaesu2Volume(self.yaesu2_volume));
-                        }
-                        MidiAction::Vrx1Volume => {
-                            self.vrx1_volume = Self::midi_log_volume(frac);
-                            let _ = self.cmd_tx.send(Command::SetVrxVolume(self.vrx1_volume));
-                        }
-                        MidiAction::Vrx2Volume => {
-                            self.vrx2_volume = Self::midi_log_volume(frac);
-                            let _ = self.cmd_tx.send(Command::SetVrx2Volume(self.vrx2_volume));
-                        }
-                        MidiAction::YaesuRfGain => {
-                            self.yaesu_rf_gain = (frac * 255.0).round() as u16;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::YaesuRfGain, self.yaesu_rf_gain));
-                        }
-                        MidiAction::YaesuMicGain => {
-                            self.yaesu_radio_mic_gain = (frac * 100.0).round() as u16;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::YaesuRadioMicGain, self.yaesu_radio_mic_gain));
-                        }
-                        _ => {}
-                    }
+                    self.midi_last_event = format!("{} = {}", self.radio_named(action.label()), value);
+                    self.run_absolute(action, super::radio_function::fraction_of_128(value));
                 }
                 MidiEvent::Encoder(action, delta) => {
-                    self.midi_last_event = format!("{} delta={}", action.label(), delta);
-                    let step = self.midi_encoder_hz;
-                    match action {
-                        MidiAction::VfoATune => {
-                            // Clamp to +/-1 on direction change (encoder backlash compensation)
-                            let dir = if delta > 0 { 1i8 } else { -1 };
-                            let clamped = if dir != self.midi_last_dir_a && self.midi_last_dir_a != 0 {
-                                dir
-                            } else {
-                                delta
-                            };
-                            self.midi_last_dir_a = dir;
-                            let new_freq = (self.frequency_hz as i64 + clamped as i64 * step as i64).max(0) as u64;
-                            let _ = self.cmd_tx.send(Command::SetFrequency(new_freq));
-                            self.set_pending_freq_a(new_freq);
-                        }
-                        MidiAction::VfoBTune => {
-                            let dir = if delta > 0 { 1i8 } else { -1 };
-                            let clamped = if dir != self.midi_last_dir_b && self.midi_last_dir_b != 0 {
-                                dir
-                            } else {
-                                delta
-                            };
-                            self.midi_last_dir_b = dir;
-                            let new_freq = (self.rx2_frequency_hz as i64 + clamped as i64 * step as i64).max(0) as u64;
-                            let _ = self.cmd_tx.send(Command::SetFrequencyRx2(new_freq));
-                            self.set_pending_freq_b(new_freq);
-                        }
-                        MidiAction::Vrx1Tune => {
-                            self.midi_vrx_tune(0, delta, step);
-                        }
-                        MidiAction::Vrx2Tune => {
-                            self.midi_vrx_tune(1, delta, step);
-                        }
-                        MidiAction::Radio1Tune => {
-                            let new_freq = (self.yaesu_freq_a as i64 + delta as i64 * step as i64).max(0) as u64;
-                            let _ = self.cmd_tx.send(Command::SetYaesuFreq(new_freq));
-                            self.set_pending_yaesu_freq(0, new_freq);
-                        }
-                        MidiAction::Radio2Tune => {
-                            let new_freq = (self.yaesu2_freq_a as i64 + delta as i64 * step as i64).max(0) as u64;
-                            let _ = self.cmd_tx.send(Command::SetYaesu2Freq(new_freq));
-                            self.set_pending_yaesu_freq(1, new_freq);
-                        }
-                        MidiAction::SpectrumZoom | MidiAction::Rx2SpectrumZoom => {
-                            let rx2 = matches!(action, MidiAction::Rx2SpectrumZoom);
-                            let zoom = if rx2 { self.rx2_spectrum_zoom } else { self.spectrum_zoom };
-                            self.midi_set_zoom(rx2, zoom * 1.1_f32.powi(delta as i32));
-                        }
-                        MidiAction::SpectrumPan | MidiAction::Rx2SpectrumPan => {
-                            // A tenth of what the zoom allows per notch, as the rows' wheel.
-                            let rx2 = matches!(action, MidiAction::Rx2SpectrumPan);
-                            let (zoom, pan) = if rx2 { (self.rx2_spectrum_zoom, self.rx2_spectrum_pan) } else { (self.spectrum_zoom, self.spectrum_pan) };
-                            self.midi_set_pan(rx2, pan + 0.1 * super::spectrum::pan_limit(zoom) * delta as f32);
-                        }
-                        MidiAction::RefLevel | MidiAction::Rx2RefLevel => {
-                            let rx2 = matches!(action, MidiAction::Rx2RefLevel);
-                            let ref_db = if rx2 { self.rx2_spectrum_ref_db } else { self.spectrum_ref_db };
-                            self.midi_set_ref(rx2, ref_db + delta as f32);
-                        }
-                        MidiAction::WaterfallContrast | MidiAction::Rx2WaterfallContrast => {
-                            let rx2 = matches!(action, MidiAction::Rx2WaterfallContrast);
-                            let c = if rx2 { self.rx2_waterfall_contrast } else { self.waterfall_contrast };
-                            self.midi_set_contrast(rx2, c * 1.1_f32.powi(delta as i32));
-                        }
-                        MidiAction::NrLevel => {
-                            // Encoder: up = increase, down = decrease, clamp 0-4
-                            let new_level = (self.nr_level as i32 + if delta > 0 { 1 } else { -1 }).clamp(0, 4) as u8;
-                            if new_level != self.nr_level {
-                                let _ = self.cmd_tx.send(Command::SetControl(ControlId::NoiseReduction, new_level as u16));
-                            }
-                        }
-                        MidiAction::RitOffset => {
-                            let new_hz = (self.rit_offset as i32 + delta as i32 * 10).clamp(-9999, 9999) as i16;
-                            self.rit_offset = new_hz;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::RitOffset, new_hz as u16));
-                        }
-                        MidiAction::XitOffset => {
-                            let new_hz = (self.xit_offset as i32 + delta as i32 * 10).clamp(-9999, 9999) as i16;
-                            self.xit_offset = new_hz;
-                            let _ = self.cmd_tx.send(Command::SetControl(ControlId::XitOffset, new_hz as u16));
-                        }
-                        _ => {}
-                    }
+                    self.midi_last_event = format!("{} delta={}", self.radio_named(action.label()), delta);
+                    self.run_relative(action, delta);
                 }
             }
         }
-    }
-
-    pub(super) fn midi_log_volume(frac: f32) -> f32 {
-        (0.001_f32 * (1000.0_f32).powf(frac)).max(0.001)
     }
 
     pub(super) fn midi_vrx_tune(&mut self, vrx_id: u8, delta: i8, step_hz: u64) {
@@ -474,30 +91,17 @@ impl SdrRemoteApp {
         }
     }
 
-    pub(super) fn midi_band_step(&mut self, direction: i32) {
-        self.midi_band_step_for(Vfo::A, direction);
-    }
-
-    pub(super) fn midi_band_step_for(&mut self, vfo: Vfo, direction: i32) {
-        const BANDS: &[(&str, u64)] = &[
-            ("160m", 1_900_000), ("80m", 3_700_000), ("60m", 5_354_000),
-            ("40m", 7_100_000), ("30m", 10_120_000), ("20m", 14_200_000),
-            ("17m", 18_100_000), ("15m", 21_200_000), ("12m", 24_930_000),
-            ("10m", 28_500_000), ("6m", 50_200_000),
-        ];
-        let freq_hz = match vfo {
-            Vfo::A => self.frequency_hz,
-            Vfo::B => self.rx2_frequency_hz,
-        };
-        let current = band_label(freq_hz);
-        let idx = BANDS.iter().position(|&(name, _)| name == current);
-        let new_idx = match idx {
-            Some(i) => (i as i32 + direction).rem_euclid(BANDS.len() as i32) as usize,
-            None => 0,
-        };
-        self.save_current_band(vfo);
-        self.restore_band(vfo, BANDS[new_idx].0, BANDS[new_idx].1);
-        self.save_full_config();
+    /// Releases every MIDI PTT, on every transmitter, when learning starts, a mapping is
+    /// removed or the MIDI PTT mode changes: the release of a MIDI key held through that
+    /// change would otherwise become a learn, find no mapping, or be ignored by the toggle,
+    /// and leave the transmitter on. As the control surfaces and the Bluetooth button do.
+    pub(super) fn midi_release_ptt(&mut self, why: &str) {
+        let held: Vec<bool> = (0u8..3).map(|t| self.tx_latches(t).0.midi).collect();
+        log::info!("MIDI: {why}, its PTT released (thetis={} yaesu1={} yaesu2={})", held[0], held[1], held[2]);
+        for target in 0u8..3 {
+            let (latches, resampled) = self.tx_latches(target);
+            *latches = latches.hold(sdr_remote_logic::ptt_intent::PttSource::Midi, false, resampled);
+        }
     }
 
     pub(super) fn render_midi_action_section(ui: &mut egui::Ui, title: &str) {
@@ -505,84 +109,37 @@ impl SdrRemoteApp {
         ui.label(RichText::new(title).strong().color(Color32::from_rgb(170, 205, 240)));
     }
 
-    pub(super) fn render_midi_action_pair(
-        ui: &mut egui::Ui,
-        selected: &mut crate::midi::MidiAction,
-        left: crate::midi::MidiAction,
-        right: crate::midi::MidiAction,
-    ) {
-        ui.horizontal(|ui| {
-            ui.selectable_value(selected, left, left.label());
-            ui.selectable_value(selected, right, right.label());
-        });
-    }
-
     pub(super) fn render_midi_action_single(
         ui: &mut egui::Ui,
-        selected: &mut crate::midi::MidiAction,
-        action: crate::midi::MidiAction,
+        selected: &mut sdr_remote_surface::RadioFunction,
+        action: sdr_remote_surface::RadioFunction,
+        names: super::yaesu_panel::RadioNames,
     ) {
-        ui.selectable_value(selected, action, action.label());
+        ui.selectable_value(selected, action, names.label(action.label()));
     }
 
-    pub(super) fn render_midi_action_picker(ui: &mut egui::Ui, selected: &mut crate::midi::MidiAction) {
-        use crate::midi::MidiAction;
-
-        Self::render_midi_action_section(ui, "RX");
-        Self::render_midi_action_pair(ui, selected, MidiAction::VfoATune, MidiAction::VfoBTune);
-        Self::render_midi_action_pair(ui, selected, MidiAction::VfoAVolume, MidiAction::VfoBVolume);
-        Self::render_midi_action_pair(ui, selected, MidiAction::BandUp, MidiAction::Rx2BandUp);
-        Self::render_midi_action_pair(ui, selected, MidiAction::BandDown, MidiAction::Rx2BandDown);
-        Self::render_midi_action_single(ui, selected, MidiAction::Ptt);
-
-        super::helpers::rule(ui);
-        Self::render_midi_action_section(ui, "VRX");
-        Self::render_midi_action_pair(ui, selected, MidiAction::Vrx1Tune, MidiAction::Vrx2Tune);
-        Self::render_midi_action_pair(ui, selected, MidiAction::Vrx1Volume, MidiAction::Vrx2Volume);
-
-        super::helpers::rule(ui);
-        Self::render_midi_action_section(ui, &rust_i18n::t!("screen_radio").to_string());
-        Self::render_midi_action_pair(ui, selected, MidiAction::YaesuPtt, MidiAction::Radio2Ptt);
-        Self::render_midi_action_pair(ui, selected, MidiAction::Radio1Tune, MidiAction::Radio2Tune);
-        Self::render_midi_action_pair(ui, selected, MidiAction::YaesuVolume, MidiAction::Radio2Volume);
-        Self::render_midi_action_pair(ui, selected, MidiAction::Radio1BandUp, MidiAction::Radio2BandUp);
-        Self::render_midi_action_pair(ui, selected, MidiAction::Radio1BandDown, MidiAction::Radio2BandDown);
-
-        super::helpers::rule(ui);
-        Self::render_midi_action_section(ui, &rust_i18n::t!("screen_other_advanced").to_string());
-        const PRIMARY_ACTIONS: &[MidiAction] = &[
-            MidiAction::Ptt,
-            MidiAction::VfoATune,
-            MidiAction::VfoBTune,
-            MidiAction::VfoAVolume,
-            MidiAction::VfoBVolume,
-            MidiAction::BandUp,
-            MidiAction::BandDown,
-            MidiAction::Rx2BandUp,
-            MidiAction::Rx2BandDown,
-            MidiAction::Vrx1Tune,
-            MidiAction::Vrx2Tune,
-            MidiAction::Vrx1Volume,
-            MidiAction::Vrx2Volume,
-            MidiAction::YaesuPtt,
-            MidiAction::Radio2Ptt,
-            MidiAction::Radio1Tune,
-            MidiAction::Radio2Tune,
-            MidiAction::YaesuVolume,
-            MidiAction::Radio2Volume,
-            MidiAction::Radio1BandUp,
-            MidiAction::Radio1BandDown,
-            MidiAction::Radio2BandUp,
-            MidiAction::Radio2BandDown,
-        ];
-        for action in crate::midi::MidiAction::ALL {
-            if PRIMARY_ACTIONS.contains(action) {
-                continue;
+    /// The functions to choose from in groups; `screens` false (MIDI) leaves out what only a screen
+    /// can do, a receiver's meter.
+    pub(super) fn render_midi_action_picker(
+        ui: &mut egui::Ui,
+        selected: &mut sdr_remote_surface::RadioFunction,
+        names: super::yaesu_panel::RadioNames,
+        screens: bool,
+    ) {
+        for (i, (title, functions)) in PICKER.iter().enumerate() {
+            if i > 0 {
+                super::helpers::rule(ui);
             }
-            Self::render_midi_action_single(ui, selected, *action);
+            Self::render_midi_action_section(ui, &names.group_title(title));
+            ui.horizontal_wrapped(|ui| {
+                for f in functions.iter().filter(|f| screens || f.meter().is_none()) {
+                    Self::render_midi_action_single(ui, selected, *f, names);
+                }
+            });
         }
     }
     pub(super) fn render_midi_screen(&mut self, ui: &mut egui::Ui) {
+        self.midi_section_shown = true;
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
 
         // Device selection
@@ -629,36 +186,25 @@ impl SdrRemoteApp {
         super::helpers::rule(ui);
 
         // MIDI PTT mode (independent from main PTT mode)
+        let mut mode_changed = false;
         ui.horizontal(|ui| {
             ui.label("MIDI PTT:");
             if ui.selectable_label(!self.midi_ptt_toggle_mode, rust_i18n::t!("screen_push_to_talk").to_string()).clicked() {
                 self.midi_ptt_toggle_mode = false;
                 self.save_ptt_config();
+                mode_changed = true;
             }
             if ui.selectable_label(self.midi_ptt_toggle_mode, rust_i18n::t!("screen_toggle").to_string()).clicked() {
                 self.midi_ptt_toggle_mode = true;
                 self.save_ptt_config();
+                mode_changed = true;
             }
         });
+        if mode_changed {
+            self.midi_release_ptt("PTT mode changed");
+        }
 
-        // Encoder step setting
-        ui.horizontal(|ui| {
-            ui.label(rust_i18n::t!("screen_encoder_step").to_string());
-            let steps: &[u64] = &[1, 10, 100, 500, 1000];
-            let labels = ["1 Hz", "10 Hz", "100 Hz", "500 Hz", "1 kHz"];
-            for (i, &step) in steps.iter().enumerate() {
-                let btn = if self.midi_encoder_hz == step {
-                    egui::Button::new(RichText::new(labels[i]).size(11.0).strong())
-                        .fill(Color32::from_rgb(100, 160, 230))
-                } else {
-                    egui::Button::new(RichText::new(labels[i]).size(11.0))
-                };
-                if ui.add(btn).clicked() {
-                    self.midi_encoder_hz = step;
-                    self.save_full_config();
-                }
-            }
-        });
+        self.render_encoder_step(ui);
 
         super::helpers::rule(ui);
 
@@ -690,7 +236,7 @@ impl SdrRemoteApp {
                 for (i, mapping) in mappings.iter().enumerate() {
                     ui.monospace(mapping.source_label());
                     ui.label(mapping.control_type.label());
-                    ui.label(mapping.action.label());
+                    ui.label(self.radio_named(mapping.action.label()));
                     if ui.small_button("X").clicked() {
                         remove_idx = Some(i);
                     }
@@ -701,15 +247,17 @@ impl SdrRemoteApp {
         if let Some(idx) = remove_idx {
             self.midi.remove_mapping(idx);
             self.save_full_config();
+            self.midi_release_ptt("mapping removed");
         }
 
         ui.add_space(8.0);
 
         // Learn mode / Add mapping
+        let mut learn_started = false;
         if let Some(_) = self.midi_learn_for {
             ui.horizontal(|ui| {
                 ui.label(rust_i18n::t!("screen_learning").to_string());
-                ui.label(RichText::new(self.midi_learn_action.label()).strong());
+                ui.label(RichText::new(self.radio_named(self.midi_learn_action.label())).strong());
                 ui.label(rust_i18n::t!("screen_move_control_hint").to_string());
                 if ui.button(rust_i18n::t!("screen_cancel").to_string()).clicked() {
                     self.midi_learn_for = None;
@@ -719,17 +267,185 @@ impl SdrRemoteApp {
         } else {
             ui.horizontal(|ui| {
                 ui.label(rust_i18n::t!("screen_add").to_string());
+                let names = self.radio_names();
                 egui::ComboBox::from_id_salt("midi_learn_action")
-                    .selected_text(self.midi_learn_action.label())
+                    .selected_text(self.radio_named(self.midi_learn_action.label()))
                     .width(280.0)
                     .show_ui(ui, |ui| {
-                        Self::render_midi_action_picker(ui, &mut self.midi_learn_action);
+                        Self::render_midi_action_picker(ui, &mut self.midi_learn_action, names, false);
                     });
                 if ui.button(rust_i18n::t!("screen_learn").to_string()).clicked() && self.midi.is_connected() {
                     self.midi_learn_for = Some(mappings.len());
                     self.midi.set_learn_mode(true);
+                    learn_started = true;
                 }
             });
         }
+        if learn_started {
+            self.midi_release_ptt("learning started");
+        }
+
+        self.render_surface_section(ui);
+    }
+}
+
+/// The picker in groups, one per radio and channel (RX1, RX2, VRX1, VRX2, Yaesu 1, Yaesu 2),
+/// then the SDR as a whole, the tuners and PAs, the Amplitec and the rotor. Every function is in
+/// exactly one group (a test holds that), so none falls out of the picker.
+pub(super) const PICKER: &[(&str, &[sdr_remote_surface::RadioFunction])] = {
+    use sdr_remote_surface::RadioFunction::*;
+    &[
+        ("RX1", &[
+            VfoATune, VfoAVolume, BandUp, BandDown, MasterVolume, ModeCycle, FreqStepUp, FreqStepDown, Rx1ShowFrequency,
+            NrToggle, NrLevel, AnfToggle, NbToggle, ApfToggle, AgcMode, AgcGain, FilterWiden, FilterNarrow,
+            SqlToggle, SqlLevel, RitToggle, RitOffset, XitToggle, XitOffset, VfoLock, Rx1Mute, RxBalance,
+            SpectrumZoom, SpectrumPan, RefLevel, SpectrumRange, WaterfallContrast,
+            ModeLsb, ModeUsb, ModeCwL, ModeCwU, ModeFm, ModeAm, ModeDigU, ModeDigL, Rx1Audio, VfoSync,
+            Rx1Window, Rx1Level, Rx1Meter,
+        ]),
+        ("RX2", &[
+            VfoBTune, VfoBVolume, Rx2BandUp, Rx2BandDown, Rx2Toggle, VfoSwap,
+            Rx2SpectrumZoom, Rx2SpectrumPan, Rx2RefLevel, Rx2SpectrumRange, Rx2WaterfallContrast,
+            Rx2FilterWiden, Rx2FilterNarrow, Rx2NrToggle, Rx2NbToggle, Rx2AnfToggle, Rx2ApfToggle, Rx2AgcMode, Rx2AgcGain,
+            Rx2SqlToggle, Rx2SqlLevel, Rx2VfoLock, Rx2ShowFrequency, Rx2ModeCycle, Rx2NrLevel,
+            Rx2ModeLsb, Rx2ModeUsb, Rx2ModeCwL, Rx2ModeCwU, Rx2ModeFm, Rx2ModeAm, Rx2ModeDigU, Rx2ModeDigL, Rx2Window, Rx2Level, Rx2Meter,
+        ]),
+        ("VRX1", &[Vrx1Tune, Vrx1Volume, Vrx1Audio, Vrx1ShowFrequency, Vrx1ModeCycle, Vrx1ModeLsb, Vrx1ModeUsb, Vrx1ModeAm, Vrx1ModeFm, Vrx1CopyVfo, Vrx1FilterWiden, Vrx1FilterNarrow,
+            Vrx1SpectrumZoom, Vrx1RefLevel, Vrx1SpectrumRange, Vrx1Window, Vrx1Level, Vrx1Meter]),
+        ("VRX2", &[Vrx2Tune, Vrx2Volume, Vrx2Audio, Vrx2ShowFrequency, Vrx2ModeCycle, Vrx2ModeLsb, Vrx2ModeUsb, Vrx2ModeAm, Vrx2ModeFm, Vrx2CopyVfo, Vrx2FilterWiden, Vrx2FilterNarrow,
+            Vrx2SpectrumZoom, Vrx2RefLevel, Vrx2SpectrumRange, Vrx2Window, Vrx2Level, Vrx2Meter]),
+        ("Yaesu 1", &[
+            YaesuPtt, Radio1Tune, YaesuVolume, Radio1BandUp, Radio1BandDown, YaesuRfGain, YaesuMicGain,
+            YaesuSquelch, YaesuRfPower, Radio1ModeCycle, Radio1AtuTune, Radio1Atu, Radio1AEqualsB,
+            Radio1Split, Radio1VfoAB, Radio1ModeLsb, Radio1ModeUsb, Radio1ModeCwL, Radio1ModeCwU, Radio1ModeFm, Radio1ModeAm, Radio1ModeDigU, Radio1ModeDigL,
+            Radio1Audio, Radio1Att, Radio1BkIn, Radio1Nar, Radio1Dnf, Radio1Agc, Radio1Ipo, Radio1Rit, Radio1Xit, Radio1ClarClear, Radio1MemUp, Radio1MemDown, Radio1Scan, Radio1VfoMem, Radio1Window, Radio1Level, Radio1Meter,
+        ]),
+        ("Yaesu 2", &[
+            Radio2Ptt, Radio2Tune, Radio2Volume, Radio2BandUp, Radio2BandDown, Radio2RfGain,
+            Radio2Squelch, Radio2RfPower, Radio2MicGain, Radio2ModeCycle, Radio2AtuTune, Radio2Atu,
+            Radio2AEqualsB, Radio2Split, Radio2VfoAB, Radio2ModeLsb, Radio2ModeUsb, Radio2ModeCwL, Radio2ModeCwU, Radio2ModeFm, Radio2ModeAm, Radio2ModeDigU, Radio2ModeDigL,
+            Radio2Audio, Radio2Att, Radio2BkIn, Radio2Nar, Radio2Dnf, Radio2Agc, Radio2Ipo, Radio2Rit, Radio2Xit, Radio2ClarClear, Radio2MemUp, Radio2MemDown, Radio2Scan, Radio2VfoMem, Radio2Window, Radio2Level, Radio2Meter,
+        ]),
+        ("SDR", &[Ptt, TxGain, Drive, TuneToggle, TuneDrive, MicAgcToggle, PowerToggle, MonVolume, CwSpeed, MuteAll]),
+        ("Audio", &[MicLevel, Record, PlayRecording]),
+        ("Tuner", &[TunerTune, TunerAbort, TunerSelect, TunerYellow, TunerThreshold, TunerTunedBelow, TunerHysteresis, TunerMinPress, TunerMinTune]),
+        ("SPE", &[SpeTune, SpePowerToggle, SpeOperate, SpeDriveUp, SpeDriveDown]),
+        ("RF2K-S", &[
+            Rf2kTune, Rf2kOperate, Rf2kDriveUp, Rf2kDriveDown, Rf2kShowFrequency, Rf2kSwr, Rf2kTemperature, Rf2kCurrent, Rf2kPower,
+            Rf2kAnt1, Rf2kAnt2, Rf2kAnt3, Rf2kAnt4, Rf2kAntExt, Rf2kAntToggle, Rf2kTunerBypass, Rf2kTunerReset, Rf2kTunerStore,
+            Rf2kErrorReset,
+        ]),
+        ("Amplitec", &[
+            AmplitecA1, AmplitecA2, AmplitecA3, AmplitecA4, AmplitecA5, AmplitecA6, AmplitecAStep,
+            AmplitecB1, AmplitecB2, AmplitecB3, AmplitecB4, AmplitecB5, AmplitecB6, AmplitecBStep,
+        ]),
+        ("Rotor", &[RotorTarget, RotorGo, RotorStop]),
+        ("Ultrabeam", &[
+            UltrabeamSync, Ultrabeam180, UltrabeamStep, UltrabeamBand, UltrabeamGo, UltrabeamBand40m, UltrabeamBand30m, UltrabeamBand20m,
+            UltrabeamBand17m, UltrabeamBand15m, UltrabeamBand12m, UltrabeamBand10m, UltrabeamBand6m, UltrabeamElements,
+        ]),
+    ]
+};
+
+
+impl SdrRemoteApp {
+    /// The tuning step of a click of a knob, on MIDI and on the panels alike (`run_relative` reads
+    /// it for both): one setting, shown on the MIDI tab and in the settings of the panel window.
+    pub(super) fn render_encoder_step(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(rust_i18n::t!("screen_encoder_step").to_string()).on_hover_text(rust_i18n::t!("screen_encoder_step_hover").to_string());
+            for step in sdr_remote_logic::radio_function::ENCODER_STEPS {
+                let label = sdr_remote_logic::radio_function::encoder_step_label(step);
+                let btn = if self.midi_encoder_hz == step {
+                    egui::Button::new(RichText::new(label).size(11.0).strong())
+                        .fill(Color32::from_rgb(100, 160, 230))
+                } else {
+                    egui::Button::new(RichText::new(label).size(11.0))
+                };
+                if ui.add(btn).on_hover_text(rust_i18n::t!("screen_encoder_step_hover").to_string()).clicked() {
+                    self.midi_encoder_hz = step;
+                    self.save_full_config();
+                }
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod picker_tests {
+    use super::PICKER;
+    use sdr_remote_surface::RadioFunction;
+
+    /// Every function in exactly one group: a new function that is not placed fails here, and
+    /// one placed twice too.
+    #[test]
+    fn every_function_is_in_one_group() {
+        for f in RadioFunction::ALL {
+            let groups: Vec<&str> = PICKER.iter().filter(|(_, fs)| fs.contains(f)).map(|(t, _)| *t).collect();
+            assert_eq!(groups.len(), 1, "{f:?} in {groups:?}");
+            let in_group = PICKER.iter().flat_map(|(_, fs)| fs.iter()).filter(|x| *x == f).count();
+            assert_eq!(in_group, 1, "{f:?} twice in a group");
+        }
+    }
+
+    /// A function is in the group its name says: a name that begins with a group's word is in
+    /// that group, and a group with such a word holds only names that begin with it (the A/B
+    /// swap of RX2 aside). So a function cannot sit in the wrong radio's group unseen.
+    #[test]
+    fn each_function_is_in_the_group_its_name_says() {
+        let words = [
+            ("RX1", "RX1 "),
+            ("RX2", "RX2 "),
+            ("VRX1", "VRX1 "),
+            ("VRX2", "VRX2 "),
+            ("Yaesu 1", "Radio1 "),
+            ("Yaesu 2", "Radio2 "),
+            ("SDR", "SDR "),
+            ("Amplitec", "Amplitec "),
+            ("Rotor", "Rotor "),
+            ("Ultrabeam", "Ultrabeam "),
+            ("Tuner", "Tuner "),
+            ("SPE", "SPE "),
+            ("RF2K-S", "RF2K"),
+        ];
+        let group_of = |f: &RadioFunction| PICKER.iter().find(|(_, fs)| fs.contains(f)).map(|(t, _)| *t);
+        for f in RadioFunction::ALL {
+            for (group, word) in words {
+                if f.label().starts_with(word) {
+                    assert_eq!(group_of(f), Some(group), "{f:?}");
+                }
+            }
+        }
+        for (group, word) in words.iter().filter(|(g, _)| !matches!(*g, "RX1" | "SDR")) {
+            let (_, fs) = PICKER.iter().find(|(t, _)| t == group).unwrap();
+            for f in fs.iter().filter(|f| **f != RadioFunction::VfoSwap) {
+                assert!(f.label().starts_with(word), "{f:?} in {group}");
+            }
+        }
+    }
+
+    /// The tuning step of a knob is one setting with one row: on the MIDI tab, and in the panel
+    /// window's settings; and a panel's knob turns through the same
+    /// `run_relative` that reads it.
+    #[test]
+    fn the_knob_step_is_one_row_on_the_tab_and_one_in_the_window() {
+        let code = |src: &str| sdr_remote_core::source_text::production_code(src);
+        let midi = code(include_str!("midi_screen.rs"));
+        let surface = code(include_str!("surface_screen.rs"));
+        assert_eq!(midi.matches("self.render_encoder_step(ui);").count(), 1);
+        assert_eq!(surface.matches("self.render_encoder_step(ui);").count(), 1);
+        let settings = &surface[surface.find("fn render_surface_settings(").expect("the settings")..];
+        assert!(settings[..settings.find("\n    }\n").unwrap()].contains("self.render_encoder_step(ui);"), "in the settings of the panel window");
+        assert_eq!(midi.matches("self.midi_encoder_hz = step;").count(), 1, "one place sets it");
+        assert_eq!(midi.matches("self.midi_encoder_hz = step;\n                    self.save_full_config();").count(), 1, "and saves it");
+        let step = code(include_str!("../../../sdr-remote-logic/src/panel_step.rs"));
+        assert!(step.contains("if run_relative(h, f, steps) {"));
+    }
+
+    /// The groups the owner asked for (2026-12-08), each a radio or a channel of its own.
+    #[test]
+    fn each_radio_and_channel_has_its_own_group() {
+        let titles: Vec<&str> = PICKER.iter().map(|(t, _)| *t).collect();
+        assert_eq!(&titles[..6], ["RX1", "RX2", "VRX1", "VRX2", "Yaesu 1", "Yaesu 2"]);
     }
 }

@@ -29,8 +29,12 @@ impl SdrRemoteApp {
         // own handle before the struct takes the original.
         let paddle_cmd_tx = cmd_tx.clone();
 
-        let input_devices = crate::audio::list_input_devices();
-        let output_devices = crate::audio::list_output_devices();
+        // Asking the system for its audio devices takes a second, so it goes on its own thread and
+        // the lists fill when it answers; the tests that build an app by the hundred do not ask.
+        let device_lists = sdr_remote_core::background_fetch::BackgroundFetch::default();
+        if !cfg!(test) {
+            device_lists.ask(crate::audio::list_devices);
+        }
         let relay_initial = sdr_remote_relay::RelayConfig {
             enabled: config.relay_enabled,
             url: config.relay_url.clone(),
@@ -105,13 +109,6 @@ impl SdrRemoteApp {
         if config.rx2_enabled {
             let _ = cmd_tx.send(Command::SetRx2Enabled(true));
         }
-        // RX2 spectrum subscription separate from the audio.
-        if config.rx2_spectrum_enabled {
-            let _ = cmd_tx.send(Command::EnableRx2Spectrum(true));
-        }
-        if config.spectrum_enabled {
-            let _ = cmd_tx.send(Command::EnableSpectrum(true));
-        }
         if config.spectrum_max_bins != sdr_remote_core::DEFAULT_SPECTRUM_BINS as u16 {
             let _ = cmd_tx.send(Command::SetSpectrumMaxBins(config.spectrum_max_bins));
             let _ = cmd_tx.send(Command::SetControl(ControlId::Rx2SpectrumMaxBins, config.spectrum_max_bins));
@@ -125,6 +122,8 @@ impl SdrRemoteApp {
 
         let active_eq = config.yaesu_eq_profiles.iter().find(|p| p.name == config.yaesu_eq_active);
         let active_eq2 = config.yaesu2_eq_profiles.iter().find(|p| p.name == config.yaesu2_eq_active);
+        let (surface_config, surface_file_unread) = Self::load_surface_config();
+        let surface_saved = surface_config.clone();
         let mut app = Self {
             state_rx,
             cmd_tx,
@@ -146,9 +145,12 @@ impl SdrRemoteApp {
             yaesu_blocked_at: [None; 2],
             yaesu_refused_at: [None; 2],
             spike_protection: config.spike_protection,
+            playback_mute_sent: false,
             mic_gate_delay_thetis_ms: config.mic_gate_delay_thetis_ms,
             mic_gate_delay_yaesu_ms: config.mic_gate_delay_yaesu_ms,
             recording: false,
+            record_asked: None,
+            play_asked: None,
             playing: false,
             rec_rx1: true,
             rec_rx2: false,
@@ -205,10 +207,11 @@ impl SdrRemoteApp {
             save_mode: false,
             freq_editing: false,
             freq_edit_text: String::new(),
-            tx_profiles: config.tx_profiles,
-            input_devices,
-            output_devices,
-            device_refresh_at: Some(Instant::now()),
+            server_tx_profile_names: Vec::new(),
+            tx_profiles: Vec::new(),
+            input_devices: Vec::new(),
+            output_devices: Vec::new(),
+            device_lists,
             selected_input: config.input_device,
             mic_profile_map: config.mic_profile_map.clone(),
             selected_output: config.output_device,
@@ -258,6 +261,7 @@ impl SdrRemoteApp {
             playback_level_yaesu: 0.0,
             playback_level_yaesu2: 0.0,
             yaesu_mic_level: 0.0,
+            yaesu_mic_levels: [0.0; 2],
             mic_input_clip: false,
             frequency_hz: 0,
             mode: 0,
@@ -267,23 +271,28 @@ impl SdrRemoteApp {
             power_on: false,
             power_press: None,
             thetis_tune_button: Default::default(),
+            ptt_kept_off: Default::default(),
             tx_profile: 0,
             nr_level: 0,
             anf_on: false,
             drive_level: 0,
             audio_error: false,
             mic_missing: None,
+            tx_profile_missing_said: None,
             agc_enabled: config.agc_enabled,
             other_tx: false,
             server_tx: false,
+            radio_transmits: false,
             smeter_tx: false,
+            tune_watts: None,
+            smeter_after_tx: false,
             tx_window_open: false,
             auto_ref_paused: false,
             thetis_swr_x100: 100,
             filter_low_hz: 0,
             filter_high_hz: 0,
             filter_changed_at: None,
-            tx_filter_follow_rx: true,
+            tx_filter_follow_rx: config.tx_filter_follow_rx,
             tx_filter_low_hz: 0,
             tx_filter_high_hz: 0,
             tx_filter_supported: false,
@@ -304,6 +313,9 @@ impl SdrRemoteApp {
             live_buffers: Default::default(),
             thetis_starting: false,
             spectrum_enabled: config.spectrum_enabled,
+            rx1_spectrum_asked: false,
+            rx2_spectrum_asked: false,
+            spectrum_bins_at: None,
             spectrum_bins: Vec::new(),
             spectrum_center_hz: 0,
             spectrum_span_hz: 0,
@@ -462,7 +474,8 @@ impl SdrRemoteApp {
             // Kick off the mDNS browse on app start. Daemon-init failure
             // is caught inside `BrowseHandle::start` and surfaces as an empty
             // dropdown - manual IP entry stays available.
-            mdns_browse: Some(crate::mdns::BrowseHandle::start()),
+            // Not in the tests that build an app by the hundred: each would ask the network.
+            mdns_browse: if cfg!(test) { None } else { Some(crate::mdns::BrowseHandle::start()) },
             relay_enabled: config.relay_enabled,
             relay_url: config.relay_url.clone(),
             relay_station: config.relay_station.clone(),
@@ -489,6 +502,10 @@ impl SdrRemoteApp {
             amplitec_connected: false,
             amplitec_switch_a: 0,
             amplitec_switch_b: 0,
+            amplitec_b_on_air: false,
+            tuner_a_none: false,
+            tune_ptt: None,
+            tune_at: None,
             amplitec_labels: String::new(),
             amplitec_log: VecDeque::new(),
             amplitec_power_max_w: [0; 6],
@@ -501,6 +518,7 @@ impl SdrRemoteApp {
             tuner_can_tune: false,
             tuner_tune_freq: 0,
             tuners_live: Vec::new(),
+            tuner_choice: None,
             tuner_edit: None,
             spe_connected: false,
             spe_state: 0,
@@ -519,8 +537,7 @@ impl SdrRemoteApp {
             spe_atu_bypassed: false,
             spe_available: false,
             spe_active: false,
-            spe_peak_power: 0,
-            spe_peak_time: Instant::now(),
+            spe_held_power_w: 0,
             rf2k_connected: false,
             rf2k_operate: false,
             rf2k_band: 0,
@@ -548,8 +565,7 @@ impl SdrRemoteApp {
             rf2k_device_name: String::new(),
             rf2k_available: false,
             rf2k_active: false,
-            rf2k_peak_power: 0,
-            rf2k_peak_time: Instant::now(),
+            rf2k_held_power_w: 0,
             rf2k_debug_available: false,
             rf2k_bias_pct_x10: 0,
             rf2k_psu_source: 0,
@@ -600,6 +616,7 @@ impl SdrRemoteApp {
             yaesu_freq_b: 0,
             yaesu_mode: 1,
             yaesu_smeter: 0,
+            yaesu_po: 0,
             yaesu_smeter_peak: 0,
             yaesu_smeter_peak_time: Instant::now(),
             yaesu_tx_active: false,
@@ -623,6 +640,7 @@ impl SdrRemoteApp {
             yaesu2_freq_b: 0,
             yaesu2_mode: 1,
             yaesu2_smeter: 0,
+            yaesu2_po: 0,
             yaesu2_smeter_peak: 0,
             yaesu2_smeter_peak_time: Instant::now(),
             yaesu2_tx_active: false,
@@ -674,8 +692,8 @@ impl SdrRemoteApp {
             yaesu_popout_init_applied: false,
             yaesu_popout_first_frame: true,
             yaesu_enable_sent: false,
-            yaesu_state_sent: None,
-            yaesu2_state_sent: None,
+            state_asked: [None; 3],
+            state_heard: [false; 3],
             // Standalone persistent mic-gain (last slider value), separate from
             // the EQ profile so the value is always remembered.
             yaesu_mic_gain: config.yaesu_mic_gain,
@@ -702,6 +720,7 @@ impl SdrRemoteApp {
             yaesu_squelch: 0,
             yaesu_rf_gain: 255,
             yaesu_radio_mic_gain: 50,
+            yaesu2_radio_mic_gain: 50,
             yaesu_rf_power: 50,
             yaesu_tx_power_max: 100,
             yaesu2_tx_power_max: 100,
@@ -869,7 +888,6 @@ impl SdrRemoteApp {
             rx2_agc_gain: 80,
             rx2_sql_enable: false,
             rx2_sql_level: 0,
-            rx2_nb_enable: false,
             rx2_nb_level: 0,
             rx2_binaural: false,
             rx2_apf_enable: false,
@@ -914,11 +932,64 @@ impl SdrRemoteApp {
             midi_ports: Vec::new(),
             midi_selected_port: config.midi_device.clone(),
             midi_learn_for: None,
-            midi_learn_action: crate::midi::MidiAction::Ptt,
+            midi_learn_action: sdr_remote_surface::RadioFunction::Ptt,
             midi_last_event: String::new(),
             midi_encoder_hz: config.midi_encoder_hz,
             midi_last_dir_a: 0,
             midi_last_dir_b: 0,
+            surface: crate::surface::SurfaceManager::new(),
+            surface_config,
+            surface_file_unread,
+            surface_icons: super::surface_icons::beside_the_client(),
+            surface_icon_dir: super::surface_icons::folder(),
+            surface_modules: Vec::new(),
+            surface_learning: false,
+            surface_learn_new_place: false,
+            surface_learn_action: sdr_remote_surface::RadioFunction::Ptt,
+            surface_last_event: String::new(),
+            surface_learn_note: String::new(),
+            surface_window_open: false,
+            surface_window_pos: None,
+            surface_window_size: None,
+            surface_window_init_applied: false,
+            surface_window: Default::default(),
+            surface_picking_display: None,
+            surface_inverse_edit: None,
+            surface_memory: Default::default(),
+            surface_rotor_target: None,
+            ub_chosen: None,
+            surface_ub_element: 0,
+            surface_remove_ask: None,
+            surface_cut_ask: None,
+            surface_saved,
+            surface_cut_allowed: None,
+            surface_levels: Default::default(),
+            surface_tuner_turned_at: None,
+            surface_amplitec_in_use: [None, None],
+            surface_layers: std::collections::HashMap::new(),
+            surface_shown_panel: sdr_remote_surface::masterhub::DEVICE.to_string(),
+            surface_new_layer: String::new(),
+            surface_new_swap: (String::new(), String::new()),
+            surface_rename_layer: String::new(),
+            surface_learning_layer_key: None,
+            surface_started: std::collections::HashSet::new(),
+            surface_setup_choice: std::collections::HashMap::new(),
+            surface_groups_on: Default::default(),
+            surface_carousel_knob: Default::default(),
+            surface_picking_carousel: None,
+            surface_carousel_wizard: None,
+            surface_adding_turn: None,
+            popouts_drawn: Vec::new(),
+            popout_moves: Vec::new(),
+            surface_group_wizard: None,
+            surface_group_removing: None,
+            surface_learning_back: None,
+            surface_dial_clicks: Vec::new(),
+            surface_dial_learn: None,
+            surface_dial_note: None,
+            surface_blink_from: std::time::Instant::now(),
+            surface_tune_asked_at: None,
+            midi_section_shown: false,
             catsync: {
                 let mut cs = crate::catsync::CatSync::new();
                 cs.enabled = config.catsync_enabled;

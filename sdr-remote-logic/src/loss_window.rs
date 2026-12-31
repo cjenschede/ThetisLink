@@ -930,7 +930,14 @@ mod tests {
         // The three S-meter arms of the engine take their flags here (the
         // server's side is pinned in its `network.rs`).
         let engine = include_str!("engine.rs");
-        assert_eq!(engine.matches("state.take_smeter_flags(sm_pkt.flags);").count(), 3);
+        assert_eq!(engine.matches("state.take_smeter(&sm_pkt)").count(), 3);
+        assert_eq!(engine.matches("state.take_smeter_rx2(&sm_pkt)").count(), 3);
+        assert!(!engine.contains("state.smeter = "), "and their reading: past it the power of a Tune would flicker");
+        let mut packet = sdr_remote_core::protocol::SmeterPacket { level: -730, flags: Flags::RADIO_ON_AIR };
+        assert_eq!((s.take_smeter(&packet), s.smeter, s.radio_transmits(), s.other_tx), (-73.0, -73.0, true, false));
+        packet.flags = Flags::NONE;
+        s.take_smeter(&packet);
+        assert!(!s.radio_transmits());
         assert!(!engine.contains("state.server_tx = "), "one writer of server_tx: take_smeter_flags");
         assert!(!engine.contains("state.radio_on_air = "), "one writer of radio_on_air: take_smeter_flags");
         // Every source the client can choose keeps an RX1 bit, for only the

@@ -1474,8 +1474,9 @@ wall_ms,mono_ms,kind,seq,ts,bytes,ptt,stream
         let stream = include_str!("../../sdr-remote-core/src/stream.rs");
         assert!(stream.contains(&format!("const CONCEAL_MAX_FRAMES: u32 = {};", CONCEAL_MAX_FRAMES)));
         let tci = include_str!("tci.rs");
-        assert!(tci.contains(&format!("AUDIO_STREAM_SAMPLES:{};", REQUEST_SAMPLES)));
-        let net = include_str!("network.rs");
+        assert_eq!(REQUEST_SAMPLES, crate::tci::RX_AUDIO_SAMPLES_ASKED);
+        assert!(tci.contains(r#"format!("AUDIO_STREAM_SAMPLES:{};", RX_AUDIO_SAMPLES_ASKED)"#));
+        let net = sdr_remote_core::source_text::production_code(include_str!("network.rs"));
         let s = Settings::default();
         assert!(net.contains("JitterBuffer::for_transmit(TX_MIN_DEPTH, TX_MAX_DEPTH);"));
         assert_eq!((s.min_depth, s.max_depth), (TX_MIN_DEPTH, TX_MAX_DEPTH));
@@ -1504,7 +1505,7 @@ wall_ms,mono_ms,kind,seq,ts,bytes,ptt,stream
         // longer takes Thetis (`Intake::Stale`, build 285).
         let intake = include_str!("tx_intake.rs");
         assert!(intake.contains("if !a.ptt && !a.from_holder {\n        return Intake::Pass;"));
-        assert!(net.contains("keyed: holder == Some(addr),"));
+        assert!(net.contains("keyed: holder.is_some(),"));
         assert!(ptt.contains("since_packet.is_some_and(|d| d > Duration::from_millis(PTT_PACKET_TIMEOUT_MS))"));
         assert!(ptt.contains("if self.since_packet.map_or(true, |d| d > self.packet_timeout) {"));
     }

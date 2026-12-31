@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// A result that must be used and is not: on a queue's sender, a message
+// that can be lost without a word (waarborg 11). An error, not a warning.
+#![deny(unused_must_use)]
 
 mod amplitec;
+mod amplitec_b;
+mod antenna_air;
 mod audio_loops;
 mod audio_stats;
 mod buffer_view;
@@ -13,6 +18,7 @@ mod mcp2221_yaesu_rotor;
 mod mdns;
 mod ctun_recenter;
 mod dxcluster;
+mod exit_signal;
 mod macros;
 mod network;
 mod pa_policy;
@@ -29,6 +35,8 @@ mod test_serial;
 mod spe_expert;
 mod spectrum;
 mod tci;
+mod iq_queue;
+mod queue_report;
 mod tx_denial;
 mod tx_intake;
 mod tx_orphan;
@@ -288,6 +296,23 @@ fn log_claim_wait(claim: &single_instance::Claim) {
     if !waited.is_zero() {
         log::info!("Waited {} ms for the previous server on this PC to let go", waited.as_millis());
     }
+}
+
+/// What stops the command-line server from outside: Ctrl+C, and on Linux SIGTERM too
+/// (`systemctl stop`).
+async fn cli_stop_from_outside() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 /// Hide the console window in GUI mode (Windows only)
@@ -754,6 +779,8 @@ fn main() -> Result<()> {
             amplitec_labels: defaults.amplitec_labels,
             amplitec_max_w: defaults.amplitec_max_w,
             amplitec_tx_blocked: defaults.amplitec_tx_blocked,
+            amplitec_b_radio: defaults.amplitec_b_radio,
+            amplitec_tune_watts: defaults.amplitec_tune_watts,
             show_amplitec_window: false, // no GUI in CLI mode
             show_tuner_window: false, // no GUI in CLI mode
             spe_port: spe_port.or(defaults.spe_port),
@@ -849,7 +876,7 @@ fn main() -> Result<()> {
             tokio::pin!(server);
             let result = tokio::select! {
                 result = &mut server => result,
-                _ = tokio::signal::ctrl_c() => {
+                _ = cli_stop_from_outside() => {
                     info!("Shutting down...");
                     let _ = shutdown_tx.send(true);
                     // Let the server finish rather than dropping it here: its
@@ -940,10 +967,17 @@ fn main() -> Result<()> {
             ..Default::default()
         };
 
+        // A stop from outside (SIGTERM, SIGINT, SIGHUP) closes the window, for the rest of the
+        // process (`exit_signal`).
+        exit_signal::listen();
         let _ = eframe::run_native(
             &format!("ThetisLink Server v{}", sdr_remote_core::version_string()),
             native_options,
-            Box::new(move |_cc| Ok(Box::new(ui::ServerApp::new(config, log_buffer)))),
+            Box::new(move |cc| {
+                let ctx = cc.egui_ctx.clone();
+                exit_signal::STOP.on_ask(move || ctx.request_repaint());
+                Ok(Box::new(ui::ServerApp::new(config, log_buffer)))
+            }),
         );
     }
 
@@ -1451,6 +1485,7 @@ pub async fn run_server_async(
 
     info!("Server ready, waiting for connections...");
     let cw_lines_at_exit = network.cw_lines();
+    let _ = status_panel_state.tune_key.set(network.tune_key_handle());
 
     // Advertise on the local network so clients can find us
     // without typing an IP. mDNS failure is non-fatal - manual entry
@@ -1486,30 +1521,38 @@ pub async fn run_server_async(
     let _down = crate::network::lower_all_key_lines(&cw_lines_at_exit);
 
     // Put back what this session changed on each Yaesu, and wait for the
-    // radio's thread to say it has - every way out of the server passes here
-    // (the Exit button, closing the window, a restart, Ctrl+C). See
-    // YaesuRadio::restore_before_exit for why this is not left to a drop.
+    // radio's thread to say it has. The ways out that pass here: closing the
+    // window, a restart, Settings; with the window, on Linux, a SIGTERM, SIGINT
+    // or SIGHUP (`exit_signal`, which closes the window); in the command line
+    // Ctrl+C, and on Linux SIGTERM (`cli_stop_from_outside`). Not: a panic in
+    // the server's thread, the end of a Windows session, SIGHUP in the command
+    // line, and the last resort of `exit_signal::EXIT_AT_THE_LATEST` (which is
+    // why it waits that long). See YaesuRadio::ask_restore_before_exit for why
+    // this is not left to a drop.
     let radios: Vec<Arc<yaesu::YaesuRadio>> = [yaesu_prebuilt, yaesu2_prebuilt].into_iter().flatten().collect();
     if !radios.is_empty() {
         let _ = tokio::task::spawn_blocking(move || {
             let refs: Vec<&dyn yaesu::ExitRadio> = radios.iter().map(|r| r.as_ref() as &dyn yaesu::ExitRadio).collect();
-            // The same ~2.6 s as prepare_cw_keying, and for the same reason:
+            // The same wait as prepare_cw_keying (MENU_BATCH_WAIT), for the same reason:
             // close the server during the FTX-1 menu scan and this wait ran out
             // first, so PC KEYING stayed on RTS and the 991A routing stayed
             // applied - the radio NOT put back, with a line blaming a radio
             // that was off. Nobody had held this one to
             // the 2.6 s that its twin was measured against.
-            yaesu::put_back_before_exit(&refs, std::time::Duration::from_millis(3000));
+            yaesu::put_back_before_exit(&refs, yaesu::PUT_BACK_WAIT);
         })
         .await;
     }
 
-    // PstRotator listener (v2.1.1+): signal the UDP/TCP listener threads that the
-    // server is stopping, so they release port 12001 within READ_TIMEOUT (~500 ms).
-    // Without this the port stayed held until process exit and an immediate server
-    // restart could fake a bind failure.
-    if let Some(s) = pstrotator_listen_shutdown.as_ref() {
-        s.store(true, std::sync::atomic::Ordering::Relaxed);
+    // PstRotator listener (v2.1.1+): stop the UDP/TCP listener threads and wait until
+    // they have let go of port 12001 (within READ_TIMEOUT, ~500 ms). This thread ends
+    // only after it, and the start button waits for this thread: a server started
+    // right after finds the port free, where a failed bind is not tried again.
+    if let Some(l) = pstrotator_listen_shutdown {
+        let gone = tokio::task::spawn_blocking(move || l.stop_and_wait(pstrotator_listen::DROP_WAIT)).await.unwrap_or(false);
+        if !gone {
+            warn!("PstRotator listener: its threads did not stop within {} ms", pstrotator_listen::DROP_WAIT.as_millis());
+        }
     }
 
     if let Some(monitor) = relay_monitor.as_ref() {

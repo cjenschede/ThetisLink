@@ -160,6 +160,28 @@ impl Debounced {
     }
 }
 
+/// Keeps the key up while nothing may be keyed, and after it until the contacts were open: a paddle
+/// held through it does not key without being let go first.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct KeyGate {
+    waits: bool,
+}
+
+impl KeyGate {
+    /// One sample, as `Keyer::sample`: with `off` the key comes up, once, and nothing goes down.
+    pub fn sample(&mut self, off: bool, keyer: &mut Keyer, contacts: Contacts, now_ms: u64) -> Vec<Edge> {
+        if off {
+            self.waits = true;
+            return keyer.reset(now_ms).into_iter().collect();
+        }
+        self.waits &= keyer.any_closed(contacts);
+        if self.waits {
+            return Vec::new();
+        }
+        keyer.sample(contacts, now_ms)
+    }
+}
+
 /// The keyer. Feed it samples; collect edges.
 #[derive(Clone, Debug)]
 pub struct Keyer {
@@ -252,6 +274,11 @@ impl Keyer {
             Some(l) if at_ms <= l => l + 1,
             _ => at_ms,
         }
+    }
+
+    /// Whether a contact that is read is closed in this sample.
+    fn any_closed(&self, c: Contacts) -> bool {
+        (self.settings.paddle_enabled && (c.a || c.b)) || (self.settings.straight_enabled && c.straight)
     }
 
     /// One sample of the contacts at `now_ms`. Returns the edges that fell
@@ -888,6 +915,41 @@ mod tests {
                 };
                 assert_eq!(pairs(&edges), expected, "{mode:?}, tap of {len} ms, seen = {seen}");
             }
+        }
+    }
+
+    /// With the gate off the key comes up once and stays up, whatever is pressed; after it a contact
+    /// still closed keys nothing until it was open. An input that is not read does not count. Twice.
+    #[test]
+    fn a_key_held_through_the_gate_is_let_go_first() {
+        let settings = KeyerSettings { straight_enabled: true, ..KeyerSettings::default() };
+        for (contacts, settings) in [(Contacts::STRAIGHT, settings), (Contacts::SQUEEZE, settings), (Contacts::SQUEEZE, KeyerSettings::default())] {
+            let mut k = Keyer::new(settings);
+            let mut g = KeyGate::default();
+            let mut t = 0;
+            let mut run = |off: bool, c: Contacts, ms: u64| -> Vec<bool> {
+                (0..ms).flat_map(|_| { t += 1; g.sample(off, &mut k, c, t) }).map(|e| e.down).collect()
+            };
+            for pass in 0..2 {
+                assert_eq!(run(false, contacts, 30), [true], "pass {pass}: down");
+                assert_eq!(run(true, contacts, 300), [false], "pass {pass}: up, once");
+                assert!(run(true, Contacts::OPEN, 100).is_empty() && run(true, contacts, 300).is_empty(), "pass {pass}: pressed meanwhile");
+                assert!(run(false, contacts, 1000).is_empty(), "pass {pass}: not let go yet");
+                assert!(run(false, Contacts::OPEN, 50).is_empty(), "pass {pass}: let go");
+                assert_eq!(run(false, contacts, 30), [true], "pass {pass}: a new press");
+                assert_eq!(run(false, Contacts::OPEN, 2000).last(), Some(&false), "pass {pass}");
+                // Up when it starts and when it ends: nothing waits.
+                assert!(run(true, Contacts::OPEN, 100).is_empty() && run(false, Contacts::OPEN, 1).is_empty());
+            }
+        }
+        // The straight key is not read: closed (a pin that floats), it keeps the paddle from nothing.
+        let (mut k, mut g) = (keyer(), KeyGate::default());
+        let floating = Contacts { straight: true, ..Contacts::A };
+        for t in 0..2 {
+            assert!(g.sample(true, &mut k, floating, t * 1000).is_empty());
+            assert!(g.sample(false, &mut k, Contacts::STRAIGHT, t * 1000 + 1).is_empty());
+            let edges: Vec<Edge> = (2..60).flat_map(|n| g.sample(false, &mut k, floating, t * 1000 + n)).collect();
+            assert!(edges.first().is_some_and(|e| e.down), "{t}");
         }
     }
 }

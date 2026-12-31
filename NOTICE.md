@@ -66,10 +66,11 @@ and it travels with every release package. Like the C runtime above, it does not
 appear in `compliance/sbom.spdx.json` or `compliance/THIRD-PARTY-LICENSES.html`:
 cargo sees the crate, not the C library inside it.
 
-## The fonts in the server and the desktop client
+## The fonts in the server, the desktop client and the Android app
 
 The desktop programs (Windows and Linux) draw with egui, whose crate `epaint_default_fonts` (0.29.1)
-builds four fonts into them. The Rust licence of that crate (in
+builds four fonts into them. The Android app carries one of them, Hack, for the screens of the
+control panels it drives. The Rust licence of that crate (in
 `compliance/THIRD-PARTY-LICENSES.html`) is not the licence of the fonts:
 
 - **Ubuntu Light**, under the Ubuntu Font Licence 1.0:

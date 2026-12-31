@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::time::Instant;
 
 use log::{info, warn};
-use sdr_remote_core::protocol::SubscriptionMask;
+use sdr_remote_core::protocol::{ControlId, ControlPacket, SubscriptionMask};
 
 /// Conservative server-side default for spectrum max_bins, before a client sends
 /// its own (screen-fitting) value. Safety net so an unconfigured
@@ -278,6 +278,9 @@ pub struct ClientSession {
     /// of its own accord. Kept so the log can say it once instead of twice a
     /// second, and so the Status panel can show it.
     pub client_build: sdr_remote_core::protocol::PeerBuild,
+    /// The client reads the power of a Tune (`Capabilities::TUNE_POWER`), as
+    /// its last heartbeat says.
+    pub reads_tune_power: bool,
     pub spectrum_enabled: bool,
     pub spectrum_fps: u8,
     pub spectrum_zoom: f32,
@@ -296,6 +299,8 @@ pub struct ClientSession {
     pub rx2_spectrum_zoom: f32,
     pub rx2_spectrum_pan: f32,
     pub rx2_spectrum_max_bins: u16,
+    /// The state of RX2 without its audio or spectrum, set by `Rx2StateEnable`.
+    pub rx2_state_enabled: bool,
     pub yaesu_enabled: bool,
     /// Yaesu STATE subscription (freq/s-meter/CAT/feature/memory), SEPARATE from audio.
     /// Set via `YaesuStateEnable` when the control window is open. State goes
@@ -692,12 +697,13 @@ impl SessionManager {
             controls: sdr_remote_core::control_ack::ControlReceiver::new(),
             last_heartbeat_seq: 0, rtt_ms: 0, loss_percent: 0, jitter_ms: 0,
             client_build: sdr_remote_core::protocol::PeerBuild::Unknown,
+            reads_tune_power: false,
             spectrum_enabled: false,
             spectrum_fps: sdr_remote_core::DEFAULT_SPECTRUM_FPS,
             spectrum_zoom: 1.0, spectrum_pan: 0.0, fine_pan: false,
             spectrum_max_bins: SERVER_DEFAULT_MAX_BINS,
             rx1_enabled: true, // default ON (back-compat old clients)
-            rx2_enabled: false, rx2_spectrum_enabled: false,
+            rx2_enabled: false, rx2_state_enabled: false, rx2_spectrum_enabled: false,
             rx2_spectrum_fps: sdr_remote_core::DEFAULT_SPECTRUM_FPS,
             rx2_spectrum_zoom: 1.0, rx2_spectrum_pan: 0.0,
             rx2_spectrum_max_bins: SERVER_DEFAULT_MAX_BINS,
@@ -888,6 +894,7 @@ impl SessionManager {
                 loss_percent: 0,
                 jitter_ms: 0,
                 client_build: sdr_remote_core::protocol::PeerBuild::Unknown,
+                reads_tune_power: false,
                 spectrum_enabled: false,
                 spectrum_fps: sdr_remote_core::DEFAULT_SPECTRUM_FPS,
                 spectrum_zoom: 1.0,
@@ -897,6 +904,7 @@ impl SessionManager {
                 rx1_enabled: true, // default ON (back-compat old clients)
                 rx2_enabled: false,
                 rx2_spectrum_enabled: false,
+                rx2_state_enabled: false,
                 rx2_spectrum_fps: sdr_remote_core::DEFAULT_SPECTRUM_FPS,
                 rx2_spectrum_zoom: 1.0,
                 rx2_spectrum_pan: 0.0,
@@ -1057,6 +1065,31 @@ impl SessionManager {
             .filter(|s| (!(s.yaesu_enabled || s.yaesu2_enabled) || s.spectrum_enabled) && Self::is_active_authed(s))
             .map(|s| s.addr)
             .collect()
+    }
+
+    /// On every heartbeat: what the client reads, as it stands now.
+    pub fn note_capabilities(&mut self, addr: SocketAddr, caps: sdr_remote_core::protocol::Capabilities) {
+        if let Some(session) = self.clients.get_mut(&addr) {
+            session.reads_tune_power = caps.has(sdr_remote_core::protocol::Capabilities::TUNE_POWER);
+        }
+    }
+
+    /// What goes out of a Tune, and to whom: its power and its SWR, also when that is back at 1.00.
+    pub fn tune_packets(&self, power: u16, swr_x100: u16) -> Vec<(SocketAddr, [u8; ControlPacket::SIZE])> {
+        let packet = |control_id, value| {
+            let mut buf = [0u8; ControlPacket::SIZE];
+            ControlPacket { control_id, value }.serialize(&mut buf);
+            buf
+        };
+        let two = [packet(ControlId::TunePower, power), packet(ControlId::ThetisSwr, swr_x100)];
+        self.tune_power_addrs().into_iter().flat_map(|a| two.map(|p| (a, p))).collect()
+    }
+
+    /// Those of `smeter_addrs` that read the power of a Tune.
+    fn tune_power_addrs(&self) -> Vec<SocketAddr> {
+        let mut addrs = self.smeter_addrs();
+        addrs.retain(|a| self.clients.get(a).is_some_and(|s| s.reads_tune_power));
+        addrs
     }
 
     /// Clients that should receive the main Thetis RX-audio stream.
@@ -1409,6 +1442,13 @@ impl SessionManager {
         }
     }
 
+    /// The state of RX2 without its audio or spectrum, set by `Rx2StateEnable`.
+    pub fn set_rx2_state_enabled(&mut self, addr: SocketAddr, enabled: bool) {
+        if let Some(session) = self.clients.get_mut(&addr) {
+            session.rx2_state_enabled = enabled;
+        }
+    }
+
     pub fn set_yaesu_enabled(&mut self, addr: SocketAddr, enabled: bool) {
         if let Some(session) = self.clients.get_mut(&addr) {
             session.yaesu_enabled = enabled;
@@ -1713,19 +1753,12 @@ impl SessionManager {
             .collect()
     }
 
-    /// Get addresses of clients that have RX2 enabled (for audio/freq broadcast)
-    pub fn rx2_addrs(&self) -> Vec<SocketAddr> {
+    /// Who gets the state of RX2 (frequency, mode, S-meter, controls): who hears it, who sees its
+    /// spectrum (which would otherwise be drawn around the wrong frequency) and who asked for the
+    /// state alone.
+    pub fn rx2_state_addrs(&self) -> Vec<SocketAddr> {
         self.clients.values()
-            .filter(|s| s.rx2_enabled && Self::is_active_authed(s))
-            .map(|s| s.addr)
-            .collect()
-    }
-
-    /// Get addresses of RX2 clients with spectrum enabled (for S-meter gating).
-    /// Separate from `rx2_enabled` (audio): see `rx2_spectrum_clients`.
-    pub fn rx2_spectrum_addrs(&self) -> Vec<SocketAddr> {
-        self.clients.values()
-            .filter(|s| s.rx2_spectrum_enabled && Self::is_active_authed(s))
+            .filter(|s| (s.rx2_enabled || s.rx2_spectrum_enabled || s.rx2_state_enabled) && Self::is_active_authed(s))
             .map(|s| s.addr)
             .collect()
     }
@@ -1885,6 +1918,42 @@ mod tests {
 
     fn a(port: u16) -> SocketAddr {
         format!("127.0.0.1:{port}").parse().unwrap()
+    }
+
+    /// The power of a Tune goes only to a client whose last heartbeat says it reads it, and of those
+    /// to the ones that get the S-meter. A new session says it again. Twice.
+    #[test]
+    fn the_power_of_a_tune_goes_to_those_that_read_it() {
+        use sdr_remote_core::protocol::Capabilities;
+        let reads = Capabilities::NONE.with(Capabilities::TUNE_POWER);
+        let mut m = mgr();
+        m.touch(a(1));
+        m.touch(a(2));
+        for pass in 0..2 {
+            assert!(m.tune_power_addrs().is_empty(), "pass {pass}: nothing said yet");
+            m.note_capabilities(a(1), reads);
+            m.note_capabilities(a(2), Capabilities::NONE.with(Capabilities::BUFFER_VIEW));
+            assert_eq!((m.tune_power_addrs(), m.smeter_addrs().len()), (vec![a(1)], 2), "pass {pass}");
+            let out: Vec<_> = m.tune_packets(516, 100).into_iter().map(|(to, p)| ControlPacket::deserialize(&p).map(|c| (to, c.control_id, c.value)).unwrap()).collect();
+            assert_eq!(out, [(a(1), ControlId::TunePower, 516), (a(1), ControlId::ThetisSwr, 100)], "pass {pass}: to that one only");
+            m.clients.get_mut(&a(1)).unwrap().yaesu_enabled = true;
+            assert!(m.tune_packets(516, 250).is_empty(), "pass {pass}: as the S-meter");
+            m.clients.get_mut(&a(1)).unwrap().yaesu_enabled = false;
+            m.note_capabilities(a(1), Capabilities::NONE);
+            assert!(m.tune_power_addrs().is_empty(), "pass {pass}: an older client on that address");
+            m.note_capabilities(a(1), reads);
+            m.remove(a(1));
+            m.touch(a(1));
+        }
+        // The loop that sends it: during a Tune, and not with a PTT of ours, whose S-meter packet
+        // carries the power already.
+        let network = sdr_remote_core::source_text::production_code(include_str!("network.rs"));
+        assert_eq!(network.matches("(thetis_tune && !is_tx).then(|| (ptt_guard.fwd_power_raw(), ptt_guard.swr_x100()))").count(), 1);
+        assert_eq!(network.matches("let packets = session.lock().await.tune_packets(power, swr);").count(), 1);
+        assert_eq!(network.matches("ControlId::TunePower").count(), 1, "only where what a client sends is left unread: it goes out nowhere else");
+        // The SWR of an over goes out at 1.00 too, or the one of before stays on the meter.
+        assert_eq!(network.matches("if is_tx && !smeter_addrs.is_empty() {\n                                let pkt = ControlPacket { control_id: ControlId::ThetisSwr, value: swr_x100 };").count(), 1);
+        assert_eq!(network.matches("session.note_capabilities(addr, hb.capabilities);").count(), 1);
     }
 
     /// First come, first served.
@@ -2115,6 +2184,7 @@ mod tests {
             controls: sdr_remote_core::control_ack::ControlReceiver::new(),
             last_heartbeat_seq: 0, rtt_ms: 0, loss_percent: 0, jitter_ms: 0,
             client_build: sdr_remote_core::protocol::PeerBuild::Unknown,
+            reads_tune_power: false,
             spectrum_enabled: rx1_en,
             spectrum_fps: 30,
             spectrum_zoom: rx1_zoom,
@@ -2122,7 +2192,7 @@ mod tests {
             fine_pan: false,
             spectrum_max_bins: 256,
             rx1_enabled: true,
-            rx2_enabled: rx2_en, rx2_spectrum_enabled: rx2_en,
+            rx2_enabled: rx2_en, rx2_state_enabled: false, rx2_spectrum_enabled: rx2_en,
             rx2_spectrum_fps: 30,
             rx2_spectrum_zoom: rx2_zoom,
             rx2_spectrum_pan: 0.0,
@@ -2137,6 +2207,49 @@ mod tests {
             vrx1_spectrum_enabled: false, vrx2_spectrum_enabled: false,
                 vrx1_autotune_enabled: false, vrx2_autotune_enabled: false,
         }
+    }
+
+    /// The state of RX2 goes to who hears it, who sees its spectrum and who asked for the state
+    /// alone, to none of the others and not to a session that left; on and off twice.
+    #[test]
+    fn the_rx2_state_goes_to_who_asks() {
+        let addr = |n: u16| -> SocketAddr { format!("127.0.0.1:{n}").parse().unwrap() };
+        let mut mgr = SessionManager::new(None, None);
+        for n in 1..=4 {
+            mgr.clients.insert(addr(n), mk_session(&addr(n).to_string(), false, 1.0, 1.0, true, false));
+        }
+        let to = |mgr: &SessionManager| {
+            let mut ports: Vec<u16> = mgr.rx2_state_addrs().iter().map(|a| a.port()).collect();
+            ports.sort();
+            ports
+        };
+        for _ in 0..2 {
+            assert_eq!(to(&mgr), [0u16; 0]);
+            mgr.clients.get_mut(&addr(1)).unwrap().rx2_enabled = true;
+            mgr.clients.get_mut(&addr(2)).unwrap().rx2_spectrum_enabled = true;
+            mgr.set_rx2_state_enabled(addr(3), true);
+            assert_eq!(to(&mgr), [1, 2, 3]);
+            assert!(!mgr.clients[&addr(3)].rx2_enabled && !mgr.clients[&addr(3)].rx2_spectrum_enabled, "the state alone");
+            mgr.clients.get_mut(&addr(1)).unwrap().rx2_enabled = false;
+            mgr.clients.get_mut(&addr(2)).unwrap().rx2_spectrum_enabled = false;
+            mgr.set_rx2_state_enabled(addr(3), false);
+        }
+        mgr.set_rx2_state_enabled(addr(9), true);
+        assert_eq!(to(&mgr), [0u16; 0], "an address without a session");
+        // Nor one that asks before it is signed in.
+        mgr.set_rx2_state_enabled(addr(4), true);
+        assert_eq!(to(&mgr), [4]);
+        mgr.clients.get_mut(&addr(4)).unwrap().auth_state = AuthState::PendingChallenge { nonce: [0; 16], sent_at: Instant::now() };
+        assert_eq!(to(&mgr), [0u16; 0], "not signed in");
+        // The broadcast asks here who to send to, before it sends, and says the frequency and mode
+        // again when someone came in.
+        let net = include_str!("network.rs").replace("\r\n", "\n");
+        let net = &net[..net.find("#[cfg(test)]").unwrap()];
+        assert_eq!(net.matches("sess.rx2_state_addrs()").count(), 1);
+        assert!(net.contains("self.session.lock().await.set_rx2_state_enabled(addr, enabled);"));
+        let again = net.find("if someone_new(&prev_rx2_display_addrs, &rx2_display_addrs) {\n                                prev_vfo_b_freq = 0;\n                                prev_vfo_b_mode = 255;\n                            }\n                            prev_rx2_display_addrs.clone_from(&rx2_display_addrs);").unwrap();
+        let send = net.find("if !rx2_display_addrs.is_empty() {").unwrap();
+        assert!(again < send);
     }
 
     /// The fine pan (build 75): taken, and from then on the coarse one of that
@@ -2837,6 +2950,7 @@ mod session_scope_tests {
         ("spectrum_max_bins", ControlId::SpectrumMaxBins),
         ("rx1_enabled", ControlId::Rx1Enable),
         ("rx2_enabled", ControlId::Rx2Enable),
+        ("rx2_state_enabled", ControlId::Rx2StateEnable),
         ("rx2_spectrum_enabled", ControlId::Rx2SpectrumEnable),
         ("rx2_spectrum_fps", ControlId::Rx2SpectrumFps),
         ("rx2_spectrum_zoom", ControlId::Rx2SpectrumZoom),
@@ -2881,6 +2995,7 @@ mod session_scope_tests {
         // new session re-learns it within half a second without anyone
         // replaying anything.
         "client_build",
+        "reads_tune_power",
         // It IS the session: derived at the password step, gone with it.
         "session_key",
         // Bookkeeping of which numbered controls were applied.

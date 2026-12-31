@@ -7,3 +7,5 @@ license = "GPL-2.0-or-later"
 
 [dependencies]
 egui = { workspace = true }
+# Which port of the Amplitec has an antenna (`antenna`); a crate without dependencies.
+sdr-remote-surface = { path = "../sdr-remote-surface" }

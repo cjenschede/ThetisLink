@@ -42,7 +42,8 @@ impl Claim {
 /// How long a start waits for the name before it is refused. The holder can be
 /// a server on its way out: the one this start replaces (its own restart
 /// spawns the new process before it exits), or a window closed a moment ago,
-/// which stops its server for up to 2.5 s first. The port gets the same
+/// which stops its server for up to `ui::startup::CLOSE_SERVER_WAIT` first (a
+/// test there keeps that below this). The port gets the same
 /// patience in `bind_with_retry`.
 pub const PATIENCE: Duration = Duration::from_secs(5);
 pub const PATIENCE_STEP: Duration = Duration::from_millis(250);

@@ -14,6 +14,82 @@ hardware notes, see `Technical-Reference.md` and `User-Manual-EN.md`
 
 ---
 
+## [2.15.0] 2026-12-31 (Control panels on the desktop and the phone, and the automatic StockCorner tuner with a Yaesu on the Amplitec)
+
+> **Who this release changes things for.** **Anyone with a control panel**: a MasterHub, a Streonor S6 Mini or a Stream
+> Dock N4 Pro drives ThetisLink from the desktop client (Windows and Linux) and from the Android app over USB OTG, with
+> its keys, knobs and screens. **Anyone with an Amplitec and a Yaesu**: port B can go to a Yaesu, which then tunes the
+> StockCorner on that antenna automatically, on its own carrier. **Anyone running the server on Linux**: a stop from the system closes the server's window, lets
+> go of the PTT and puts the radios back, and a 991A no longer stays silent when its audio is opened again. **Everyone**: `serde_json` is updated for three security advisories.
+>
+> **Works with 2.14.3, 2.14.2, 2.14.1, 2.14.0, 2.13.1 and 2.13.2, in both directions.** What is new travels in two new
+> controls and in flags of a packet that was there already; an older program passes over them. Against an older server
+> a panel that shows RX2 gets no live state of RX2, and the Tune key stays by the SDR.
+>
+> **Thetis.** Unchanged: stock Thetis v2.10.3.15 suffices, and the fork **PA3GHM TL2-18** still applies.
+>
+> **Going back to 2.14.3 works, with two things to set again.** A 2.14.3 server puts port B back on RX2. A microphone that
+> has a TX profile for both Thetis and hpsdr-rs has none in 2.14.3 until you choose one there. The panel file is not read by
+> 2.14.3 and stays as it is.
+
+### Control panels
+- Three kinds of panel: the **MasterHub** (its base with the keypad, knobs, fader, dial and roller), the **Streonor S6
+  Mini** and the **Stream Dock N4 Pro**. Several can be connected at once; each has its own layers, groups and screens.
+- On the **desktop**, the panel is set up in the **Panel drawing** window (MIDI tab, under Control surfaces): the panel
+  as it lies, with what each control does. Drag a function onto a control, or touch the control on the panel to learn
+  it. Every radio function that MIDI has can go on a panel, 274 in all.
+- **Layers** turn a key into a menu: a layer key opens a layer of other functions, with a way back. **Groups** give the
+  knobs other functions while their key is on. A **Layer carousel** turns through layers on a knob, the dial or a roller;
+  on the N4 Pro a **Swipe carousel** puts more places under its four knobs. Wizards in the window set up groups and
+  carousels.
+- The keys and screens show their function, its value or state, and your own pictures (a folder `icons` next to the
+  client, or a PNG or JPEG dropped on a control). A key can be shown the other way round, grey with a text of its own
+  (for example MUTE). Screens can show a receiver's S-meter, spectrum or waterfall.
+- On the **phone**, connect the panel over USB OTG and import the desktop's `thetislink-surfaces.conf` and the icon folder
+  in the settings, under **Control panels (USB)**. Layouts are set up on the desktop.
+- On **Linux**, a panel needs read and write access to its `/dev/hidraw` device: the package's README gives the udev rule.
+- A panel PTT lets go whenever the panel, the window, the connection or the setup wizard goes, and it stays on through a
+  change of layer. A key whose equipment is not there says **Not available** and does nothing.
+
+### Transmitting
+- A microphone keeps a TX profile per radio software, and the PTT chooses the one the connected radio software has.
+- Each radio has its own microphone level.
+- After the setup wizard no PTT goes on until the space bar and the mouse button are up.
+- A roger beep no longer interrupts the voice on another transmitter.
+
+### Amplitec, tuners and amplifiers
+- **Port B** can go to RX2, Yaesu 1 or Yaesu 2 (server setting **On B:**). B is not switched while that Yaesu transmits.
+- A Yaesu on B tunes the StockCorner on B's antenna on its own carrier: press **SC Tune** in its window, then its PTT
+  within 10 s. It tunes in FM with the power set under **Tune Yaesu:** in the server, and goes back to its mode and power
+  afterwards. The Tune key in the top bar stays for port A; on the phone the key sits next to the PTT of the chosen radio.
+- While a StockCorner tunes, a new PTT and CW are refused, and the client is told why.
+- No Amplitec port is switched while the radio software transmits; the server looks again right before it switches.
+- The power of a Tune shows on the meters, the forward power shows the highest of the last second, the amplifiers' power
+  the highest of three seconds, and the SWR starts anew with each over and each Tune.
+
+### Server
+- With hpsdr-rs, CTUN of RX2 is switched on when hpsdr-rs names itself.
+- On Linux, SIGTERM, SIGINT and SIGHUP close the server's window as its close button does: the PTT is released and the
+  radios are put back. A server started with options has no window; it does the same on a SIGTERM (`systemctl stop`) or
+  Ctrl+C, but not on a SIGHUP.
+- A Yaesu's sound card is let go before it is opened again, and the sound cards are listed one at a time; on Linux a
+  991A stayed silent until a restart when its audio was opened again.
+- The server's log says when a queue loses audio or a message, and why.
+- Closing the server waits until the radios are put back and the PstRotator ports are free.
+
+### Other
+- A knob on the spectrum range or reference level moves 5 dB a click, as its slider does. The RIT and XIT sliders leave
+  an offset alone until they are moved.
+- The band keys of a panel work on the phone too: one band memory for the desktop and the phone.
+- Relay and chat: SQLite 3.55.0, and the container images with the packages of mid-December.
+
+### Security
+- Dependencies that had a published security advisory (RustSec) in 2.14.3, updated or removed in this release:
+  - `serde_json` updated from 1.0.150 to 1.0.157: RUSTSEC-2026-0649 (Deserializing RawValue from Map skips JSON validation); RUSTSEC-2026-0650 (Parsing Value from untrusted input can overflow stack); RUSTSEC-2026-0659 (Deserialization of `bool` in a map key can produce non-UTF-8 error message).
+- `serde_json` is in the server, the desktop client, the app, the chat and the relay: update all of them, the relay image included.
+
+---
+
 ## [2.14.3] 2026-12-04 (Power with hpsdr-rs, a sturdier relay, and the security updates of the dependencies)
 
 > **Who this release changes things for.** **Anyone who runs hpsdr-rs**: Power on/off now works with it, and shutting the

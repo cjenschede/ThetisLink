@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 <!-- Traduction française. Les abréviations radioamateur / noms de mode / noms de produit restent en anglais. -->
 <resources>
     <!-- La langue dans laquelle Android a resolu ce fichier. Transmise au cote Rust,
@@ -68,6 +69,8 @@
     <string name="settings_mic_bt">Casque BT</string>
     <string name="settings_none">(aucun)</string>
     <string name="settings_mic_tx_hint">Change le profil TX automatiquement au changement de micro</string>
+    <string name="tx_profile_missing">Le profil TX \'%1$s\' de ce microphone n\'existe pas dans ce logiciel radio ; choisissez-en un dans les Réglages. Le profil TX reste tel quel.</string>
+    <string name="settings_mic_profile_other_software">(aucun ici ; %1$s)</string>
     <string name="settings_mic_gate_delay">Délai de gate micro (expérimental) :</string>
     <string name="settings_gate_radio_software_mic">Micro téléphone %1$s</string>
     <string name="settings_gate_yaesu_mic">Micro téléphone Yaesu</string>
@@ -144,6 +147,7 @@
 
     <!-- PttButton -->
     <string name="ptt_tx_in_use">TX en cours</string>
+    <string name="ptt_tune">Tune</string>
 
     <!-- RadioControls -->
     <string name="radio_power_shutdown">ARRÊT !</string>
@@ -370,4 +374,18 @@
          nothing on this screen refuses to work over it. -->
     <string name="stats_build_mismatch">Le serveur exécute %1$s et cette application %2$s : ce devrait être la même version.</string>
     <string name="stats_build_too_old">une version trop ancienne pour le dire</string>
+    <string name="panels_title">Panneaux de commande (USB) :</string>
+    <string name="panels_import">Importer le fichier des panneaux</string>
+    <string name="panels_hint">Le fichier thetislink-surfaces.conf du bureau. La configuration se fait sur le bureau.</string>
+    <string name="panels_knob_step">Pas d\'accord par cran du bouton :</string>
+    <string name="panels_file_none">Pas encore de fichier des panneaux</string>
+    <string name="panels_file_read">Fichier des panneaux lu</string>
+    <string name="panels_file_unread">Fichier des panneaux lu ; %1$d lignes non lues : %2$s</string>
+    <string name="panels_file_failed">Le fichier n\'a pas pu être lu</string>
+    <string name="panels_icons_import">Importer le dossier d\'icônes</string>
+    <string name="panels_icons_read">%1$d images pour les touches</string>
+    <string name="panels_icons_skipped">%1$d images pour les touches ; %2$d autres fichiers non repris</string>
+    <string name="panels_icons_none">Pas encore d\'images pour les touches</string>
+    <string name="panels_icons_failed">Le dossier n\'a pas pu être lu</string>
+    <string name="panels_icons_hint">Un dossier de fichiers &lt;fonction&gt;.png, comme à côté du client bureau (icons).</string>
 </resources>

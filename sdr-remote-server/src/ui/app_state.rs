@@ -12,11 +12,17 @@
 
 use super::*;
 
+/// The serial ports for the settings lists, and in the log once: asked on its own thread at start, so
+/// the window does not wait for the system's list of ports.
+fn serial_port_names() -> Vec<String> {
+    let names = crate::serial_ports::names();
+    crate::serial_ports::log_ports(&names);
+    names
+}
+
 impl ServerApp {
     pub fn new(mut config: ServerConfig, log_buffer: LogBuffer) -> Self {
         super::window_placement::log_monitor_layout();
-        let serial_ports = crate::serial_ports::names();
-        crate::serial_ports::log_ports(&serial_ports);
         // A chosen port that Windows gave another number: found again under
         // what the device is, before the screen shows it, and written back.
         if crate::usb_identity::follow_ports(&mut config) {
@@ -68,10 +74,28 @@ impl ServerApp {
             yaesu2_enabled: config.yaesu2_enabled,
             amplitec_port: config.amplitec_port.unwrap_or_default(),
             amplitec_enabled: config.amplitec_enabled,
-            serial_ports,
+            serial_ports: Vec::new(),
+            serial_port_list: {
+                let list = sdr_remote_core::background_fetch::BackgroundFetch::default();
+                if !cfg!(test) {
+                    list.ask(serial_port_names);
+                }
+                list
+            },
+            audio_lists: {
+                let lists = sdr_remote_core::background_fetch::BackgroundFetch::default();
+                if !cfg!(test) {
+                    lists.ask(crate::yaesu::available_audio_lists);
+                }
+                lists
+            },
+            audio_inputs: Vec::new(),
+            audio_outputs: Vec::new(),
             mode: Mode::Settings,
             shutdown_tx: None,
             server_thread: None,
+            stopping_since: None,
+            stopping_given_free: false,
             log_buffer,
             yaesu: None,
             amplitec: None,
@@ -79,6 +103,8 @@ impl ServerApp {
             amplitec_labels: config.amplitec_labels,
             amplitec_max_w: config.amplitec_max_w,
             amplitec_tx_blocked: config.amplitec_tx_blocked,
+            amplitec_b_radio: config.amplitec_b_radio,
+            amplitec_tune_watts: config.amplitec_tune_watts,
             amplitec_log: VecDeque::new(),
             last_switch_a: 0,
             last_switch_b: 0,
@@ -100,13 +126,11 @@ impl ServerApp {
             rf2k: None,
             show_rf2k_window: config.show_rf2k_window,
             rf2k_window_pos: config.rf2k_window_pos,
-            rf2k_peak_power: 0,
-            rf2k_peak_time: std::time::Instant::now(),
+            rf2k_held_power: Default::default(),
             show_amplitec_log: false,
             show_tuner_log: false,
             show_spe_log: false,
-            spe_peak_power: 0,
-            spe_peak_time: std::time::Instant::now(),
+            spe_held_power: Default::default(),
             drive_level: Arc::new(AtomicU8::new(0)),
             macro_slots: macros::load(),
             macro_runner: MacroRunner::new(),

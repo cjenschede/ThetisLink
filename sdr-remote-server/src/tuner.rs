@@ -52,7 +52,7 @@ use crate::config::{TunerConfig, TunerModel};
 use crate::mcp2221_debug::{Mcp2221Debug, Status as BridgeStatus};
 use crate::rf2k::Rf2k;
 use crate::spe_expert::SpeExpert;
-use sdr_remote_core::tuner_settings::{TunerLive, TunerSetting};
+use sdr_remote_core::tuner_settings::{TuneFailure, TunerLive, TunerSetting};
 
 #[derive(Clone, Debug)]
 pub struct TunerStatus {
@@ -62,11 +62,44 @@ pub struct TunerStatus {
     /// True if DONE_OK but VFO moved >25 kHz from tuned freq
     /// (network tick sets/clears it).
     pub stale: bool,
+    /// Why the last tune ended in Timeout.
+    pub failure: Option<TuneFailure>,
+    /// Counts the changes of `state`: the delayed reset of one failure leaves a later one alone.
+    pub(crate) changes: u64,
+    /// The numbered start (`TunerInstance::start_own_carrier`) whose press the tuner took (its
+    /// ACK), the last one: a radio's PTT that waits for that start may key
+    /// (`crate::amplitec_b::OnClaim::KeyAnswered`). 0: none yet.
+    pub acked_start: u64,
+    /// The last numbered start that is over: it ran and ended, or it failed before the press, or
+    /// it came while another tune ran and was not started. A PTT that waits for it keys at once
+    /// (`crate::amplitec_b::OnClaim::KeyFailed`). 0: none yet.
+    pub ended_start: u64,
+    /// The numbered start that runs now; 0 for a tune with the radio software's carrier.
+    pub(crate) running_start: u64,
+}
+
+impl TunerStatus {
+    /// What a PTT that waits for a numbered start reads of it (`crate::amplitec_b::TuneSeen`).
+    pub fn seen(&self) -> crate::amplitec_b::TuneSeen {
+        crate::amplitec_b::TuneSeen { acked: self.acked_start, ended: self.ended_start }
+    }
+
+    /// A numbered start is over (`ended_start` only grows: a start that was not run can be
+    /// told before an older one that runs ends).
+    fn start_over(&mut self, start: u64) {
+        self.ended_start = self.ended_start.max(start);
+    }
+
+    /// The one way the state changes.
+    fn change(&mut self, state: u8, failure: Option<TuneFailure>) {
+        (self.state, self.failure) = (state, failure);
+        self.changes += 1;
+    }
 }
 
 impl Default for TunerStatus {
     fn default() -> Self {
-        Self { state: TUNER_IDLE, connected: false, stale: false }
+        Self { state: TUNER_IDLE, connected: false, stale: false, failure: None, changes: 0, acked_start: 0, ended_start: 0, running_start: 0 }
     }
 }
 
@@ -94,7 +127,13 @@ const SETTLE_MS: u64 = 300;
 
 #[derive(Debug)]
 pub enum TunerCmd {
+    /// A tune with the radio software's carrier (`ZZTU1;`), the amplifiers in standby meanwhile.
     StartTune,
+    /// A tune with the carrier of the radio that keys itself (a Yaesu on Amplitec port B,
+    /// `crate::amplitec_b`): no `ZZTU1;`/`ZZTU0;`, no amplifier touched - they hang on port A.
+    /// Numbered (`TunerInstance::start_own_carrier`), so the PTT that waits for it reads the ACK
+    /// and the end of this start and of no other.
+    StartTuneOwnCarrier(u64),
     AbortTune,
     /// One setting from a client, applied by the tuner's own thread.
     Set(TunerSetting, f32),
@@ -111,6 +150,8 @@ pub type Jc4sTuner = TunerInstance;
 /// identical so one struct covers both models. `TunerModel` is just a label.)
 pub struct TunerInstance {
     cmd_tx: mpsc::Sender<TunerCmd>,
+    /// The number of the last own-carrier start sent.
+    starts: std::sync::atomic::AtomicU64,
     status: Arc<Mutex<TunerStatus>>,
     bridge: Arc<Mcp2221Debug>,
     model: TunerModel,
@@ -167,6 +208,11 @@ impl TunerInstance {
             state: TUNER_IDLE,
             connected,
             stale: false,
+            failure: None,
+            changes: 0,
+            acked_start: 0,
+            ended_start: 0,
+            running_start: 0,
         }));
 
         let status_for_thread = status.clone();
@@ -191,6 +237,7 @@ impl TunerInstance {
 
         Ok(Self {
             cmd_tx,
+            starts: std::sync::atomic::AtomicU64::new(0),
             status,
             bridge,
             model: config.model,
@@ -203,6 +250,14 @@ impl TunerInstance {
         let _ = self.cmd_tx.send(cmd);
     }
 
+    /// Start a tune with the carrier of the radio that keys itself, under a new number: the
+    /// number, for the PTT that waits for this start (`TunerStatus::seen`).
+    pub fn start_own_carrier(&self) -> u64 {
+        let start = self.starts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        self.send_command(TunerCmd::StartTuneOwnCarrier(start));
+        start
+    }
+
     pub fn status(&self) -> TunerStatus {
         self.status.lock().unwrap().clone()
     }
@@ -211,7 +266,7 @@ impl TunerInstance {
     pub fn reset_done(&self) {
         let mut s = self.status.lock().unwrap();
         if s.state == TUNER_DONE_OK {
-            s.state = TUNER_IDLE;
+            s.change(TUNER_IDLE, None);
         }
     }
 
@@ -263,10 +318,14 @@ impl TunerInstance {
                 active_edge_v: 0.0,
                 idle_edge_v: 0.0,
                 edges_clamped: false,
+                position: None,
+                failure: None,
+                in_use: false,
             },
         };
         live.slot = self.slot_index() as u8;
         live.label = self.label().to_string();
+        live.failure = failure_shown(&self.status());
         live
     }
 }
@@ -312,6 +371,47 @@ fn set_in_conf(t: &mut TunerConfig, setting: TunerSetting, v: f32) {
     }
 }
 
+/// The VFO each tuner slot was on when its last tune completed, for the "stale" check (moved >25 kHz
+/// since): a slot each, so two StockCorners never share one remembered frequency.
+#[derive(Default)]
+pub struct TuneDoneFreqs([u64; crate::config::MAX_TUNERS]);
+
+impl TuneDoneFreqs {
+    /// The frequency the tune of `slot` completed on: the frequency (`freq`) of the first tick that sees
+    /// it done, forgotten once it is no longer done. 0 while not done, and for a slot beyond the conf's.
+    pub fn seen(&mut self, slot: usize, done: bool, freq: u64) -> u64 {
+        let Some(kept) = self.0.get_mut(slot) else { return 0 };
+        if !done {
+            *kept = 0;
+        } else if *kept == 0 {
+            *kept = freq;
+        }
+        *kept
+    }
+}
+
+/// A set of tuner slots, without an allocation: `MAX_TUNERS` slots fit, which the build checks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TuningSlots(u32);
+
+const _: () = assert!(crate::config::MAX_TUNERS <= u32::BITS as usize, "TuningSlots holds a bit per tuner slot");
+
+impl TuningSlots {
+    pub fn contains(self, slot: usize) -> bool {
+        slot < u32::BITS as usize && self.0 & (1 << slot) != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
+impl FromIterator<usize> for TuningSlots {
+    fn from_iter<I: IntoIterator<Item = usize>>(slots: I) -> Self {
+        TuningSlots(slots.into_iter().filter(|s| *s < u32::BITS as usize).fold(0, |m, s| m | (1 << s)))
+    }
+}
+
 /// A snapshot as the clients see it (slot and label are the instance's).
 fn live_of(s: &crate::mcp2221_debug::DebugSnapshot) -> TunerLive {
     TunerLive {
@@ -329,6 +429,17 @@ fn live_of(s: &crate::mcp2221_debug::DebugSnapshot) -> TunerLive {
         active_edge_v: s.threshold_active_v,
         idle_edge_v: s.threshold_idle_v,
         edges_clamped: s.edges_clamped,
+        position: None,
+        failure: None,
+        in_use: false,
+    }
+}
+
+/// The one in use among `live`, with the reason of the same reading of its state that goes out
+/// beside it: a client then never has the state of one with the reason of another.
+fn mark_in_use(live: &mut [TunerLive], slot: u8, status: &TunerStatus) {
+    for t in live.iter_mut().filter(|t| t.slot == slot) {
+        (t.in_use, t.failure) = (true, failure_shown(status));
     }
 }
 
@@ -389,6 +500,24 @@ impl Tuners {
         &self.instances
     }
 
+    /// The slots of the StockCorners that tune now: each by its `slot_index`, the place of its conf,
+    /// not its place in this list (a slot switched off or a board that did not open leaves a gap).
+    pub fn tuning_slots(&self) -> TuningSlots {
+        self.instances.iter().filter(|t| t.status().state == TUNER_TUNING).map(|t| t.slot_index()).collect()
+    }
+
+    /// What the clients see of every tuner, with the antenna of the Amplitec each is on.
+    pub fn live(&self) -> Vec<TunerLive> {
+        self.instances.iter().zip(&self.amplitec_mappings).map(|(t, at)| TunerLive { position: *at, ..t.live() }).collect()
+    }
+
+    /// `live`, for the packet that carries `status`, the state of `in_use`.
+    pub fn live_with(&self, in_use: &TunerInstance, status: &TunerStatus) -> Vec<TunerLive> {
+        let mut live = self.live();
+        mark_in_use(&mut live, in_use.slot_index() as u8, status);
+        live
+    }
+
     /// First enabled tuner. Used as the legacy/default reference by code that
     /// pre-dates multi-tuner support (macros, settings UI, single-tuner
     /// status panel). Returns None when no tuner is enabled.
@@ -414,16 +543,29 @@ impl Tuners {
 // ============================================================================
 
 fn set_state(status: &Arc<Mutex<TunerStatus>>, state: u8) {
-    status.lock().unwrap().state = state;
+    status.lock().unwrap().change(state, None);
+}
+
+/// A tune that failed, with the reason the clients show.
+fn set_failed(status: &Arc<Mutex<TunerStatus>>, why: TuneFailure) {
+    status.lock().unwrap().change(TUNER_TIMEOUT, Some(why));
+}
+
+/// The reason goes with the state: past the failure there is none.
+fn failure_shown(s: &TunerStatus) -> Option<TuneFailure> {
+    s.failure.filter(|_| s.state == TUNER_TIMEOUT)
 }
 
 /// Whether an abort came in during a tune. A setting that comes in meanwhile
 /// is applied at once, as the server screen does during a tune; it is not lost.
-fn check_abort(cmd_rx: &mpsc::Receiver<TunerCmd>, bridge: &Mcp2221Debug, slot_index: usize) -> bool {
+/// A start that comes in meanwhile is not run: a numbered one is told over at
+/// once, so the PTT that waits for it does not wait for the tune that runs.
+fn check_abort(cmd_rx: &mpsc::Receiver<TunerCmd>, status: &Arc<Mutex<TunerStatus>>, bridge: &Mcp2221Debug, slot_index: usize) -> bool {
     loop {
         match cmd_rx.try_recv() {
             Ok(TunerCmd::AbortTune) => return true,
             Ok(TunerCmd::Set(setting, value)) => apply_setting_to(bridge, slot_index, setting, value),
+            Ok(TunerCmd::StartTuneOwnCarrier(start)) => status.lock().unwrap().start_over(start),
             Ok(TunerCmd::StartTune) => {}
             Err(_) => return false,
         }
@@ -436,17 +578,17 @@ fn schedule_idle_reset(status: &Arc<Mutex<TunerStatus>>) {
     idle_reset_after(status, Duration::from_secs(3));
 }
 
-/// Back to Idle after `delay`, but only when the state is still the one it was
-/// when this was scheduled: a refused press followed by a tune that is done
-/// within the 3 s keeps its "Tune OK".
+/// Back to Idle after `delay`, but only when nothing changed since this was
+/// scheduled: a refused press followed by a tune that is done within the 3 s
+/// keeps its "Tune OK", and one that fails again its own 3 s with its reason.
 fn idle_reset_after(status: &Arc<Mutex<TunerStatus>>, delay: Duration) {
-    let scheduled = status.lock().unwrap().state;
+    let scheduled = status.lock().unwrap().changes;
     let status = status.clone();
     std::thread::spawn(move || {
         std::thread::sleep(delay);
         let mut s = status.lock().unwrap();
-        if s.state == scheduled && s.state != TUNER_TUNING && s.state != TUNER_IDLE {
-            s.state = TUNER_IDLE;
+        if s.changes == scheduled && s.state != TUNER_TUNING && s.state != TUNER_IDLE {
+            s.change(TUNER_IDLE, None);
         }
     });
 }
@@ -472,7 +614,13 @@ fn tuner_thread(
 
     loop {
         match cmd_rx.recv_timeout(Duration::from_millis(500)) {
-            Ok(TunerCmd::StartTune) => {
+            Ok(cmd @ (TunerCmd::StartTune | TunerCmd::StartTuneOwnCarrier(_))) => {
+                let start = match cmd {
+                    TunerCmd::StartTuneOwnCarrier(start) => start,
+                    _ => 0,
+                };
+                let own_carrier = start > 0;
+                status.lock().unwrap().running_start = start;
                 // Ensure the bridge is open before driving GP2/GP1; reconnect
                 // transparently if the cable was re-plugged since init.
                 let snap = bridge.snapshot();
@@ -487,12 +635,15 @@ fn tuner_thread(
                         label, post.status
                     );
                     status.lock().unwrap().connected = false;
-                    set_state(&status, TUNER_TIMEOUT);
+                    set_failed(&status, TuneFailure::NoBoard);
                     schedule_idle_reset(&status);
+                    status.lock().unwrap().start_over(start);
                     continue;
                 }
                 status.lock().unwrap().connected = true;
-                run_tune_sequence(&bridge, slot_index, &cmd_rx, &status, &cat_tx, &spe, &rf2k, &label);
+                run_tune_sequence(&bridge, slot_index, &cmd_rx, &status, &cat_tx, &spe, &rf2k, &label, own_carrier);
+                // Over, however it ended: after the state it ended in.
+                status.lock().unwrap().start_over(start);
             }
             Ok(TunerCmd::AbortTune) => {
                 // Idle abort - nothing to cancel.
@@ -522,7 +673,7 @@ fn tuner_thread(
                                     "{}: tune no longer held - yellow at rest {:.2} V, at or above tuned_below {:.2} V",
                                     label, v, snap.tuned_below_v
                                 );
-                                s.state = TUNER_IDLE;
+                                s.change(TUNER_IDLE, None);
                             }
                         }
                     }
@@ -568,9 +719,23 @@ fn run_tune_sequence(
     spe: &Option<Arc<SpeExpert>>,
     rf2k: &Option<Arc<Rf2k>>,
     label: &str,
+    own_carrier: bool,
 ) {
-    info!("{}: starting tune sequence", label);
-    set_state(status, TUNER_TUNING);
+    if own_carrier {
+        info!("{}: starting tune sequence with the radio's own carrier (no ZZTU, no amplifier standby)", label);
+    } else {
+        info!("{}: starting tune sequence", label);
+    }
+    {
+        let mut s = status.lock().unwrap();
+        s.change(TUNER_TUNING, None);
+    }
+    // The radio software's carrier off, where it was ours to give.
+    let carrier_off = || {
+        if !own_carrier {
+            let _ = cat_tx.blocking_send("ZZTU0;".to_string());
+        }
+    };
 
     // A tuner without power reads near 0 V, and one that is busy reads low too:
     // the ACK test below would see that at once and key the carrier into a
@@ -585,15 +750,15 @@ fn run_tune_sequence(
                 label,
                 Mcp2221Debug::yellow_v(raw)
             );
-            set_state(status, TUNER_TIMEOUT);
+            set_failed(status, TuneFailure::NotReady);
             schedule_idle_reset(status);
             return;
         }
     }
 
-    // Step 1 - PA(s) to Standby.
-    let restore_spe = safe_tune_standby(spe, label);
-    let restore_rf2k = safe_tune_standby_rf2k(rf2k, label);
+    // Step 1 - PA(s) to Standby; not for a radio on port B, which they do not hang on.
+    let restore_spe = !own_carrier && safe_tune_standby(spe, label);
+    let restore_rf2k = !own_carrier && safe_tune_standby_rf2k(rf2k, label);
     if restore_spe || restore_rf2k {
         info!("{}: waiting 500ms for PA settle after standby", label);
         std::thread::sleep(Duration::from_millis(500));
@@ -627,7 +792,7 @@ fn run_tune_sequence(
     let mut consecutive_active = 0usize;
     let mut last_seen_at: Option<Instant> = None;
     loop {
-        if check_abort(cmd_rx, bridge, slot_index) {
+        if check_abort(cmd_rx, status, bridge, slot_index) {
             info!("{}: tune aborted at {:.2}s (waiting for ACK)", label, start.elapsed().as_secs_f32());
             bridge.set_gp2(false);
             set_state(status, TUNER_ABORTED);
@@ -642,7 +807,7 @@ fn run_tune_sequence(
                 label, ACTIVE_SEARCH_TIMEOUT_SECS
             );
             bridge.set_gp2(false);
-            set_state(status, TUNER_TIMEOUT);
+            set_failed(status, TuneFailure::NoAnswer);
             schedule_idle_reset(status);
             if restore_spe { safe_tune_operate(spe, label); }
             if restore_rf2k { safe_tune_operate_rf2k(rf2k, label); }
@@ -661,6 +826,9 @@ fn run_tune_sequence(
                             start.elapsed().as_secs_f32(),
                             raw
                         );
+                        // A radio's PTT that waits for the press to be taken may key now.
+                        let mut s = status.lock().unwrap();
+                        s.acked_start = s.acked_start.max(s.running_start);
                         break;
                     }
                 } else {
@@ -672,12 +840,12 @@ fn run_tune_sequence(
     }
 
     // Step 3 - Release the start-button now that the tuner has ACK'd, once the
-    // press has lasted min_press since GP2 HIGH. The ACK lands 0.1 to 0.2 s in,
-    // depending on where the 100 ms ADC poll falls, so a hold counted from the
-    // ACK would give a press of varying length. The hold sleeps in poll-sized
+    // press has lasted min_press since GP2 HIGH. The ACK was measured at 0.40 to
+    // 0.45 s in (2026-12-27), and where the 100 ms ADC poll falls moves it, so a
+    // hold counted from the ACK would give a press of varying length. The hold sleeps in poll-sized
     // steps so an abort still lands within one step.
     while start.elapsed() < min_press {
-        if check_abort(cmd_rx, bridge, slot_index) {
+        if check_abort(cmd_rx, status, bridge, slot_index) {
             info!("{}: tune aborted at {:.2}s (holding to the minimum press)", label, start.elapsed().as_secs_f32());
             bridge.set_gp2(false);
             set_state(status, TUNER_ABORTED);
@@ -696,16 +864,19 @@ fn run_tune_sequence(
         min_press.as_millis()
     );
 
-    // Step 4 - Carrier ON so the tuner has RF to chew on.
-    if cat_tx.blocking_send("ZZTU1;".to_string()).is_err() {
+    // Step 4 - Carrier ON so the tuner has RF to chew on; the radio on B gives its own.
+    if own_carrier {
+        info!("{}: the radio keys its own carrier; waiting for ADC to return to idle", label);
+    } else if cat_tx.blocking_send("ZZTU1;".to_string()).is_err() {
         warn!("{}: failed to send ZZTU1 after ACK, aborting", label);
         set_state(status, TUNER_ABORTED);
         schedule_idle_reset(status);
         if restore_spe { safe_tune_operate(spe, label); }
         if restore_rf2k { safe_tune_operate_rf2k(rf2k, label); }
         return;
+    } else {
+        info!("{}: tune carrier ON (ZZTU1); waiting for ADC to return to idle", label);
     }
-    info!("{}: tune carrier ON (ZZTU1); waiting for ADC to return to idle", label);
 
     // Step 5 - wait for tune complete (ADC back above the idle threshold).
     // Same dedup as the ACK wait in step 2: only count a consecutive idle edge when
@@ -714,9 +885,9 @@ fn run_tune_sequence(
     let mut last_seen_at: Option<Instant> = None;
     let mut early_idle_logged = false;
     loop {
-        if check_abort(cmd_rx, bridge, slot_index) {
+        if check_abort(cmd_rx, status, bridge, slot_index) {
             info!("{}: tune aborted at {:.2}s (waiting for idle)", label, start.elapsed().as_secs_f32());
-            let _ = cat_tx.blocking_send("ZZTU0;".to_string());
+            carrier_off();
             set_state(status, TUNER_ABORTED);
             schedule_idle_reset(status);
             if restore_spe { safe_tune_operate(spe, label); }
@@ -725,8 +896,8 @@ fn run_tune_sequence(
         }
         if start.elapsed() > Duration::from_secs(TUNE_COMPLETE_TIMEOUT_SECS) {
             warn!("{}: tune complete timeout at {} s", label, TUNE_COMPLETE_TIMEOUT_SECS);
-            let _ = cat_tx.blocking_send("ZZTU0;".to_string());
-            set_state(status, TUNER_TIMEOUT);
+            carrier_off();
+            set_failed(status, TuneFailure::TooLong);
             schedule_idle_reset(status);
             if restore_spe { safe_tune_operate(spe, label); }
             if restore_rf2k { safe_tune_operate_rf2k(rf2k, label); }
@@ -753,14 +924,18 @@ fn run_tune_sequence(
                     consecutive_idle += 1;
                     if consecutive_idle >= EDGE_CONSECUTIVE {
                         info!("{}: tune COMPLETE at {:.2}s (raw={})", label, start.elapsed().as_secs_f32(), raw);
-                        let _ = cat_tx.blocking_send("ZZTU0;".to_string());
+                        carrier_off();
+                        // With the radio's own carrier it may still be on while the line settles.
                         let settled = settled_yellow_v(bridge, raw);
+                        if own_carrier {
+                            info!("{}: yellow settled at {:.2} V with the radio's own carrier (it may still be on)", label, settled);
+                        }
                         if timing.tuned_below_v > 0.0 && settled >= timing.tuned_below_v {
                             warn!(
                                 "{}: NOT tuned - yellow settled at {:.2} V, at or above tuned_below {:.2} V",
                                 label, settled, timing.tuned_below_v
                             );
-                            set_state(status, TUNER_TIMEOUT);
+                            set_failed(status, TuneFailure::NotTuned);
                             schedule_idle_reset(status);
                         } else {
                             info!("{}: tuned - yellow settled at {:.2} V", label, settled);
@@ -918,7 +1093,7 @@ mod tests {
     use super::*;
 
     fn status_in(state: u8) -> Arc<Mutex<TunerStatus>> {
-        Arc::new(Mutex::new(TunerStatus { state, connected: true, stale: false }))
+        Arc::new(Mutex::new(TunerStatus { state, ..TunerStatus { connected: true, ..TunerStatus::default() } }))
     }
 
     /// A Timeout goes back to Idle after the delay.
@@ -930,15 +1105,248 @@ mod tests {
         assert_eq!(status.lock().unwrap().state, TUNER_IDLE);
     }
 
+    /// The reason is there with the failure and goes with it, and the next failure has its own.
+    #[test]
+    fn the_reason_of_a_failed_tune_goes_with_it() {
+        let status = status_in(TUNER_IDLE);
+        for why in TuneFailure::ALL {
+            set_state(&status, TUNER_TUNING);
+            assert_eq!(failure_shown(&status.lock().unwrap()), None);
+            set_failed(&status, why);
+            assert_eq!(failure_shown(&status.lock().unwrap()), Some(why));
+            for state in [TUNER_IDLE, TUNER_TUNING, TUNER_DONE_OK, TUNER_ABORTED] {
+                set_state(&status, state);
+                assert_eq!(failure_shown(&status.lock().unwrap()), None, "{why:?}, {state}");
+            }
+        }
+        // Every way a tune fails says which it is.
+        let here = include_str!("tuner.rs").split("#[cfg(test)]").next().unwrap();
+        assert!(!here.contains("TUNER_TIMEOUT);"), "a failure without its reason");
+        assert_eq!(here.matches("live.failure = failure_shown(&self.status());").count(), 1, "and the clients get it");
+        // Each at its own step, known by the line that step writes.
+        for (why, line) in [
+            ("NoBoard", "tune requested but MCP2221A not connected"),
+            ("NotReady", "tuner not ready - yellow"),
+            ("NoAnswer", "ADC never went tune-active"),
+            ("TooLong", "tune complete timeout"),
+            ("NotTuned", "NOT tuned - yellow settled"),
+        ] {
+            let said = format!("TuneFailure::{why})");
+            assert_eq!(here.matches(&said).count(), 1, "{why}");
+            let before = &here[..here.find(&said).unwrap()];
+            let step = &before[before.rfind("warn!(").expect("a failure writes a line")..];
+            assert!(step.contains(line), "{why} is not the reason of: {step}");
+        }
+        // The state changes in one way, which counts it.
+        assert!(!here.contains(".state = "), "a change that is not counted");
+    }
+
+    /// A tune with the radio's own carrier (a Yaesu on Amplitec port B) gives no carrier of the
+    /// radio software and touches no amplifier: every `ZZTU` and every standby is behind
+    /// `own_carrier`, and the ACK is told to the PTT that waits for it.
+    #[test]
+    fn a_tune_with_the_radio_s_own_carrier_keys_nothing_of_ours() {
+        let here = include_str!("tuner.rs").split("#[cfg(test)]").next().unwrap();
+        let seq = &here[here.find("fn run_tune_sequence(").unwrap()..here.find("fn settled_yellow_v(").unwrap()];
+        assert_eq!(seq.matches("blocking_send(").count(), 2, "ZZTU1 once, ZZTU0 once");
+        assert_eq!(seq.matches("        if !own_carrier {\n            let _ = cat_tx.blocking_send(\"ZZTU0;\".to_string());").count(), 1, "ZZTU0 only for our carrier");
+        assert_eq!(seq.matches("    if own_carrier {\n        info!(\"{}: the radio keys its own carrier; waiting for ADC to return to idle\", label);\n    } else if cat_tx.blocking_send(\"ZZTU1;\".to_string()).is_err() {").count(), 1, "ZZTU1 only for our carrier");
+        assert_eq!(seq.matches("carrier_off();").count(), 3, "abort, too long, complete");
+        assert_eq!(seq.matches("safe_tune_standby").count(), 2);
+        for standby in ["let restore_spe = !own_carrier && safe_tune_standby(spe, label);", "let restore_rf2k = !own_carrier && safe_tune_standby_rf2k(rf2k, label);"] {
+            assert_eq!(seq.matches(standby).count(), 1, "{standby}");
+        }
+        assert_eq!(seq.matches("s.acked_start = s.acked_start.max(s.running_start);").count(), 1, "the ACK is told, for its start");
+        // The own carrier is the numbered start, and the one call passes it as it is.
+        assert_eq!(here.matches("let own_carrier = start > 0;").count(), 1);
+        assert_eq!(here.matches("status.lock().unwrap().running_start = start;").count(), 1, "the start that runs is told");
+        assert_eq!(here.matches("TunerCmd::StartTuneOwnCarrier(start) => start,\n                    _ => 0,").count(), 1);
+        assert_eq!(here.matches("&label, own_carrier);").count(), 1, "and the one call passes it as it is");
+        // Every start that is over says so: after the run, after no board, and one not run.
+        assert_eq!(here.matches(".start_over(start)").count(), 3);
+        assert_eq!(here.matches("Ok(TunerCmd::StartTuneOwnCarrier(start)) => status.lock().unwrap().start_over(start),").count(), 1);
+    }
+
+    /// A numbered start: its ACK and its end are read for it and for no other, and a start told
+    /// over before an older one ends keeps its number.
+    #[test]
+    fn a_numbered_start_is_read_for_itself() {
+        let mut s = TunerStatus::default();
+        assert_eq!(s.seen(), crate::amplitec_b::TuneSeen { acked: 0, ended: 0 });
+        s.running_start = 3;
+        s.acked_start = s.acked_start.max(s.running_start);
+        s.start_over(4);
+        s.start_over(3);
+        assert_eq!(s.seen(), crate::amplitec_b::TuneSeen { acked: 3, ended: 4 });
+    }
+
+    /// A tune that fails twice within the delay keeps its second reason for the whole delay, and it
+    /// goes after it. Twice, the second time with the same reason again.
+    #[test]
+    fn a_second_failure_keeps_its_own_time() {
+        let status = status_in(TUNER_IDLE);
+        for second in [TuneFailure::TooLong, TuneFailure::NotReady] {
+            set_failed(&status, TuneFailure::NotReady);
+            idle_reset_after(&status, Duration::from_millis(200));
+            std::thread::sleep(Duration::from_millis(100));
+            set_state(&status, TUNER_TUNING);
+            set_failed(&status, second);
+            idle_reset_after(&status, Duration::from_millis(600));
+            std::thread::sleep(Duration::from_millis(250));
+            assert_eq!(failure_shown(&status.lock().unwrap()), Some(second), "wiped by the reset of the first");
+            std::thread::sleep(Duration::from_millis(900));
+            let s = status.lock().unwrap();
+            assert_eq!((s.state, failure_shown(&s)), (TUNER_IDLE, None));
+        }
+    }
+
     /// A refused press (Timeout) followed by a tune that is done within the
     /// delay: the reset of the refusal leaves the new "Tune OK" alone.
     #[test]
     fn a_later_tune_ok_is_not_wiped_by_an_earlier_reset() {
         let status = status_in(TUNER_TIMEOUT);
         idle_reset_after(&status, Duration::from_millis(50));
-        status.lock().unwrap().state = TUNER_DONE_OK;
+        set_state(&status, TUNER_DONE_OK);
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(status.lock().unwrap().state, TUNER_DONE_OK);
+    }
+
+    /// The packet says whose state it carries, with the reason of that same state: not of the other
+    /// one, not one the board said since, and none once it shows something else. Twice.
+    #[test]
+    fn the_tuner_packet_says_whose_state_it_carries() {
+        let one = |slot: u8, failure| TunerLive {
+            slot,
+            label: format!("t{slot}"),
+            connected: true,
+            yellow_v: None,
+            values: [2.25, 0.5, 400.0, 0.0, 4.5],
+            active_edge_v: 2.0,
+            idle_edge_v: 2.5,
+            edges_clamped: false,
+            position: None,
+            failure,
+            in_use: false,
+        };
+        let mut status = TunerStatus::default();
+        for pass in 0..2 {
+            for (slot, other) in [(0u8, 1usize), (2, 0)] {
+                let read = |status: &TunerStatus| {
+                    let mut live = vec![one(0, Some(TuneFailure::TooLong)), one(2, Some(TuneFailure::TooLong))];
+                    mark_in_use(&mut live, slot, status);
+                    let back = sdr_remote_core::tuner_settings::decode_tuners(&sdr_remote_core::tuner_settings::encode_tuners(&live));
+                    assert_eq!((back[other].in_use, back[other].failure), (false, Some(TuneFailure::TooLong)), "pass {pass}: the other as it was");
+                    let mine = back.iter().find(|t| t.in_use).expect("the one in use");
+                    assert_eq!(mine.slot, slot);
+                    mine.failure
+                };
+                status.change(TUNER_TIMEOUT, Some(TuneFailure::NoAnswer));
+                assert_eq!(read(&status), Some(TuneFailure::NoAnswer), "pass {pass}");
+                status.state = TUNER_IDLE;
+                assert_eq!(read(&status), None, "pass {pass}: no longer shown as failed");
+            }
+        }
+    }
+
+    /// The slots that tune are the conf's: with slots 0 and 2 (one in between switched off), none
+    /// tuning gives none, the one of slot 2 tuning gives 2 and not 1 (its place in the list), both
+    /// give both, and one that says it is done falls out. Without a board. Twice. That `Tuners::new`
+    /// gives each its place in the conf is pinned in `a_tuner_gets_its_place_in_the_conf`.
+    #[test]
+    fn the_tuning_slots_are_those_of_the_conf() {
+        let tuner = |slot_index: usize| {
+            Arc::new(TunerInstance {
+                cmd_tx: mpsc::channel().0,
+                starts: std::sync::atomic::AtomicU64::new(0),
+                status: Arc::new(Mutex::new(TunerStatus::default())),
+                bridge: Mcp2221Debug::with_target_serial(Some("none".to_string())),
+                model: TunerModel::Jc4s,
+                slot_index,
+                label: format!("t{slot_index}"),
+            })
+        };
+        let tuners = Tuners { instances: vec![tuner(0), tuner(2)], amplitec_mappings: vec![Some(3), Some(5)] };
+        let set = |at: usize, state: u8| tuners.instances[at].status.lock().unwrap().state = state;
+        for pass in 0..2 {
+            set(0, TUNER_IDLE);
+            set(1, TUNER_IDLE);
+            assert!(tuners.tuning_slots().is_empty(), "pass {pass}: none");
+            set(1, TUNER_TUNING);
+            let s = tuners.tuning_slots();
+            assert!(s.contains(2) && !s.contains(1) && !s.contains(0), "pass {pass}: the conf's slot, {s:?}");
+            set(0, TUNER_TUNING);
+            let s = tuners.tuning_slots();
+            assert!(s.contains(0) && s.contains(2) && !s.contains(1), "pass {pass}: both, {s:?}");
+            set(1, TUNER_DONE_OK);
+            assert_eq!(tuners.tuning_slots(), [0usize].into_iter().collect(), "pass {pass}: the other done");
+        }
+    }
+
+    /// Each slot keeps the frequency its own tune completed on: slots 1 and 2 (none on slot 0) do not
+    /// share one, a slot that is no longer done forgets its own only, and one beyond the conf's gives 0.
+    /// Twice.
+    #[test]
+    fn each_slot_keeps_the_frequency_its_tune_completed_on() {
+        let mut f = TuneDoneFreqs::default();
+        for pass in 0..2u64 {
+            let (a, b) = (7_100_000 + pass, 14_200_000 + pass);
+            assert_eq!(f.seen(1, true, a), a, "pass {pass}: slot 1 done");
+            assert_eq!(f.seen(2, true, b), b, "pass {pass}: slot 2 done, its own");
+            assert_eq!(f.seen(1, true, a + 50_000), a, "pass {pass}: slot 1 keeps where it completed");
+            assert_eq!(f.seen(2, false, b), 0, "pass {pass}: slot 2 no longer done");
+            assert_eq!(f.seen(1, true, a + 50_000), a, "pass {pass}: slot 1 untouched by it");
+            assert_eq!(f.seen(crate::config::MAX_TUNERS, true, a), 0, "pass {pass}: beyond the conf");
+            assert_eq!(f.seen(1, false, a), 0, "pass {pass}: slot 1 forgets");
+        }
+        let net = sdr_remote_core::source_text::production_code(include_str!("network.rs"));
+        assert_eq!(net.matches("tuner_done_freqs.seen(tuner_ref.slot_index(), tuner_done, current_freq)").count(), 1, "the network asks by the tuner's own slot");
+    }
+
+    /// Each tuner's slot is its place in the conf, also with one switched off before it: `Tuners::new`
+    /// hands on the conf's index, not its place among the ones that opened. A test cannot open a board,
+    /// so this is read from the code.
+    #[test]
+    fn a_tuner_gets_its_place_in_the_conf() {
+        let code = sdr_remote_core::source_text::production_code(include_str!("tuner.rs"));
+        assert_eq!(code.matches("for (i, cfg) in configs.iter().enumerate() {").count(), 1, "i is the conf's index");
+        assert_eq!(code.matches("TunerInstance::new(i, cfg.clone(),").count(), 1, "and goes to the tuner");
+        assert_eq!(code.matches("TunerInstance::new(").count(), 1, "the one place a tuner is made");
+        let made = code.find("        Ok(Self {\n            cmd_tx,").expect("where it is made");
+        let end = made + code[made..].find("        })").expect("its end");
+        assert!(code[made..end].contains("\n            slot_index,\n"), "and keeps the slot it was given");
+    }
+
+    /// The list that goes out beside the state of one tuner: that one is in use, with the reason of
+    /// the state given and not of its own state, which may be a later one; the other as it is, each
+    /// with its own antenna. Without a board. Twice, each in turn.
+    #[test]
+    fn the_list_goes_with_the_state_of_the_tuner_it_is_sent_for() {
+        let failed = |why| {
+            let mut status = TunerStatus::default();
+            status.change(TUNER_TIMEOUT, Some(why));
+            status
+        };
+        let tuner = |slot_index: usize| {
+            Arc::new(TunerInstance {
+                cmd_tx: mpsc::channel().0,
+                starts: std::sync::atomic::AtomicU64::new(0),
+                status: Arc::new(Mutex::new(failed(TuneFailure::TooLong))),
+                bridge: Mcp2221Debug::with_target_serial(Some("none".to_string())),
+                model: TunerModel::Jc4s,
+                slot_index,
+                label: format!("t{slot_index}"),
+            })
+        };
+        let tuners = Tuners { instances: vec![tuner(0), tuner(2)], amplitec_mappings: vec![Some(3), None] };
+        let sent = failed(TuneFailure::NoAnswer);
+        for pass in 0..2 {
+            for at in [0usize, 1] {
+                let live = tuners.live_with(&tuners.instances[at], &sent);
+                assert_eq!(live.iter().map(|t| (t.slot, t.position)).collect::<Vec<_>>(), [(0, Some(3)), (2, None)], "pass {pass}");
+                assert_eq!((live[at].in_use, live[at].failure), (true, Some(TuneFailure::NoAnswer)), "pass {pass}: {at}");
+                assert_eq!((live[1 - at].in_use, live[1 - at].failure), (false, Some(TuneFailure::TooLong)), "pass {pass}: not {at}");
+            }
+        }
     }
 }
 
@@ -1010,11 +1418,12 @@ mod setting_wiring_tests {
         assert!(!net.contains(".apply_setting("), "the network loop sets the bridge itself");
         assert!(!net.contains(".bridge().snapshot()"), "the network loop reads the board");
         let here = production_code(include_str!("tuner.rs"));
+        assert!(here.contains(".map(|(t, at)| TunerLive { position: *at, ..t.live() })"), "each tuner with its own antenna");
         assert!(here.contains("let mut live = match self.bridge().cached() {"), "live() reads no USB");
         assert!(here.contains("Ok(TunerCmd::Set(setting, value)) => {\n                apply_setting_to(&bridge, slot_index, setting, value);"));
         assert!(here.contains("Ok(TunerCmd::Set(setting, value)) => apply_setting_to(bridge, slot_index, setting, value),"), "a setting during a tune is not lost");
         assert!(net.contains("CMD_TUNE_SET => match sdr_remote_core::tuner_settings::decode_set(&eq_cmd.data) {"));
-        assert!(net.contains("labels: Some(sdr_remote_core::tuner_settings::encode_tuners("));
+        assert!(net.contains("labels: Some(sdr_remote_core::tuner_settings::encode_tuners(&tuners.live_with(in_use, &ts_for_broadcast))),"));
         let dbg = include_str!("mcp2221_debug.rs");
         assert!(dbg.contains("TunerSetting::Threshold.clamp(v)") && dbg.contains("TunerSetting::Hysteresis.clamp(v)"));
         for c in ["MIN_PRESS_MAX_MS", "MIN_TUNE_MAX_MS", "TUNED_BELOW_MAX_V"] {

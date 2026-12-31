@@ -3,132 +3,8 @@
 use egui::{Color32, RichText};
 
 use crate::amplitec::AmplitecSwitch;
+use sdr_remote_theme::antenna::{antenna_button, antenna_state, AntennaState};
 
-/// Visual state for `antenna_button`.
-#[derive(Clone, Copy)]
-enum AntennaState {
-    /// This position is the actively selected one - blue fill
-    /// (ThetisLink convention for toggled-on).
-    Active,
-    /// This position is occupied by the other port - disabled-ish look.
-    Blocked,
-    /// Normal clickable state.
-    Inactive,
-}
-
-/// Two-line antenna button:
-///   - top line: `Ant<N>` (position id, small/muted)
-///   - bottom line: optional alias (larger, prominent)
-///
-/// Operator choice: the alias text gets the visual primacy because that
-/// is the functional name; the position number only serves as an
-/// identifier in a row of 6 buttons.
-///
-/// Button fill: blue for `Active`, muted grey for `Blocked`,
-/// default for `Inactive`. On hover: lighter fill for visual
-/// feedback. The `max_width` cap
-/// ensures a row of 6 buttons scales with the window width:
-/// never larger than natural, but smaller is allowed.
-fn antenna_button(
-    ui: &mut egui::Ui,
-    enabled: bool,
-    pos: u8,
-    alias: &str,
-    state: AntennaState,
-    max_width: f32,
-) -> egui::Response {
-    use egui::{vec2, Align2, FontId, Sense, Stroke};
-
-    let pos_text = format!("Ant{}", pos);
-    let alias_text = alias.trim();
-
-    // Font resolution: top line (position id) is the small
-    // identifier, bottom line (alias) is the prominently readable
-    // functional name. Operator choice: alias text thus gets the
-    // visual primacy.
-    let style = ui.style().clone();
-    let pos_font: FontId = egui::TextStyle::Small.resolve(&style);
-    let alias_font: FontId = egui::TextStyle::Button.resolve(&style);
-
-    // Layout galleys to compute the button size
-    let pos_galley = ui.painter().layout_no_wrap(
-        pos_text.clone(),
-        pos_font.clone(),
-        Color32::PLACEHOLDER,
-    );
-    let alias_galley = ui.painter().layout_no_wrap(
-        alias_text.to_string(),
-        alias_font.clone(),
-        Color32::PLACEHOLDER,
-    );
-
-    let pad_x = 10.0_f32;
-    let pad_y = 4.0_f32;
-    let gap = 1.0_f32;
-    // Natural width based on the wider text line. Gets clamped
-    // by `max_width` so that 6 buttons in a row scale with
-    // the window width - never larger than natural, but smaller is allowed.
-    let natural_w = pos_galley.size().x.max(alias_galley.size().x) + pad_x * 2.0;
-    let width = natural_w.min(max_width).max(24.0);
-    let height = pos_galley.size().y + alias_galley.size().y + pad_y * 2.0 + gap;
-
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
-
-    // Fill color per state, with hover bump
-    let visuals = ui.visuals();
-    let (mut fill, stroke_color) = match state {
-        AntennaState::Active => (Color32::from_rgb(100, 160, 230), visuals.widgets.active.fg_stroke.color),
-        AntennaState::Blocked => (
-            Color32::from_rgb(180, 180, 180),
-            visuals.widgets.inactive.fg_stroke.color,
-        ),
-        AntennaState::Inactive => (
-            visuals.widgets.inactive.bg_fill,
-            visuals.widgets.inactive.fg_stroke.color,
-        ),
-    };
-    if enabled && response.hovered() {
-        // Hover bump: lighten slightly relative to base fill.
-        fill = fill.linear_multiply(1.15);
-    }
-
-    let painter = ui.painter();
-    painter.rect_filled(rect, 4.0, fill);
-    painter.rect_stroke(rect, 4.0, Stroke::new(1.0, stroke_color));
-
-    // Text color per line: position number always high-contrast,
-    // alias slightly more muted. For Active (blue background) white so
-    // the text stays readable.
-    let (pos_color, alias_color) = match state {
-        AntennaState::Active => (Color32::WHITE, Color32::from_rgb(220, 230, 245)),
-        AntennaState::Blocked => (Color32::from_rgb(120, 120, 120), Color32::from_rgb(160, 160, 160)),
-        AntennaState::Inactive => (Color32::from_rgb(20, 20, 30), Color32::from_rgb(90, 90, 100)),
-    };
-
-    // Render top line and bottom line centered
-    let center_x = rect.center().x;
-    let top_y = rect.top() + pad_y + pos_galley.size().y * 0.5;
-    let bottom_y = rect.bottom() - pad_y - alias_galley.size().y * 0.5;
-    painter.text(
-        egui::pos2(center_x, top_y),
-        Align2::CENTER_CENTER,
-        &pos_text,
-        pos_font,
-        pos_color,
-    );
-    if !alias_text.is_empty() {
-        painter.text(
-            egui::pos2(center_x, bottom_y),
-            Align2::CENTER_CENTER,
-            alias_text,
-            alias_font,
-            alias_color,
-        );
-    }
-
-    response
-}
 
 /// Pending rename state for the Amplitec panel: (position 1..=6,
 /// edit buffer). `None` means: no dialog open. The dialog is
@@ -203,8 +79,9 @@ fn render_rename_dialog(ctx: &egui::Context) {
 }
 
 /// Renders the Amplitec panel. Returns `true` when the user has changed the
-/// power-limit table (`max_w`/`tx_blocked`), so the caller
-/// persists it in the server conf (modify_config) + the network loop picks it up.
+/// power-limit table (`max_w`/`tx_blocked`), the radio on port B (`b_radio`) or the power a
+/// Yaesu there tunes with (`tune_watts`), so the caller persists it in the server conf
+/// (modify_config) + the network loop picks it up.
 pub(super) fn render_amplitec_panel(
     ui: &mut egui::Ui,
     amplitec: &AmplitecSwitch,
@@ -212,6 +89,8 @@ pub(super) fn render_amplitec_panel(
     labels: &[String; 6],
     max_w: &mut [Option<u16>; 6],
     tx_blocked: &mut [bool; 6],
+    b_radio: &mut u8,
+    tune_watts: &mut u8,
     log_entries: &[(String, String)],
     show_log: &mut bool,
     rx_only_unguarded: bool,
@@ -238,6 +117,11 @@ pub(super) fn render_amplitec_panel(
         ui.colored_label(Color32::RED, sdr_remote_core::rx_only_notice::text(&rust_i18n::locale()));
     }
 
+    // As the clients' buttons: nothing is switched while something transmits; port B not while
+    // the Yaesu on it does either.
+    let may_switch = status.connected && !amplitec.air().noted();
+    let may_switch_b = status.connected && !amplitec.air().noted_for_b();
+
     // Port A (TX+RX)
     ui.add_space(4.0);
     ui.horizontal(|ui| {
@@ -252,17 +136,10 @@ pub(super) fn render_amplitec_panel(
         let spacing = ui.spacing().item_spacing.x;
         let max_btn_w = ((available - 5.0 * spacing) / 6.0).max(24.0);
         for pos in 1..=6u8 {
-            let is_active = status.switch_a == pos;
-            let is_blocked = status.switch_b == pos;
+            let state = antenna_state(pos, status.switch_a, status.switch_b);
+            let is_blocked = state == AntennaState::Blocked;
             let label = &labels[(pos - 1) as usize];
-            let state = if is_active {
-                AntennaState::Active
-            } else if is_blocked {
-                AntennaState::Blocked
-            } else {
-                AntennaState::Inactive
-            };
-            let resp = antenna_button(ui, status.connected, pos, label, state, max_btn_w);
+            let resp = antenna_button(ui, may_switch, pos, label, state, max_btn_w);
             if resp.clicked() {
                 // Through the same request as a client's: an RX-only position
                 // waits for the block (`AmplitecSwitch::request_switch_a`).
@@ -284,32 +161,57 @@ pub(super) fn render_amplitec_panel(
 
     ui.add_space(8.0);
 
-    // Port B (RX only)
+    // Port B: RX2 of the SDR, or a Yaesu that transmits on it (`crate::amplitec_b`).
     ui.horizontal(|ui| {
-        ui.label(RichText::new(rust_i18n::t!("srv_port_b_rx").to_string()).strong());
+        let title = match crate::amplitec_b::yaesu_slot_on_b(*b_radio) {
+            None => rust_i18n::t!("srv_port_b_rx").to_string(),
+            Some(slot) => rust_i18n::t!("srv_port_b_yaesu", n = slot + 1).to_string(),
+        };
+        ui.label(RichText::new(title).strong());
         if status.switch_b > 0 {
             let label = &labels[(status.switch_b - 1).min(5) as usize];
             ui.label(format!("  {} {}", rust_i18n::t!("srv_current"), label));
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let name = |r: u8| match crate::amplitec_b::yaesu_slot_on_b(r) {
+                None => rust_i18n::t!("srv_b_radio_rx2").to_string(),
+                Some(slot) => rust_i18n::t!("srv_b_radio_yaesu", n = slot + 1).to_string(),
+            };
+            // Not while something transmits: the radio on B decides what may transmit on it.
+            ui.add_enabled_ui(!amplitec.air().noted_for_b(), |ui| {
+                egui::ComboBox::from_id_salt("srv_amplitec_b_radio")
+                    .selected_text(name(*b_radio))
+                    .show_ui(ui, |ui| {
+                        for r in 0..=2u8 {
+                            if ui.selectable_value(b_radio, r, name(r)).changed() {
+                                power_changed = true;
+                            }
+                        }
+                    });
+            });
+            ui.label(rust_i18n::t!("srv_b_radio").to_string());
+            // A Yaesu on B tunes its StockCorner in FM with this power (`crate::yaesu::tune_carrier`).
+            if crate::amplitec_b::yaesu_slot_on_b(*b_radio).is_some() {
+                let watts = ui.add(egui::DragValue::new(tune_watts).range(5..=100).suffix(" W"));
+                if watts.changed() {
+                    power_changed = true;
+                }
+                watts.on_hover_text(rust_i18n::t!("srv_tune_watts_tip").to_string());
+                ui.label(rust_i18n::t!("srv_tune_watts").to_string());
+            }
+        });
     });
     ui.horizontal(|ui| {
         let available = ui.available_width();
         let spacing = ui.spacing().item_spacing.x;
         let max_btn_w = ((available - 5.0 * spacing) / 6.0).max(24.0);
         for pos in 1..=6u8 {
-            let is_active = status.switch_b == pos;
-            let is_blocked = status.switch_a == pos;
+            let state = antenna_state(pos, status.switch_b, status.switch_a);
+            let is_blocked = state == AntennaState::Blocked;
             let label = &labels[(pos - 1) as usize];
-            let state = if is_active {
-                AntennaState::Active
-            } else if is_blocked {
-                AntennaState::Blocked
-            } else {
-                AntennaState::Inactive
-            };
-            let resp = antenna_button(ui, status.connected, pos, label, state, max_btn_w);
+            let resp = antenna_button(ui, may_switch_b, pos, label, state, max_btn_w);
             if resp.clicked() {
-                amplitec.send_command(crate::amplitec::AmplitecCmd::SetSwitchB(pos));
+                amplitec.request_switch_b(pos, amplitec.air().noted_for_b(), "server screen");
             }
             let resp = if is_blocked {
                 resp.on_hover_text(rust_i18n::t!("srv_ant_busy_a", pos = pos, label = label).to_string())

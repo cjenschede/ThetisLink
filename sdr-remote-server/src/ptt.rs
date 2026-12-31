@@ -1089,6 +1089,11 @@ impl PttController {
         self.tci.connection_count()
     }
 
+    #[cfg(test)]
+    pub fn transmit_for_test(&mut self, on: bool) {
+        self.state = if on { PttState::Tx } else { PttState::Rx };
+    }
+
     /// What the RX-only loop reads of the transmitter, by name (build 226,
     /// by position, two of the three swapped made the stop of a
     /// TX Thetis was making silently never come).
@@ -1330,9 +1335,9 @@ impl PttController {
         self.tci.fwd_power_raw()
     }
 
-    /// SWR × 100 (e.g. 150 = 1.50:1). Returns 100 when not transmitting.
+    /// SWR × 100 (e.g. 150 = 1.50:1), 100 until this over or Tune has said one.
     pub fn swr_x100(&self) -> u16 {
-        (self.tci.swr * 100.0).round() as u16
+        self.tci.swr_x100()
     }
 
     pub async fn set_vfo_a_freq(&mut self, hz: u64) {
@@ -1622,8 +1627,8 @@ impl PttController {
     pub fn rx2_sql_level(&self) -> u8 {
         self.tci.rx2_sql_level
     }
-    pub fn rx2_nb_enable(&self) -> bool {
-        self.tci.rx2_nb_enable
+    pub fn rx2_nb_level(&self) -> u8 {
+        self.tci.rx2_nb_level
     }
     pub fn rx2_binaural(&self) -> bool {
         self.tci.rx2_binaural

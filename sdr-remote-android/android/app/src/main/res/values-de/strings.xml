@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 <!-- Deutsche Übersetzung. Ham-Abkürzungen/Modus-/Produktnamen bleiben Englisch. -->
 <resources>
     <!-- Die Sprache, in der Android diese Datei aufgeloest hat. Wird an die Rust-Seite
@@ -68,6 +69,8 @@
     <string name="settings_mic_bt">BT-Headset</string>
     <string name="settings_none">(keins)</string>
     <string name="settings_mic_tx_hint">Wechselt TX-Profil automatisch bei Mikrofonwechsel</string>
+    <string name="tx_profile_missing">TX-Profil \'%1$s\' für dieses Mikrofon fehlt in dieser Funksoftware; wählen Sie eins in den Einstellungen. Das TX-Profil bleibt, wie es ist.</string>
+    <string name="settings_mic_profile_other_software">(keins hier; %1$s)</string>
     <string name="settings_mic_gate_delay">Mic-Gate-Verzögerung (experimentell):</string>
     <string name="settings_gate_radio_software_mic">%1$s Telefon-Mikrofon</string>
     <string name="settings_gate_yaesu_mic">Yaesu Telefon-Mikrofon</string>
@@ -144,6 +147,7 @@
 
     <!-- PttButton -->
     <string name="ptt_tx_in_use">TX in Benutzung</string>
+    <string name="ptt_tune">Tune</string>
 
     <!-- RadioControls -->
     <string name="radio_power_shutdown">HERUNTERFAHREN!</string>
@@ -370,4 +374,18 @@
          nothing on this screen refuses to work over it. -->
     <string name="stats_build_mismatch">Der Server läuft mit %1$s und diese App mit %2$s: Das sollte derselbe Build sein.</string>
     <string name="stats_build_too_old">ein Build, der zu alt ist, um es zu sagen</string>
+    <string name="panels_title">Bedienfelder (USB):</string>
+    <string name="panels_import">Panel-Datei importieren</string>
+    <string name="panels_hint">Die Datei thetislink-surfaces.conf vom Desktop. Eingerichtet wird am Desktop.</string>
+    <string name="panels_knob_step">Abstimmschritt pro Rastklick:</string>
+    <string name="panels_file_none">Noch keine Panel-Datei</string>
+    <string name="panels_file_read">Panel-Datei gelesen</string>
+    <string name="panels_file_unread">Panel-Datei gelesen; %1$d Zeilen nicht: %2$s</string>
+    <string name="panels_file_failed">Die Datei konnte nicht gelesen werden</string>
+    <string name="panels_icons_import">Symbolordner importieren</string>
+    <string name="panels_icons_read">%1$d Bilder für die Tasten</string>
+    <string name="panels_icons_skipped">%1$d Bilder für die Tasten; %2$d andere Dateien nicht übernommen</string>
+    <string name="panels_icons_none">Noch keine Bilder für die Tasten</string>
+    <string name="panels_icons_failed">Der Ordner konnte nicht gelesen werden</string>
+    <string name="panels_icons_hint">Ein Ordner mit &lt;Funktion&gt;.png-Dateien, wie neben dem Desktop-Client (icons).</string>
 </resources>

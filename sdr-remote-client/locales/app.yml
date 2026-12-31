@@ -178,10 +178,10 @@ dev_gain_off:
   de: "aus"
   fr: "coupé"
 dev_gain_hover:
-  en: "Gain at the start of the transmit chain, before EQ, compressor and AGC. Set it with comp and AGC off so the mic bar peaks around -12 dB on normal speech. All the way down is off."
-  nl: "Versterking aan het begin van de zendketen, vóór EQ, compressor en AGC. Stel hem in met comp en AGC uit, zo dat de mic-balk bij gewoon praten pieken rond -12 dB toont. Helemaal omlaag is uit."
-  de: "Verstärkung am Anfang der Sendekette, vor EQ, Kompressor und AGC. Mit Kompressor und AGC aus so einstellen, dass der Mic-Balken bei normaler Sprache Spitzen um -12 dB zeigt. Ganz unten ist aus."
-  fr: "Gain au début de la chaîne d'émission, avant l'EQ, le compresseur et l'AGC. Réglez-le compresseur et AGC coupés pour que la barre micro montre des crêtes vers -12 dB en parole normale. Tout en bas, c'est coupé."
+  en: "Gain at the start of the transmit chain. To set the level: comp and AGC off, this at 0 dB, then set the recording level in Windows so that the mic bar peaks around -10 dB while transmitting. CLIP lit means Windows is set too high. All the way down is off."
+  nl: "Versterking aan het begin van de zendketen. Zo stel je het niveau in: comp en AGC uit, deze op 0 dB, en dan het opnameniveau in Windows zo dat de mic-balk tijdens het zenden pieken rond -10 dB toont. Brandt CLIP, dan staat Windows te hoog. Helemaal omlaag is uit."
+  de: "Verstärkung am Anfang der Sendekette. So stellen Sie den Pegel ein: Kompressor und AGC aus, diese auf 0 dB, dann den Aufnahmepegel in Windows so, dass der Mic-Balken beim Senden Spitzen um -10 dB zeigt. Leuchtet CLIP, ist Windows zu hoch eingestellt. Ganz unten ist aus."
+  fr: "Gain au début de la chaîne d'émission. Pour régler le niveau : compresseur et AGC coupés, ce gain à 0 dB, puis le niveau d'enregistrement dans Windows de sorte que la barre micro montre des crêtes vers -10 dB pendant l'émission. Si CLIP s'allume, Windows est trop haut. Tout en bas, c'est coupé."
 dev_mem_tone_write_hint:
   en: "Written to the radio with \"Write to radio\": the channel is briefly recalled, because the tone is not part of the memory write itself"
   nl: "Wordt met \"Schrijf naar radio\" opgeslagen: het kanaal wordt daarbij even opgeroepen, want de toon zit niet in het geheugenschrijfcommando zelf"
@@ -1010,16 +1010,6 @@ screen_remote_reboot_shutdown:
   fr: "Redémarrage / arrêt à distance"
 
 # --- screens.rs (MIDI screen) ---
-screen_radio:
-  en: "Radio"
-  nl: "Radio"
-  de: "Radio"
-  fr: "Radio"
-screen_other_advanced:
-  en: "Other / advanced"
-  nl: "Overig / geavanceerd"
-  de: "Sonstiges / erweitert"
-  fr: "Autre / avancé"
 screen_midi_device:
   en: "MIDI Device:"
   nl: "MIDI-apparaat:"
@@ -1060,6 +1050,11 @@ screen_encoder_step:
   nl: "Encoder-stap:"
   de: "Encoder-Schritt:"
   fr: "Pas d'encodeur :"
+screen_encoder_step_hover:
+  en: "How far one click of a knob tunes the VFO. One setting for MIDI controllers and control panels alike: on the MIDI tab and in the panel window it is the same."
+  nl: "Hoe ver een klik van een draaiknop de VFO verstemt. Eén instelling voor MIDI-apparaten en bedieningspanelen samen: in het MIDI-tabblad en in het paneelvenster is het dezelfde."
+  de: "Wie weit ein Klick eines Drehknopfs den VFO verstimmt. Eine Einstellung für MIDI-Geräte und Bedienpanels zusammen: im MIDI-Tab und im Panel-Fenster ist es dieselbe."
+  fr: "De combien un cran d'un bouton rotatif accorde le VFO. Un seul réglage pour les contrôleurs MIDI et les panneaux de commande : dans l'onglet MIDI et dans la fenêtre des panneaux, c'est le même."
 screen_last_midi:
   en: "Last MIDI:"
   nl: "Laatste MIDI:"
@@ -1100,6 +1095,11 @@ screen_add:
   nl: "Toevoegen:"
   de: "Hinzufügen:"
   fr: "Ajouter :"
+screen_learn_hover:
+  en: "Then move the control on the panel itself: it takes this function in the layer that is on. Dragging the function onto the drawing does the same."
+  nl: "Beweeg daarna de bediening op het paneel zelf: die krijgt deze functie in de laag die aan staat. De functie naar de tekening slepen doet hetzelfde."
+  de: "Bewege danach das Bedienelement am Panel selbst: es bekommt diese Funktion in der aktiven Ebene. Die Funktion auf die Zeichnung ziehen tut dasselbe."
+  fr: "Bougez ensuite la commande sur le panneau lui-même : elle prend cette fonction dans la couche active. Glisser la fonction sur le dessin fait de même."
 screen_learn:
   en: "Learn"
   nl: "Leren"
@@ -1499,6 +1499,36 @@ main_tune:
   nl: "Tune"
   de: "Tune"
   fr: "Tune"
+main_tune_hover:
+  en: "Tune the StockCorner on port A's antenna. When a Yaesu on port B has a StockCorner on its antenna too, a press waits 10 s for a PTT: the SDR's tunes A's, the Yaesu's on B tunes B's. Press again while it tunes to stop."
+  nl: "De StockCorner op de antenne van poort A tunen. Hangt er een Yaesu op poort B met ook een StockCorner op zijn antenne, dan wacht een druk 10 s op een PTT: die van de SDR tunet die van A, die van de Yaesu op B die van B. Nog eens drukken tijdens het tunen stopt het."
+  de: "Den StockCorner an der Antenne von Port A abstimmen. Hängt an Port B ein Yaesu, auch mit einem StockCorner an seiner Antenne, wartet ein Druck 10 s auf eine PTT: die des SDR stimmt den von A ab, die des Yaesu an B den von B. Erneut drücken während des Abstimmens bricht ab."
+  fr: "Accorder le StockCorner de l'antenne du port A. Si un Yaesu sur le port B a lui aussi un StockCorner sur son antenne, un appui attend 10 s une PTT : celle du SDR accorde celui de A, celle du Yaesu sur B celui de B. Appuyer de nouveau pendant l'accord l'arrête."
+yaesu_stockcorner_tune_hover:
+  en: "The StockCorner on port B's antenna: press, then this radio's PTT within 10 s; it tunes on the radio's own carrier. Press again while it tunes to stop."
+  nl: "De StockCorner op de antenne van poort B: druk hier, en daarna binnen 10 s de PTT van deze radio; hij tunet op de draaggolf van de radio zelf. Nog eens drukken tijdens het tunen stopt het."
+  de: "Der StockCorner an der Antenne von Port B: hier drücken, dann innerhalb 10 s die PTT dieses Funkgeräts; er stimmt mit dem eigenen Träger des Geräts ab. Erneut drücken während des Abstimmens bricht ab."
+  fr: "Le StockCorner de l'antenne du port B : appuyer ici, puis la PTT de cette radio sous 10 s ; il s'accorde sur la porteuse de la radio. Appuyer de nouveau pendant l'accord l'arrête."
+yaesu_sc_tune:
+  en: "SC Tune"
+  nl: "SC Tune"
+  de: "SC Tune"
+  fr: "SC Tune"
+yaesu_sc_tune_tuning:
+  en: "SC ..."
+  nl: "SC ..."
+  de: "SC ..."
+  fr: "SC ..."
+yaesu_sc_tune_ok:
+  en: "SC OK"
+  nl: "SC OK"
+  de: "SC OK"
+  fr: "SC OK"
+yaesu_sc_tune_failed:
+  en: "SC X"
+  nl: "SC X"
+  de: "SC X"
+  fr: "SC X"
 main_rf2ks_reset:
   en: "RF2K-S Reset"
   nl: "RF2K-S Reset"
@@ -1549,6 +1579,16 @@ main_mic_missing:
   nl: "Microfoon '%{name}' niet gevonden: sluit hem aan. Zenden staat uit tot hij er weer is."
   de: "Mikrofon '%{name}' nicht gefunden: bitte anschließen. Senden ist aus, bis es wieder da ist."
   fr: "Microphone '%{name}' introuvable : branchez-le. L'émission est coupée jusqu'à son retour."
+main_tx_profile_missing:
+  en: "TX profile '%{name}' for this microphone is not in this radio software; choose one for it on the server screen. The TX profile stays as it is."
+  nl: "TX-profiel '%{name}' van deze microfoon staat niet in deze radiosoftware; kies er een in het serverscherm. Het TX-profiel blijft zoals het is."
+  de: "TX-Profil '%{name}' für dieses Mikrofon fehlt in dieser Funksoftware; wählen Sie eins im Serverbildschirm. Das TX-Profil bleibt, wie es ist."
+  fr: "Le profil TX '%{name}' de ce microphone n'existe pas dans ce logiciel radio ; choisissez-en un dans l'écran serveur. Le profil TX reste tel quel."
+screen_mic_profile_other_software:
+  en: "(none here; %{names})"
+  nl: "(geen hier; %{names})"
+  de: "(keins hier; %{names})"
+  fr: "(aucun ici ; %{names})"
 main_ptt_no_mic:
   en: "No mic"
   nl: "Geen mic"
@@ -3005,3 +3045,1068 @@ screen_cw_hang_tooltip:
   nl: "Hoe lang de zender wordt vastgehouden na de laatste sleutel-op. Korter dan de pauze tussen je woorden betekent dat het volgende woord een kwart seconde wacht tot de zender weer op is."
   de: "Wie lange der Sender nach dem letzten Loslassen gehalten wird. Kürzer als die Pause zwischen den Wörtern heißt: das nächste Wort wartet eine Viertelsekunde, bis der Sender wieder da ist."
   fr: "Durée de maintien de l'émetteur après le dernier relâchement. Plus court que la pause entre vos mots : le mot suivant attend un quart de seconde que l'émetteur remonte."
+screen_surfaces:
+  en: "Control surfaces"
+  nl: "Bedieningspanelen"
+  de: "Bedienfelder"
+  fr: "Surfaces de contrôle"
+screen_no_surfaces:
+  en: "No control surface found (MasterHub)"
+  nl: "Geen bedieningspaneel gevonden (MasterHub)"
+  de: "Kein Bedienfeld gefunden (MasterHub)"
+  fr: "Aucune surface de contrôle trouvée (MasterHub)"
+screen_surface_no_software_mode:
+  en: "keys not active: take the module off and put it back"
+  nl: "toetsen niet actief: haal de module eraf en zet hem terug"
+  de: "Tasten nicht aktiv: Modul abnehmen und wieder aufsetzen"
+  fr: "touches inactives : retirez le module et remettez-le"
+screen_surface_wrong_kind:
+  en: "This control does not fit this function (a fader for a position, a knob for steps, a key for a button). Touch another control."
+  nl: "Deze bediening past niet bij deze functie (een schuif voor een stand, een draaiknop voor stappen, een toets voor een knop). Raak een andere bediening aan."
+  de: "Dieses Bedienelement passt nicht zu dieser Funktion (Schieber für eine Stellung, Drehknopf für Schritte, Taste für einen Knopf). Ein anderes Bedienelement berühren."
+  fr: "Cette commande ne convient pas à cette fonction (un curseur pour une position, un bouton rotatif pour des pas, une touche pour un bouton). Touchez une autre commande."
+screen_carousel:
+  en: "Layer carousel:"
+  nl: "Lagen Carrousel:"
+  de: "Ebenen-Karussell:"
+  fr: "Carrousel des couches :"
+screen_carousel_hover:
+  en: "A knob, the dial or a roller turns through these layers, up to the last and back to the first, and no further; its screen shows them (the zone above an N4 Pro's knob, the dial, or the key chosen under 'Shown on'). A press switches it on and off (see 'Base as the first stop'); off, the knob does what it does in the layer that is on, and the key chosen shows its own again. A new layer goes in last by turning this knob when its key is asked for."
+  nl: "Een knop, de draaiknop of een rol draait door deze lagen, tot de laatste en terug tot de eerste, en niet verder; zijn scherm toont ze (het vak boven een knop van de N4 Pro, de draaiknop, of de toets gekozen bij 'Toon op'). Een druk zet hem aan en uit (zie 'Basis als eerste stand'); uit doet de knop wat hij in de actieve laag doet, en toont de gekozen toets weer zijn eigen beeld. Een nieuwe laag komt achteraan door aan deze knop te draaien als om zijn toets gevraagd wordt."
+  de: "Ein Knopf, der Drehknopf oder eine Walze dreht durch diese Ebenen, bis zur letzten und zurück bis zur ersten, und nicht weiter; sein Bildschirm zeigt sie (das Feld über einem Knopf des N4 Pro, der Drehknopf oder die unter 'Anzeigen auf' gewählte Taste). Ein Druck schaltet ihn ein und aus (siehe 'Basis als erste Stellung'); aus tut der Knopf, was er in der aktiven Ebene tut, und die gewählte Taste zeigt wieder ihr eigenes Bild. Eine neue Ebene kommt ans Ende, indem man an diesem Knopf dreht, wenn nach ihrer Taste gefragt wird."
+  fr: "Un bouton, la molette ou un rouleau tourne à travers ces couches, jusqu'à la dernière et retour jusqu'à la première, pas plus loin ; son écran les montre (la zone au-dessus d'un bouton du N4 Pro, la molette, ou la touche choisie sous 'Afficher sur'). Un appui l'active et le désactive (voir 'Base comme première position') ; désactivé, le bouton fait ce qu'il fait dans la couche active, et la touche choisie montre de nouveau son image. Une nouvelle couche se met à la fin en tournant ce bouton quand sa touche est demandée."
+screen_wizard_add_hover:
+  en: "One question at a time, the drawing lighting up what it takes; nothing changes before Done."
+  nl: "Een vraag tegelijk, en de tekening licht op wat erbij hoort; er verandert niets voor Klaar."
+  de: "Eine Frage nach der anderen, die Zeichnung hebt hervor, was dazu passt; vor Fertig ändert sich nichts."
+  fr: "Une question à la fois, le dessin met en évidence ce qui convient ; rien ne change avant Terminé."
+screen_wizard_add_disabled:
+  en: "No module of this panel can have a carousel."
+  nl: "Geen module van dit paneel kan een carrousel hebben."
+  de: "Kein Modul dieses Panels kann ein Karussell haben."
+  fr: "Aucun module de ce panneau ne peut avoir de carrousel."
+screen_wizard_change_hover:
+  en: "The same questions, answered as it is now; the last one can also take it away."
+  nl: "Dezelfde vragen, ingevuld zoals hij nu is; bij de laatste kan hij ook weg."
+  de: "Dieselben Fragen, so beantwortet, wie es jetzt ist; bei der letzten kann es auch entfernt werden."
+  fr: "Les mêmes questions, remplies comme il est maintenant ; à la dernière il peut aussi être retiré."
+screen_wizard_add:
+  en: "Add a carousel"
+  nl: "Carrousel toevoegen"
+  de: "Karussell hinzufügen"
+  fr: "Ajouter un carrousel"
+screen_wizard_change:
+  en: "Change %{what}"
+  nl: "Wijzigen %{what}"
+  de: "%{what} ändern"
+  fr: "Modifier %{what}"
+screen_wizard_change_swipe:
+  en: "Change the swipe list of %{what}"
+  nl: "Veeglijst van %{what} wijzigen"
+  de: "Wischliste von %{what} ändern"
+  fr: "Modifier la liste de balayage de %{what}"
+screen_wizard_title_add:
+  en: "Add a carousel"
+  nl: "Carrousel toevoegen"
+  de: "Karussell hinzufügen"
+  fr: "Ajouter un carrousel"
+screen_wizard_title_change:
+  en: "Change a carousel"
+  nl: "Carrousel wijzigen"
+  de: "Karussell ändern"
+  fr: "Modifier un carrousel"
+screen_wizard_back:
+  en: "Back"
+  nl: "Terug"
+  de: "Zurück"
+  fr: "Retour"
+screen_wizard_next:
+  en: "Next"
+  nl: "Volgende"
+  de: "Weiter"
+  fr: "Suivant"
+screen_wizard_done:
+  en: "Done"
+  nl: "Klaar"
+  de: "Fertig"
+  fr: "Terminé"
+screen_wizard_remove:
+  en: "Remove this carousel"
+  nl: "Deze carrousel verwijderen"
+  de: "Dieses Karussell entfernen"
+  fr: "Supprimer ce carrousel"
+screen_wizard_q_kind:
+  en: "Which carousel?"
+  nl: "Welke carrousel?"
+  de: "Welches Karussell?"
+  fr: "Quel carrousel ?"
+screen_wizard_kind_layers:
+  en: "Layer carousel: a knob, the dial or a roller turns through layers"
+  nl: "Lagen carrousel: een knop, de Dial of een roller draait door lagen"
+  de: "Ebenen-Karussell: ein Knopf, der Drehknopf oder eine Walze dreht durch Ebenen"
+  fr: "Carrousel de couches : un bouton, la molette ou un rouleau tourne à travers des couches"
+screen_wizard_kind_swipe:
+  en: "Swipe carousel: the knobs of the N4 Pro swipe through more places"
+  nl: "Veeg carrousel: de knoppen van de N4 Pro vegen door meer plaatsen"
+  de: "Wisch-Karussell: die Knöpfe des N4 Pro wischen durch mehr Plätze"
+  fr: "Carrousel de balayage : les boutons du N4 Pro balaient plus de places"
+screen_wizard_q_knob:
+  en: "What turns it? Click a knob, roller or dial that lights up, or choose one here."
+  nl: "Waarmee draai je? Klik een knop, roller of Dial die oplicht, of kies hier."
+  de: "Womit wird gedreht? Einen hervorgehobenen Knopf, eine Walze oder den Drehknopf anklicken, oder hier wählen."
+  fr: "Avec quoi tourner ? Cliquez un bouton, rouleau ou molette en surbrillance, ou choisissez ici."
+screen_wizard_q_layers:
+  en: "Which layers, in which order? A new one can be made here."
+  nl: "Welke lagen, in welke volgorde? Een nieuwe kan hier gemaakt worden."
+  de: "Welche Ebenen, in welcher Reihenfolge? Eine neue kann hier angelegt werden."
+  fr: "Quelles couches, dans quel ordre ? Une nouvelle peut être créée ici."
+screen_wizard_q_show:
+  en: "Where does it show?"
+  nl: "Waar toont hij?"
+  de: "Wo wird es angezeigt?"
+  fr: "Où s'affiche-t-il ?"
+screen_wizard_q_switch:
+  en: "What switches it on and off?"
+  nl: "Waarmee zet je hem aan en uit?"
+  de: "Womit wird es ein- und ausgeschaltet?"
+  fr: "Avec quoi l'activer et le désactiver ?"
+screen_wizard_q_swipe_layer:
+  en: "Which layer gets the swipe list?"
+  nl: "Welke laag krijgt de veeglijst?"
+  de: "Welche Ebene bekommt die Wischliste?"
+  fr: "Quelle couche reçoit la liste de balayage ?"
+screen_wizard_q_swipe_knobs:
+  en: "Which knobs keep their place, and which swipe:"
+  nl: "Welke knoppen houden hun plek, en welke vegen mee:"
+  de: "Welche Knöpfe ihren Platz behalten und welche mitwischen:"
+  fr: "Quels boutons gardent leur place, et lesquels balaient :"
+screen_wizard_q_places:
+  en: "What goes on each place?"
+  nl: "Wat komt er op elke plaats?"
+  de: "Was kommt auf jeden Platz?"
+  fr: "Que met-on sur chaque place ?"
+screen_wizard_q_done:
+  en: "This is what it will be. Done puts it in the panel file."
+  nl: "Zo wordt hij. Klaar zet hem in het paneelbestand."
+  de: "So wird es. Fertig schreibt es in die Panel-Datei."
+  fr: "Voici le résultat. Terminé l'écrit dans le fichier du panneau."
+screen_wizard_click_key:
+  en: "Click a key that lights up in the drawing."
+  nl: "Klik een toets die oplicht in de tekening."
+  de: "Eine hervorgehobene Taste in der Zeichnung anklicken."
+  fr: "Cliquez une touche en surbrillance dans le dessin."
+screen_wizard_knob:
+  en: "Knob"
+  nl: "Knop"
+  de: "Knopf"
+  fr: "Bouton"
+screen_wizard_keeps:
+  en: "keeps its place"
+  nl: "houdt zijn plek"
+  de: "behält seinen Platz"
+  fr: "garde sa place"
+screen_wizard_swipes:
+  en: "swipes"
+  nl: "veegt mee"
+  de: "wischt mit"
+  fr: "balaie"
+screen_wizard_keeps_hover:
+  en: "A knob with a layer key, the way back, a swap or a group key on it keeps its place, and so does the knob of a carousel that is on."
+  nl: "Een knop met een laagtoets, de weg terug, een wisseltoets of een groepstoets houdt zijn plek, en ook de knop van een carrousel die aan staat."
+  de: "Ein Knopf mit einer Ebenentaste, dem Rückweg, einer Wechseltaste oder einer Gruppentaste behält seinen Platz, ebenso der Knopf eines eingeschalteten Karussells."
+  fr: "Un bouton avec une touche de couche, le retour, une touche d'échange ou de groupe garde sa place, de même que le bouton d'un carrousel actif."
+screen_wizard_place:
+  en: "Place"
+  nl: "Plaats"
+  de: "Platz"
+  fr: "Place"
+screen_wizard_places_explain:
+  en: "A place is an extra knob you reach by swiping over the strip. Places 1 to 4 are the four knobs; new places come after them. A press goes on the zone of the strip above the knob, where it shows its state."
+  nl: "Een plaats is een extra knop die je bereikt door over de strook te vegen. Plaats 1 tot 4 zijn de vier knoppen; nieuwe plaatsen komen erachter. Een drukfunctie komt op het vakje van de strook boven de knop, en toont daar zijn stand."
+  de: "Ein Platz ist ein zusätzlicher Knopf, den man durch Wischen über die Leiste erreicht. Platz 1 bis 4 sind die vier Knöpfe; neue Plätze kommen dahinter. Eine Drückfunktion kommt auf das Feld der Leiste über dem Knopf und zeigt dort ihren Zustand."
+  fr: "Une place est un bouton en plus, atteint en balayant la bande. Les places 1 à 4 sont les quatre boutons ; les nouvelles places viennent après. Une fonction à appuyer va sur la zone de la bande au-dessus du bouton, où elle montre son état."
+screen_wizard_empty:
+  en: "empty"
+  nl: "leeg"
+  de: "leer"
+  fr: "vide"
+screen_wizard_fixed:
+  en: "(fixed: does not swipe)"
+  nl: "(vast: veegt niet mee)"
+  de: "(fest: wischt nicht mit)"
+  fr: "(fixe : ne balaie pas)"
+screen_wizard_choose:
+  en: "Choose"
+  nl: "Kies"
+  de: "Wählen"
+  fr: "Choisir"
+screen_wizard_for_place:
+  en: "Function for place %{n}:"
+  nl: "Functie voor plaats %{n}:"
+  de: "Funktion für Platz %{n}:"
+  fr: "Fonction pour la place %{n} :"
+screen_wizard_for_new:
+  en: "Function for a new place:"
+  nl: "Functie voor een nieuwe plaats:"
+  de: "Funktion für einen neuen Platz:"
+  fr: "Fonction pour une nouvelle place :"
+screen_wizard_press_dead:
+  en: "this press lands on the carousel's knob and then does nothing"
+  nl: "deze druk valt op de carrouselknop en doet dan niets"
+  de: "dieser Druck landet auf dem Karussellknopf und tut dann nichts"
+  fr: "cet appui tombe sur le bouton du carrousel et ne fait alors rien"
+screen_wizard_to_strip:
+  en: "To the strip"
+  nl: "Naar de strook"
+  de: "Auf die Leiste"
+  fr: "Vers la bande"
+screen_wizard_on_strip:
+  en: "on the strip"
+  nl: "op de strook"
+  de: "auf der Leiste"
+  fr: "sur la bande"
+screen_wizard_on_knob:
+  en: "on the knob press"
+  nl: "op de knopdruk"
+  de: "auf dem Knopfdruck"
+  fr: "sur l'appui du bouton"
+screen_wizard_press_where_hover:
+  en: "Click to put this press on the zone of the strip or on the press of the knob."
+  nl: "Klik om deze drukfunctie op het vakje van de strook of op de druk van de knop te zetten."
+  de: "Klicken, um diese Drückfunktion auf das Feld der Leiste oder auf den Druck des Knopfes zu setzen."
+  fr: "Cliquer pour mettre cette fonction sur la zone de la bande ou sur l'appui du bouton."
+screen_wizard_search:
+  en: "Search a function"
+  nl: "Zoek een functie"
+  de: "Funktion suchen"
+  fr: "Chercher une fonction"
+screen_wizard_places_away:
+  en: "Places taken away"
+  nl: "Plaatsen weg"
+  de: "Entfernte Plätze"
+  fr: "Places retirées"
+screen_wizard_places_added:
+  en: "Places added"
+  nl: "Plaatsen erbij"
+  de: "Hinzugefügte Plätze"
+  fr: "Places ajoutées"
+screen_wizard_no_knob:
+  en: "Choose what turns it first."
+  nl: "Kies eerst waarmee je draait."
+  de: "Zuerst wählen, womit gedreht wird."
+  fr: "Choisissez d'abord avec quoi tourner."
+screen_wizard_no_n4:
+  en: "Choose an N4 Pro first."
+  nl: "Kies eerst een N4 Pro."
+  de: "Zuerst einen N4 Pro wählen."
+  fr: "Choisissez d'abord un N4 Pro."
+screen_wizard_no_layers:
+  en: "Choose at least one layer."
+  nl: "Kies minstens een laag."
+  de: "Mindestens eine Ebene wählen."
+  fr: "Choisissez au moins une couche."
+screen_wizard_needs_a_screen:
+  en: "This one has no screen of its own: choose a key."
+  nl: "Deze heeft geen eigen scherm: kies een toets."
+  de: "Dieser hat keinen eigenen Bildschirm: eine Taste wählen."
+  fr: "Celui-ci n'a pas d'écran propre : choisissez une touche."
+screen_wizard_needs_a_switch:
+  en: "This one has no press of its own: choose a key."
+  nl: "Deze heeft geen eigen druk: kies een toets."
+  de: "Dieser hat keinen eigenen Druck: eine Taste wählen."
+  fr: "Celui-ci n'a pas d'appui propre : choisissez une touche."
+screen_wizard_has_one:
+  en: "This module has a carousel already: change that one."
+  nl: "Deze module heeft al een carrousel: wijzig die."
+  de: "Dieses Modul hat schon ein Karussell: dieses ändern."
+  fr: "Ce module a déjà un carrousel : modifiez celui-là."
+screen_wizard_not_here:
+  en: "That is not one to choose here."
+  nl: "Dat is hier niet te kiezen."
+  de: "Das ist hier nicht wählbar."
+  fr: "Ce n'est pas un choix possible ici."
+screen_wizard_refused:
+  en: "The panel file does not take this; nothing changed."
+  nl: "Het paneelbestand neemt dit niet; er is niets veranderd."
+  de: "Die Panel-Datei nimmt das nicht an; nichts geändert."
+  fr: "Le fichier du panneau refuse cela ; rien n'a changé."
+screen_wizard_place_refused:
+  en: "This function cannot go on a new place."
+  nl: "Deze functie kan niet op een nieuwe plaats."
+  de: "Diese Funktion kann nicht auf einen neuen Platz."
+  fr: "Cette fonction ne peut pas aller sur une nouvelle place."
+screen_carousel_with_base:
+  en: "Base as the first stop"
+  nl: "Basis als eerste stand"
+  de: "Basis als erste Stellung"
+  fr: "Base comme première position"
+screen_carousel_with_base_hover:
+  en: "On: the carousel is always there, with the base before its first layer; a press only takes it out of sight, and the panel stays in its layer with all its functions. Off: a press switches the carousel on, to its first layer, and off, back to the base."
+  nl: "Aan: de carrousel is er altijd, met de basis vóór de eerste laag; een druk haalt alleen het carrouselbeeld weg, en het paneel blijft in zijn laag met al zijn functies. Uit: een druk zet de carrousel aan, naar de eerste laag, en uit, terug naar de basis."
+  de: "Ein: das Karussell ist immer da, mit der Basis vor der ersten Ebene; ein Druck blendet nur das Karussell aus, und das Panel bleibt in seiner Ebene mit allen Funktionen. Aus: ein Druck schaltet das Karussell ein, zur ersten Ebene, und aus, zurück zur Basis."
+  fr: "Activé : le carrousel est toujours là, avec la base avant la première couche ; un appui le masque seulement, et le panneau reste dans sa couche avec toutes ses fonctions. Désactivé : un appui active le carrousel, vers la première couche, et le désactive, retour à la base."
+screen_carousel_none:
+  en: "none"
+  nl: "geen"
+  de: "keiner"
+  fr: "aucun"
+screen_control_key:
+  en: "Key %{n}"
+  nl: "Toets %{n}"
+  de: "Taste %{n}"
+  fr: "Touche %{n}"
+screen_control_knob:
+  en: "Knob %{n}"
+  nl: "Knop %{n}"
+  de: "Knopf %{n}"
+  fr: "Bouton %{n}"
+screen_control_knob_press:
+  en: "Knob %{n} press"
+  nl: "Knop %{n} druk"
+  de: "Knopf %{n} Druck"
+  fr: "Bouton %{n} appui"
+screen_control_fader:
+  en: "Fader %{n}"
+  nl: "Schuif %{n}"
+  de: "Fader %{n}"
+  fr: "Curseur %{n}"
+screen_control_roller:
+  en: "Roller %{n}"
+  nl: "Rol %{n}"
+  de: "Walze %{n}"
+  fr: "Rouleau %{n}"
+screen_control_button:
+  en: "Button %{n}"
+  nl: "Drukknop %{n}"
+  de: "Taster %{n}"
+  fr: "Poussoir %{n}"
+screen_control_zone:
+  en: "Zone %{n}"
+  nl: "Zone %{n}"
+  de: "Zone %{n}"
+  fr: "Zone %{n}"
+screen_control_dial:
+  en: "Dial"
+  nl: "Draaiknop"
+  de: "Drehknopf"
+  fr: "Molette"
+screen_control_dial_press:
+  en: "Dial press"
+  nl: "Draaiknop druk"
+  de: "Drehknopf Druck"
+  fr: "Molette appui"
+screen_control_swipe:
+  en: "Swipe"
+  nl: "Vegen"
+  de: "Wischen"
+  fr: "Balayage"
+screen_carousel_shown_on:
+  en: "Shown on:"
+  nl: "Toon op:"
+  de: "Anzeigen auf:"
+  fr: "Afficher sur :"
+screen_carousel_switched_by:
+  en: "Switched by:"
+  nl: "Schakelen met:"
+  de: "Schalten mit:"
+  fr: "Activé par :"
+screen_carousel_own_screen:
+  en: "its own screen"
+  nl: "eigen scherm"
+  de: "eigener Bildschirm"
+  fr: "son propre écran"
+screen_carousel_own_press:
+  en: "its own press"
+  nl: "eigen druk"
+  de: "eigener Druck"
+  fr: "son propre appui"
+screen_carousel_nothing:
+  en: "nothing yet"
+  nl: "nog niets"
+  de: "noch nichts"
+  fr: "rien encore"
+screen_carousel_choose_key:
+  en: "choose a key"
+  nl: "kies een toets"
+  de: "Taste wählen"
+  fr: "choisir une touche"
+screen_carousel_back_to_own:
+  en: "back to its own"
+  nl: "terug naar eigen"
+  de: "zurück zum eigenen"
+  fr: "revenir au sien"
+screen_carousel_pick_hint:
+  en: "Click a key in the drawing."
+  nl: "Klik op een toets in de tekening."
+  de: "Eine Taste in der Zeichnung anklicken."
+  fr: "Cliquez sur une touche du dessin."
+screen_carousel_pick_refused:
+  en: "That key cannot: it has no screen, is of another panel, switches another carousel, or is a way to a layer or a group key."
+  nl: "Die toets kan niet: hij heeft geen scherm, hoort bij een ander paneel, schakelt al een andere carrousel, of is een weg naar een laag of een groepstoets."
+  de: "Diese Taste geht nicht: Sie hat keinen Bildschirm, gehört zu einem anderen Panel, schaltet schon ein anderes Karussell, oder ist ein Weg zu einer Ebene oder eine Gruppentaste."
+  fr: "Cette touche ne convient pas : elle n'a pas d'écran, appartient à un autre panneau, active déjà un autre carrousel, ou mène à une couche ou est une touche de groupe."
+screen_carousel_add:
+  en: "add:"
+  nl: "toevoegen:"
+  de: "hinzufügen:"
+  fr: "ajouter :"
+screen_meter_needs_a_screen:
+  en: "A meter needs a screen that a press reaches: a key, a zone of the strip or the dial's press. Touch one of those."
+  nl: "Een meter heeft een scherm nodig dat een druk bereikt: een toets, een vak van de strook of de druk van de draaiknop. Raak een daarvan aan."
+  de: "Ein Meter braucht einen Bildschirm, den ein Druck erreicht: eine Taste, ein Feld der Leiste oder den Druck des Drehknopfs. Berühre eines davon."
+  fr: "Un mètre a besoin d'un écran qu'un appui atteint : une touche, une zone de la bande ou l'appui du bouton rotatif. Touchez-en un."
+screen_carousel_press:
+  en: "This press switches the carousel on and off. Touch another control."
+  nl: "Deze druk zet de carrousel aan en uit. Raak een andere bediening aan."
+  de: "Dieser Druck schaltet das Karussell ein und aus. Ein anderes Bedienelement berühren."
+  fr: "Cet appui active et désactive le carrousel. Touchez une autre commande."
+screen_carousel_screen:
+  en: "This key shows a carousel. Touch another control."
+  nl: "Deze toets toont een carrousel. Raak een andere bediening aan."
+  de: "Diese Taste zeigt ein Karussell. Ein anderes Bedienelement berühren."
+  fr: "Cette touche affiche un carrousel. Touchez une autre commande."
+screen_last_input:
+  en: "Last input:"
+  nl: "Laatste invoer:"
+  de: "Letzte Eingabe:"
+  fr: "Dernière entrée :"
+screen_col_module:
+  en: "Module"
+  nl: "Module"
+  de: "Modul"
+  fr: "Module"
+screen_col_control:
+  en: "Control"
+  nl: "Bediening"
+  de: "Bedienelement"
+  fr: "Commande"
+screen_layer:
+  en: "Layer:"
+  nl: "Laag:"
+  de: "Ebene:"
+  fr: "Couche :"
+screen_layer_base:
+  en: "Base"
+  nl: "Basis"
+  de: "Basis"
+  fr: "Base"
+screen_layer_new:
+  en: "new layer"
+  nl: "nieuwe laag"
+  de: "neue Ebene"
+  fr: "nouvelle couche"
+screen_swap:
+  en: "Swap key:"
+  nl: "Wisseltoets:"
+  de: "Wechseltaste:"
+  fr: "Touche de bascule :"
+screen_swap_first:
+  en: "page 1"
+  nl: "pagina 1"
+  de: "Seite 1"
+  fr: "page 1"
+screen_swap_second:
+  en: "page 2"
+  nl: "pagina 2"
+  de: "Seite 2"
+  fr: "page 2"
+screen_swap_hover:
+  en: "Learn a key that switches between these two pages, each a layer of the base: page 1, page 2, page 1 and so on. The panel starts on page 1 of its first swap key."
+  nl: "Leer een toets die wisselt tussen deze twee pagina's, elk een laag van de basis: pagina 1, pagina 2, pagina 1 enzovoort. Het paneel start op pagina 1 van zijn eerste wisseltoets."
+  de: "Eine Taste anlernen, die zwischen diesen zwei Seiten wechselt, jede eine Ebene der Basis: Seite 1, Seite 2, Seite 1 und so weiter. Das Panel startet auf Seite 1 seiner ersten Wechseltaste."
+  fr: "Apprendre une touche qui bascule entre ces deux pages, chacune une couche de la base : page 1, page 2, page 1 et ainsi de suite. Le panneau démarre sur la page 1 de sa première touche de bascule."
+screen_swap_key_hint:
+  en: "Press the key that switches between these two pages."
+  nl: "Druk op de toets die tussen deze twee pagina's wisselt."
+  de: "Die Taste drücken, die zwischen diesen zwei Seiten wechselt."
+  fr: "Appuyez sur la touche qui bascule entre ces deux pages."
+screen_swap_names_bad:
+  en: "Two different page names, each with only letters, digits, underscores and hyphens, without spaces."
+  nl: "Twee verschillende paginanamen, elk alleen met letters, cijfers, liggende streepjes en koppeltekens, zonder spaties."
+  de: "Zwei verschiedene Seitennamen, jeder nur mit Buchstaben, Ziffern, Unterstrichen und Bindestrichen, ohne Leerzeichen."
+  fr: "Deux noms de page différents, chacun avec seulement des lettres, des chiffres, des tirets bas et des traits d'union, sans espaces."
+screen_layer_new_name:
+  en: "new name"
+  nl: "nieuwe naam"
+  de: "neuer Name"
+  fr: "nouveau nom"
+screen_layer_rename:
+  en: "Rename"
+  nl: "Hernoemen"
+  de: "Umbenennen"
+  fr: "Renommer"
+screen_layer_rename_hover:
+  en: "Give this layer the name typed beside it. Everything in it, and the layers under it, go along."
+  nl: "Geef deze laag de naam die ernaast getypt is. Alles erin, en de lagen eronder, gaan mee."
+  de: "Dieser Ebene den daneben eingegebenen Namen geben. Alles darin und die Ebenen darunter gehen mit."
+  fr: "Donner à cette couche le nom saisi à côté. Tout ce qu'elle contient, et les couches en dessous, suivent."
+screen_layer_remove:
+  en: "Remove this layer"
+  nl: "Laag verwijderen"
+  de: "Ebene entfernen"
+  fr: "Supprimer la couche"
+screen_layer_remove_hover:
+  en: "Removes this layer with everything learned in it, the layers under it and the keys that open it."
+  nl: "Verwijdert deze laag met alles wat erin geleerd is, de lagen eronder en de toetsen die hem openen."
+  de: "Entfernt diese Ebene mit allem, was darin angelernt ist, den Ebenen darunter und den Tasten, die sie öffnen."
+  fr: "Supprime cette couche avec tout ce qui y est appris, les couches en dessous et les touches qui l'ouvrent."
+screen_layer_remove_ask:
+  en: "Remove %{layer} and everything under it?"
+  nl: "%{layer} en alles eronder verwijderen?"
+  de: "%{layer} und alles darunter entfernen?"
+  fr: "Supprimer %{layer} et tout ce qui est en dessous ?"
+screen_layer_remove_yes:
+  en: "Remove"
+  nl: "Verwijderen"
+  de: "Entfernen"
+  fr: "Supprimer"
+screen_cut_ask:
+  en: "This panel can then no longer come into %{layers}. Remove that too?"
+  nl: "Dit paneel kan dan niet meer in %{layers} komen. Dat ook verwijderen?"
+  de: "Dieses Panel kann dann nicht mehr in %{layers} gelangen. Das auch entfernen?"
+  fr: "Ce panneau ne pourra alors plus entrer dans %{layers}. Supprimer cela aussi ?"
+screen_cut_removes:
+  en: "Remove too takes away: %{layers}."
+  nl: "Ook verwijderen haalt weg: %{layers}."
+  de: "Auch entfernen nimmt weg: %{layers}."
+  fr: "Supprimer aussi enlève : %{layers}."
+screen_cut_yes:
+  en: "Remove too"
+  nl: "Ook verwijderen"
+  de: "Auch entfernen"
+  fr: "Supprimer aussi"
+screen_cut_no:
+  en: "Only this change"
+  nl: "Alleen deze wijziging"
+  de: "Nur diese Änderung"
+  fr: "Seulement ce changement"
+screen_layer_rename_bad:
+  en: "Not renamed: the name has only letters, digits, underscores and hyphens, and no other layer here may have it."
+  nl: "Niet hernoemd: de naam heeft alleen letters, cijfers, liggende streepjes en koppeltekens, en geen andere laag hier mag hem al hebben."
+  de: "Nicht umbenannt: Der Name hat nur Buchstaben, Ziffern, Unterstriche und Bindestriche, und keine andere Ebene hier darf ihn schon haben."
+  fr: "Non renommée : le nom ne contient que des lettres, des chiffres, des tirets bas et des traits d'union, et aucune autre couche ici ne doit déjà l'avoir."
+screen_layer_name_bad:
+  en: "A layer name has only letters, digits, underscores and hyphens, without spaces."
+  nl: "Een laagnaam bestaat alleen uit letters, cijfers, liggende streepjes en koppeltekens, zonder spaties."
+  de: "Ein Ebenenname besteht nur aus Buchstaben, Ziffern, Unterstrichen und Bindestrichen, ohne Leerzeichen."
+  fr: "Un nom de couche ne contient que des lettres, des chiffres, des tirets bas et des traits d'union, sans espaces."
+screen_layer_setup:
+  en: "Layer %{layer} is new: choose the blinking keys, one press keeps a key, another press leaves it empty. Still to choose: %{n}."
+  nl: "Laag %{layer} is nieuw: kies de knipperende toetsen, één druk neemt een toets mee, nog een druk laat hem leeg. Nog te kiezen: %{n}."
+  de: "Ebene %{layer} ist neu: die blinkenden Tasten wählen, ein Druck übernimmt eine Taste, ein weiterer lässt sie leer. Noch zu wählen: %{n}."
+  fr: "La couche %{layer} est nouvelle : choisissez les touches qui clignotent, un appui garde une touche, un autre la laisse vide. Encore à choisir : %{n}."
+screen_layer_keep_all:
+  en: "Keep all"
+  nl: "Alles meenemen"
+  de: "Alle übernehmen"
+  fr: "Tout garder"
+screen_layer_empty_all:
+  en: "Empty all"
+  nl: "Alles leeg"
+  de: "Alle leer"
+  fr: "Tout vider"
+screen_layer_save:
+  en: "Save"
+  nl: "Opslaan"
+  de: "Speichern"
+  fr: "Enregistrer"
+screen_layer_redo:
+  en: "Choose the keys of this layer again"
+  nl: "Toetsen van deze laag opnieuw kiezen"
+  de: "Tasten dieser Ebene neu wählen"
+  fr: "Choisir à nouveau les touches de cette couche"
+screen_layer_on_the_way:
+  en: "This key opens a layer on the way to this one and stays so. Use another control."
+  nl: "Deze toets opent een laag op de weg naar deze en blijft dat. Kies een andere bediening."
+  de: "Diese Taste öffnet eine Ebene auf dem Weg zu dieser und bleibt so. Ein anderes Bedienelement wählen."
+  fr: "Cette touche ouvre une couche sur le chemin vers celle-ci et le reste. Choisissez une autre commande."
+screen_layer_key_hint:
+  en: "Press the key that switches this layer on and off, or turn the knob of a carousel to put the layer last in it."
+  nl: "Druk op de toets die deze laag aan- en uitzet, of draai aan de knop van een carrousel om de laag achteraan in de carrousel te zetten."
+  de: "Die Taste drücken, die diese Ebene ein- und ausschaltet, oder am Knopf eines Karussells drehen, um die Ebene ans Ende des Karussells zu setzen."
+  fr: "Appuyez sur la touche qui active et désactive cette couche, ou tournez le bouton d'un carrousel pour mettre la couche à sa fin."
+screen_carousel_add_refused:
+  en: "This layer cannot go into the carousel: it is in it already, or the carousel is on the other knob."
+  nl: "Deze laag kan niet in de carrousel: hij staat er al in, of de carrousel zit op de andere knop."
+  de: "Diese Ebene kann nicht ins Karussell: Sie ist schon darin, oder das Karussell liegt auf dem anderen Knopf."
+  fr: "Cette couche ne peut pas aller dans le carrousel : elle y est déjà, ou le carrousel est sur l'autre bouton."
+screen_group_new:
+  en: "new group"
+  nl: "nieuwe groep"
+  de: "neue Gruppe"
+  fr: "nouveau groupe"
+screen_group_key_hint:
+  en: "Press the key that switches this group on and off."
+  nl: "Druk op de toets die deze groep aan- en uitzet."
+  de: "Die Taste drücken, die diese Gruppe ein- und ausschaltet."
+  fr: "Appuyez sur la touche qui active et désactive ce groupe."
+screen_group_key_of:
+  en: "Key of group"
+  nl: "Toets van groep"
+  de: "Taste der Gruppe"
+  fr: "Touche du groupe"
+screen_member_add:
+  en: "Member +"
+  nl: "Lid +"
+  de: "Mitglied +"
+  fr: "Membre +"
+screen_member_add_hover:
+  en: "Adds a turning control to this group with the function picked below: turn the control, then press the screen that shows it."
+  nl: "Voegt een draaiknop aan deze groep toe met de functie die hieronder gekozen is: draai aan de knop, druk dan op het scherm dat hem toont."
+  de: "Fügt dieser Gruppe einen Drehregler mit der unten gewählten Funktion hinzu: den Regler drehen, dann die Anzeige drücken, die ihn zeigt."
+  fr: "Ajoute une commande rotative à ce groupe avec la fonction choisie ci-dessous : tournez la commande, puis appuyez sur l'écran qui l'affiche."
+screen_member_knob_hint:
+  en: "Turn the control for this group."
+  nl: "Draai aan de knop voor deze groep."
+  de: "Den Regler für diese Gruppe drehen."
+  fr: "Tournez la commande pour ce groupe."
+screen_member_screen_hint:
+  en: "Now press the screen that shows it while the group is on."
+  nl: "Druk nu op het scherm dat hem toont als de groep aan staat."
+  de: "Jetzt die Anzeige drücken, die ihn zeigt, wenn die Gruppe an ist."
+  fr: "Appuyez maintenant sur l'écran qui l'affiche quand le groupe est actif."
+screen_member_refused:
+  en: "This screen is the key of a group, a layer or a PTT: it cannot show a member. Press another screen."
+  nl: "Dit scherm is de toets van een groep, een laag of een PTT: het kan geen lid tonen. Druk op een ander scherm."
+  de: "Diese Anzeige ist die Taste einer Gruppe, einer Ebene oder einer PTT: sie kann kein Mitglied zeigen. Eine andere Anzeige drücken."
+  fr: "Cet écran est la touche d'un groupe, d'une couche ou d'un PTT : il ne peut pas afficher un membre. Appuyez sur un autre écran."
+screen_ptt_on_member_screen:
+  en: "This key shows a member of a group: it cannot be a PTT or TUNE. Use another key."
+  nl: "Deze toets toont een lid van een groep: hij kan geen PTT of TUNE zijn. Kies een andere toets."
+  de: "Diese Taste zeigt ein Mitglied einer Gruppe: sie kann keine PTT oder TUNE sein. Eine andere Taste wählen."
+  fr: "Cette touche affiche un membre d'un groupe : elle ne peut pas être un PTT ou un TUNE. Choisissez une autre touche."
+screen_place_onto_member_screen:
+  en: "Not moved: a PTT or TUNE of this list would land on a key that shows a member of a group."
+  nl: "Niet verplaatst: een PTT of TUNE van deze lijst zou op een toets komen die een lid van een groep toont."
+  de: "Nicht verschoben: eine PTT oder TUNE dieser Liste käme auf eine Taste, die ein Mitglied einer Gruppe zeigt."
+  fr: "Non déplacé : un PTT ou un TUNE de cette liste arriverait sur une touche qui affiche un membre d'un groupe."
+screen_ptt_on_a_press_without_release:
+  en: "This knob press or zone of the strip says when it is pressed but never when it is let go: a PTT there would stop at once and cannot be held. Use a key."
+  nl: "Deze knopdruk of dit vak van de strook meldt wel het indrukken, maar nooit het loslaten: een PTT daarop zou meteen stoppen en is niet vast te houden. Kies een toets."
+  de: "Dieser Knopfdruck oder diese Zone der Leiste meldet das Drücken, aber nie das Loslassen: eine PTT darauf würde sofort aufhören und lässt sich nicht halten. Eine Taste wählen."
+  fr: "Cet appui de bouton ou cette zone de la bande signale l'appui mais jamais le relâchement : un PTT dessus s'arrêterait aussitôt et ne peut pas être maintenu. Choisissez une touche."
+screen_learn_new_place:
+  en: "Learn as new place"
+  nl: "Leren als nieuwe plek"
+  de: "Als neuen Platz lernen"
+  fr: "Apprendre comme nouvelle place"
+screen_learn_new_place_hover:
+  en: "The N4 Pro: the function goes on a place after the four knobs. Swipe over the strip to bring the places under the knobs."
+  nl: "De N4 Pro: de functie komt op een plek na de vier knoppen. Veeg over de strook om de plekken onder de knoppen te halen."
+  de: "Der N4 Pro: die Funktion kommt auf einen Platz nach den vier Knöpfen. Über die Leiste wischen, um die Plätze unter die Knöpfe zu holen."
+  fr: "Le N4 Pro : la fonction va sur une place après les quatre boutons. Balayez la bande pour amener les places sous les boutons."
+screen_new_place_hint:
+  en: "on a new place: turn or press a knob of the N4 Pro, or tap a zone of the strip"
+  nl: "op een nieuwe plek: draai of druk een knop van de N4 Pro, of tik een vak van de strook"
+  de: "auf einem neuen Platz: einen Knopf des N4 Pro drehen oder drücken, oder eine Zone der Leiste antippen"
+  fr: "sur une nouvelle place : tournez ou appuyez un bouton du N4 Pro, ou touchez une zone de la bande"
+screen_place_needs_a_knob:
+  en: "A new place is a knob of the N4 Pro: its turn, its press or the zone of the strip above it."
+  nl: "Een nieuwe plek is een knop van de N4 Pro: zijn draai, zijn druk of het vak van de strook erboven."
+  de: "Ein neuer Platz ist ein Knopf des N4 Pro: sein Drehen, sein Druck oder die Zone der Leiste darüber."
+  fr: "Une nouvelle place est un bouton du N4 Pro : sa rotation, son appui ou la zone de la bande au-dessus."
+screen_place_no_free_knob:
+  en: "Every knob of the N4 Pro keeps its place in this layer (a layer key, the way back, the carousel that is on), so a new place could never be reached."
+  nl: "Elke knop van de N4 Pro houdt in deze laag zijn plek (een laagtoets, de weg terug, de carrousel die aan staat), dus een nieuwe plek zou nooit te bereiken zijn."
+  de: "Jeder Knopf des N4 Pro behält in dieser Ebene seinen Platz (eine Ebenentaste, der Weg zurück, das eingeschaltete Karussell), ein neuer Platz wäre also nie erreichbar."
+  fr: "Chaque bouton du N4 Pro garde sa place dans cette couche (une touche de couche, le retour, le carrousel activé), donc une nouvelle place ne serait jamais atteinte."
+screen_move_panel_control_hint:
+  en: "- Turn or press a control of the panel, or tap a zone..."
+  nl: "- Draai of druk een bedieningselement van het paneel, of tik een vak..."
+  de: "- Drehen oder drücken Sie ein Bedienelement des Panels, oder tippen Sie eine Zone an..."
+  fr: "- Tournez ou appuyez une commande du panneau, ou touchez une zone..."
+screen_place_functions_only:
+  en: "In a layer with a swipe list a knob takes only a function: a layer key, a way back or a group key there would move with a swipe."
+  nl: "In een laag met een veeglijst krijgt een knop alleen een functie: een laagtoets, terugtoets of groepstoets zou meeschuiven met het vegen."
+  de: "In einer Ebene mit Wischliste bekommt ein Knopf nur eine Funktion: eine Ebenentaste, Zurücktaste oder Gruppentaste würde beim Wischen mitwandern."
+  fr: "Dans une couche avec une liste à balayer, un bouton ne prend qu'une fonction : une touche de couche, de retour ou de groupe se déplacerait avec le balayage."
+screen_vibration:
+  en: "Vibration:"
+  nl: "Trilling:"
+  de: "Vibration:"
+  fr: "Vibration :"
+screen_vibration_on:
+  en: "On"
+  nl: "Aan"
+  de: "Ein"
+  fr: "Activée"
+screen_vibration_off:
+  en: "Off"
+  nl: "Uit"
+  de: "Aus"
+  fr: "Désactivée"
+screen_vibration_hover:
+  en: "Switches the panel's vibration on or off. Kept in the panel file and sent when the panel connects; until it is chosen here neither is lit. Its strength cannot be set."
+  nl: "Zet de trilling van het paneel aan of uit. Bewaard in het panelenbestand en meegestuurd als het paneel verbindt; zolang hier niets gekozen is, licht geen van beide op. De sterkte is niet in te stellen."
+  de: "Schaltet die Vibration des Panels ein oder aus. In der Panel-Datei gespeichert und beim Verbinden des Panels gesendet; solange hier nichts gewählt ist, leuchtet keines. Die Stärke ist nicht einstellbar."
+  fr: "Active ou désactive la vibration du panneau. Gardée dans le fichier des panneaux et envoyée quand le panneau se connecte ; tant que rien n'est choisi ici, aucun n'est allumé. Son intensité ne se règle pas."
+screen_amplitec_in_use:
+  en: "In use"
+  nl: "Al in gebruik"
+  de: "Belegt"
+  fr: "Déjà utilisé"
+screen_brightness:
+  en: "Screen brightness:"
+  nl: "Schermhelderheid:"
+  de: "Bildschirmhelligkeit:"
+  fr: "Luminosité des écrans :"
+screen_brightness_hover:
+  en: "How bright the screens of this panel are, in every layer"
+  nl: "Hoe helder de schermen van dit paneel zijn, in elke laag"
+  de: "Wie hell die Bildschirme dieses Panels sind, in jeder Ebene"
+  fr: "La luminosité des écrans de ce panneau, dans chaque couche"
+screen_base_ring:
+  en: "Light ring:"
+  nl: "Lichtring:"
+  de: "Lichtring:"
+  fr: "Anneau lumineux :"
+screen_base_ring_hover:
+  en: "How bright the light ring of the base is; 0 is off"
+  nl: "Hoe helder de lichtring van de basis is; 0 is uit"
+  de: "Wie hell der Lichtring der Basis ist; 0 ist aus"
+  fr: "La luminosité de l'anneau lumineux de la base ; 0 l'éteint"
+screen_led_brightness:
+  en: "LED brightness:"
+  nl: "Ledhelderheid:"
+  de: "LED-Helligkeit:"
+  fr: "Luminosité des LED :"
+screen_layer_no_mappings:
+  en: "No mappings of its own"
+  nl: "Geen eigen koppelingen"
+  de: "Keine eigenen Zuordnungen"
+  fr: "Aucune affectation propre"
+screen_other_panel:
+  en: "This control is on another panel; each panel has its own layers, groups and screens."
+  nl: "Deze bediening zit op een ander paneel; elk paneel heeft zijn eigen lagen, groepen en schermen."
+  de: "Dieses Bedienelement liegt auf einem anderen Bedienfeld; jedes hat eigene Ebenen, Gruppen und Anzeigen."
+  fr: "Cette commande est sur un autre panneau ; chaque panneau a ses propres couches, groupes et écrans."
+screen_panel:
+  en: "Panel:"
+  nl: "Paneel:"
+  de: "Bedienfeld:"
+  fr: "Panneau :"
+screen_back_key_learn:
+  en: "Learn the way back"
+  nl: "Terugtoets leren"
+  de: "Zurück-Taste lernen"
+  fr: "Apprendre la touche retour"
+screen_back_key_of:
+  en: "Back:"
+  nl: "Terug:"
+  de: "Zurück:"
+  fr: "Retour :"
+screen_back_key_hint:
+  en: "Press the key that goes back out of this layer."
+  nl: "Druk de toets die uit deze laag terug moet gaan."
+  de: "Die Taste drücken, die aus dieser Ebene zurückführt."
+  fr: "Appuyez sur la touche qui ressort de cette couche."
+screen_dial_learn:
+  en: "Press a PTT"
+  nl: "Druk een PTT"
+  de: "PTT drücken"
+  fr: "Appuyez sur un PTT"
+screen_dial_learned:
+  en: "Learned"
+  nl: "Geleerd"
+  de: "Gelernt"
+  fr: "Appris"
+screen_dial_learn_refused:
+  en: "Nothing learned"
+  nl: "Niets geleerd"
+  de: "Nichts gelernt"
+  fr: "Rien appris"
+screen_not_available:
+  en: "Not available"
+  nl: "Niet beschikbaar"
+  de: "Nicht verfügbar"
+  fr: "Non disponible"
+screen_key_on_member_screen:
+  en: "This screen shows a member of a group: it cannot be the key of a group or a layer. Use another key."
+  nl: "Dit scherm toont een lid van een groep: het kan geen toets van een groep of laag zijn. Kies een andere toets."
+  de: "Diese Anzeige zeigt ein Mitglied einer Gruppe: sie kann keine Taste einer Gruppe oder Ebene sein. Eine andere Taste wählen."
+  fr: "Cet écran affiche un membre d'un groupe : il ne peut pas être la touche d'un groupe ou d'une couche. Utilisez une autre touche."
+screen_member_needs_turn:
+  en: "Pick a function for a turning control first (volume, gain, tuning, ...)."
+  nl: "Kies eerst een functie voor een draaiknop (volume, gain, afstemmen, ...)."
+  de: "Zuerst eine Funktion für einen Drehregler wählen (Lautstärke, Gain, Abstimmen, ...)."
+  fr: "Choisissez d'abord une fonction pour une commande rotative (volume, gain, accord, ...)."
+screen_swap_key_of:
+  en: "Swap key"
+  nl: "Wisseltoets"
+  de: "Wechseltaste"
+  fr: "Touche de bascule"
+screen_layer_key_of:
+  en: "Key of layer"
+  nl: "Toets van laag"
+  de: "Taste der Ebene"
+  fr: "Touche de la couche"
+screen_show_on:
+  en: "Show on"
+  nl: "Toon op"
+  de: "Zeigen auf"
+  fr: "Afficher sur"
+screen_col_inverse:
+  en: "Inverse"
+  nl: "Omgekeerd"
+  de: "Umgekehrt"
+  fr: "Inversé"
+screen_inverse_hover:
+  en: "Inverse: grey while the function is off, with this text in place of the value; a picture with this name in icons/ is drawn half see-through over the greyed one. On a knob's press its screen shows it too. Empty: not inverse."
+  nl: "Omgekeerd: grijs als de functie uit staat, met deze tekst in plaats van de waarde; een plaatje met deze naam in icons/ komt half doorzichtig over het grijze plaatje. Bij het indrukken van een draaiknop toont ook diens scherm het. Leeg: niet omgekeerd."
+  de: "Umgekehrt: grau, wenn die Funktion aus ist, mit diesem Text statt des Wertes; ein Bild mit diesem Namen in icons/ liegt halb durchsichtig über dem grauen Bild. Beim Drücken eines Drehknopfs zeigt es auch dessen Bildschirm. Leer: nicht umgekehrt."
+  fr: "Inversé : gris quand la fonction est désactivée, avec ce texte à la place de la valeur ; une image de ce nom dans icons/ est dessinée semi-transparente sur l'image grisée. Sur l'appui d'un bouton rotatif, son écran l'affiche aussi. Vide : pas inversé."
+screen_rf2k_antennas:
+  en: "RF2K-S antenna toggle between"
+  nl: "RF2K-S antennewissel tussen"
+  de: "RF2K-S Antennenwechsel zwischen"
+  fr: "RF2K-S : antenne alternée entre"
+screen_pick_screen_hint:
+  en: "Press the key or the dial whose screen should show this control"
+  nl: "Druk op de toets of de Dial waarvan het scherm deze bediening moet tonen"
+  de: "Die Taste oder das Dial drücken, dessen Bildschirm dieses Bedienelement zeigen soll"
+  fr: "Appuyez sur la touche ou le Dial dont l'écran doit afficher cette commande"
+screen_panel_window:
+  en: "Panel drawing"
+  nl: "Paneeltekening"
+  de: "Panelzeichnung"
+  fr: "Dessin des panneaux"
+screen_panel_window_hover:
+  en: "The panel in a window of its own, where it is set up: its keys, knobs and screens as they stand, with what each does. Drag a function onto one to put it there, or learn it there; the layers, the carousel and the groups are set up there too."
+  nl: "Het paneel in een eigen venster, waar het wordt ingericht: de toetsen, knoppen en schermen zoals ze staan, met wat elk doet. Sleep een functie erop om hem daar te zetten, of leer hem daar; ook de lagen, de carrousel en de groepen worden daar ingericht."
+  de: "Das Panel in einem eigenen Fenster, in dem es eingerichtet wird: Tasten, Knöpfe und Bildschirme, wie sie stehen, mit dem, was jedes tut. Eine Funktion darauf ziehen, um sie dort hinzusetzen, oder sie dort anlernen; auch die Ebenen, das Karussell und die Gruppen werden dort eingerichtet."
+  fr: "Le panneau dans sa propre fenêtre, où il se configure : touches, boutons et écrans comme ils sont placés, avec ce que fait chacun. Glissez une fonction dessus pour l'y mettre, ou apprenez-la là ; les couches, le carrousel et les groupes s'y configurent aussi."
+screen_window_settings:
+  en: "Settings"
+  nl: "Instellingen"
+  de: "Einstellungen"
+  fr: "Paramètres"
+screen_drop_busy:
+  en: "Not now: a key is being learned, the keys of a new layer are being chosen, or a question waits for its answer."
+  nl: "Nu niet: er wordt een toets geleerd, de toetsen van een nieuwe laag worden gekozen, of een vraag wacht op antwoord."
+  de: "Jetzt nicht: eine Taste wird gelernt, die Tasten einer neuen Ebene werden gewählt, oder eine Frage wartet auf Antwort."
+  fr: "Pas maintenant : une touche est en apprentissage, les touches d'une nouvelle couche sont en cours de choix, ou une question attend sa réponse."
+screen_window_functions:
+  en: "Functions: drag one onto a key, knob or screen"
+  nl: "Functies: sleep er een op een toets, knop of scherm"
+  de: "Funktionen: eine auf eine Taste, einen Knopf oder einen Bildschirm ziehen"
+  fr: "Fonctions : glissez-en une sur une touche, un bouton ou un écran"
+screen_window_none:
+  en: "No module of this panel is connected."
+  nl: "Er is geen module van dit paneel aangesloten."
+  de: "Kein Modul dieses Panels ist angeschlossen."
+  fr: "Aucun module de ce panneau n'est connecté."
+screen_window_move_hover:
+  en: "Drag to put this module where it stands on the panel. Saved with the panel file."
+  nl: "Sleep om deze module te zetten waar hij op het paneel staat. Wordt bewaard in het paneelbestand."
+  de: "Ziehen, um dieses Modul dorthin zu setzen, wo es auf dem Panel steht. Wird in der Paneldatei gespeichert."
+  fr: "Glissez pour placer ce module là où il se trouve sur le panneau. Enregistré dans le fichier du panneau."
+screen_window_carousel:
+  en: "Layer carousel"
+  nl: "Lagen Carrousel"
+  de: "Ebenen-Karussell"
+  fr: "Carrousel des couches"
+screen_window_take_off:
+  en: "Let go outside the panel to take it off"
+  nl: "Buiten het paneel loslaten om hem weg te halen"
+  de: "Außerhalb des Panels loslassen, um sie zu entfernen"
+  fr: "Relâchez hors du panneau pour l'enlever"
+screen_window_take_off_hover:
+  en: "Drag the function off the panel to take it away in this layer."
+  nl: "Sleep de functie van het paneel af om hem in deze laag weg te halen."
+  de: "Die Funktion vom Panel wegziehen, um sie in dieser Ebene zu entfernen."
+  fr: "Glissez la fonction hors du panneau pour l'enlever dans cette couche."
+screen_window_carousel_order:
+  en: "Layer carousel of %{serial}:"
+  nl: "Lagen Carrousel van %{serial}:"
+  de: "Ebenen-Karussell von %{serial}:"
+  fr: "Carrousel des couches de %{serial} :"
+screen_window_carousel_order_hover:
+  en: "The layers of the carousel in their order. Drag one onto another's place to change it, or out of the row to take it out."
+  nl: "De lagen van de carrousel in hun volgorde. Sleep er een op de plek van een andere om die te veranderen, of uit de rij om hem eruit te halen."
+  de: "Die Ebenen des Karussells in ihrer Reihenfolge. Eine auf den Platz einer anderen ziehen, um sie zu ändern, oder aus der Reihe, um sie herauszunehmen."
+  fr: "Les couches du carrousel dans leur ordre. Glissez-en une sur la place d'une autre pour le changer, ou hors de la rangée pour l'en retirer."
+screen_window_place_order:
+  en: "Swipe carousel in %{layer}:"
+  nl: "Veeg Carrousel in %{layer}:"
+  de: "Wisch-Karussell in %{layer}:"
+  fr: "Carrousel de balayage dans %{layer} :"
+screen_window_place_order_hover:
+  en: "The places of the knobs in the wide screen, in their order. Drag one onto another's place: it goes there with its turn, press and screen, and the others move up one. Drag one out of the row to take it away."
+  nl: "De plekken van de knoppen in het brede scherm, in hun volgorde. Sleep er een op de plek van een andere: hij gaat daarheen met draaien, drukken en scherm, en de andere schuiven een op. Sleep er een uit de rij om hem weg te halen."
+  de: "Die Plätze der Knöpfe im breiten Bildschirm, in ihrer Reihenfolge. Einen auf den Platz eines anderen ziehen: er geht dorthin mit Drehen, Drücken und Bildschirm, die anderen rücken eins weiter. Einen aus der Reihe ziehen, um ihn zu entfernen."
+  fr: "Les places des boutons dans l'écran large, dans leur ordre. Glissez-en un sur la place d'un autre : il y va avec sa rotation, sa pression et son écran, et les autres avancent d'une place. Glissez-en un hors de la rangée pour l'enlever."
+screen_window_pick_screen:
+  en: "Show on: click the screen in the drawing (or touch it on the panel). Esc stops."
+  nl: "Toon op: klik het scherm in de tekening (of raak het aan op het paneel). Esc stopt."
+  de: "Anzeigen auf: den Bildschirm in der Zeichnung anklicken (oder am Panel berühren). Esc bricht ab."
+  fr: "Afficher sur : cliquez l'écran dans le dessin (ou touchez-le sur le panneau). Échap arrête."
+screen_window_picture_pick:
+  en: "%{name}: click the control this picture is for. Esc stops."
+  nl: "%{name}: klik op de bediening waar dit plaatje bij hoort. Esc stopt."
+  de: "%{name}: klicken Sie auf das Bedienelement, zu dem dieses Bild gehört. Esc bricht ab."
+  fr: "%{name} : cliquez sur la commande à laquelle cette image appartient. Échap arrête."
+screen_window_picture_exists:
+  en: "icons/%{file} is there already. Replace it with %{name}?"
+  nl: "icons/%{file} bestaat al. Vervangen door %{name}?"
+  de: "icons/%{file} gibt es schon. Durch %{name} ersetzen?"
+  fr: "icons/%{file} existe déjà. La remplacer par %{name} ?"
+screen_window_picture_replace:
+  en: "Replace"
+  nl: "Vervangen"
+  de: "Ersetzen"
+  fr: "Remplacer"
+screen_window_picture_no_function:
+  en: "This control shows no picture of its own (no function, layer, group or text of its own). Click another control."
+  nl: "Deze bediening toont geen eigen plaatje (geen functie, laag, groep of eigen tekst). Klik op een andere bediening."
+  de: "Dieses Bedienelement zeigt kein eigenes Bild (keine Funktion, Ebene, Gruppe oder eigener Text). Klicken Sie auf ein anderes."
+  fr: "Cette commande ne montre pas d'image à elle (pas de fonction, couche, groupe ou texte à elle). Cliquez sur une autre commande."
+screen_window_picture_no_screen:
+  en: "This control has no screen, and is shown on none: its picture would be seen nowhere. Click a key, or a knob shown on a screen."
+  nl: "Deze bediening heeft geen scherm en staat op geen scherm: het plaatje zou nergens te zien zijn. Klik op een toets, of een knop die op een scherm staat."
+  de: "Dieses Bedienelement hat keinen Bildschirm und wird auf keinem gezeigt: sein Bild wäre nirgends zu sehen. Klicken Sie auf eine Taste oder einen Knopf, der auf einem Bildschirm steht."
+  fr: "Cette commande n'a pas d'écran et n'est montrée sur aucun : son image ne se verrait nulle part. Cliquez sur une touche, ou un bouton montré sur un écran."
+screen_window_picture_not_a_picture:
+  en: "%{name} is no PNG or JPG picture."
+  nl: "%{name} is geen PNG- of JPG-plaatje."
+  de: "%{name} ist kein PNG- oder JPG-Bild."
+  fr: "%{name} n'est pas une image PNG ou JPG."
+screen_window_picture_bad_name:
+  en: "No picture can be called icons/%{file}: Windows keeps the name for a device. Give the layer, group or text another name."
+  nl: "Een plaatje kan niet icons/%{file} heten: Windows houdt die naam voor een apparaat. Geef de laag, groep of tekst een andere naam."
+  de: "Ein Bild kann nicht icons/%{file} heißen: Windows hält den Namen für ein Gerät frei. Geben Sie der Ebene, Gruppe oder dem Text einen anderen Namen."
+  fr: "Aucune image ne peut s'appeler icons/%{file} : Windows réserve ce nom à un périphérique. Donnez un autre nom à la couche, au groupe ou au texte."
+screen_window_picture_too_large:
+  en: "%{name} is %{w}x%{h} pixels; at most %{most} on a side is taken."
+  nl: "%{name} is %{w}x%{h} pixels; hoogstens %{most} per zijde wordt aangenomen."
+  de: "%{name} hat %{w}x%{h} Pixel; höchstens %{most} pro Seite werden angenommen."
+  fr: "%{name} fait %{w}x%{h} pixels ; au plus %{most} par côté est accepté."
+screen_window_picture_file_too_large:
+  en: "%{name} is larger than %{most} MiB; a picture is taken up to that."
+  nl: "%{name} is groter dan %{most} MiB; een plaatje wordt tot die grootte aangenomen."
+  de: "%{name} ist größer als %{most} MiB; ein Bild wird bis zu dieser Größe angenommen."
+  fr: "%{name} dépasse %{most} Mio ; une image est acceptée jusqu'à cette taille."
+screen_window_picture_refused:
+  en: "%{name} not used: %{why}"
+  nl: "%{name} niet gebruikt: %{why}"
+  de: "%{name} nicht verwendet: %{why}"
+  fr: "%{name} non utilisée : %{why}"
+screen_window_picture_saved:
+  en: "Kept as icons/%{file}."
+  nl: "Bewaard als icons/%{file}."
+  de: "Gespeichert als icons/%{file}."
+  fr: "Gardée sous icons/%{file}."
+screen_window_picture_not_saved:
+  en: "Not kept: %{why}"
+  nl: "Niet bewaard: %{why}"
+  de: "Nicht gespeichert: %{why}"
+  fr: "Non gardée : %{why}"
+screen_window_show_on_hover:
+  en: "Shows on: %{screen}. Click to choose another screen."
+  nl: "Toont op: %{screen}. Klik om een ander scherm te kiezen."
+  de: "Wird angezeigt auf: %{screen}. Klicken, um einen anderen Bildschirm zu wählen."
+  fr: "Affiché sur : %{screen}. Cliquez pour choisir un autre écran."
+screen_window_inverse:
+  en: "Inverse of %{control}:"
+  nl: "Omgekeerd voor %{control}:"
+  de: "Umgekehrt für %{control}:"
+  fr: "Inverse pour %{control} :"
+screen_window_inverse_empty:
+  en: "Empty"
+  nl: "Leeg"
+  de: "Leer"
+  fr: "Vide"
+screen_window_inverse_hover:
+  en: "Inverse: %{text}. Click to change it."
+  nl: "Omgekeerd: %{text}. Klik om het te veranderen."
+  de: "Umgekehrt: %{text}. Klicken, um es zu ändern."
+  fr: "Inverse : %{text}. Cliquez pour le changer."
+screen_window_place_add_hover:
+  en: "Drop a function here to put it on a new place after the last, as \"learn as a new place\" does."
+  nl: "Laat hier een functie los om hem op een nieuwe plek na de laatste te zetten, zoals \"Leren als nieuwe plek\"."
+  de: "Hier eine Funktion loslassen, um sie auf einen neuen Platz nach dem letzten zu setzen, wie \"Als neuen Platz lernen\"."
+  fr: "Relâchez ici une fonction pour la mettre sur une nouvelle place après la dernière, comme \"Apprendre comme nouvelle place\"."
+screen_window_groups:
+  en: "Groups"
+  nl: "Groepen"
+  de: "Gruppen"
+  fr: "Groupes"
+screen_window_no_groups:
+  en: "No group in this layer."
+  nl: "Geen groep in deze laag."
+  de: "Keine Gruppe in dieser Ebene."
+  fr: "Aucun groupe dans ce calque."
+screen_window_mappings:
+  en: "Assignments of this layer"
+  nl: "Toewijzingen van deze laag"
+  de: "Zuweisungen dieser Ebene"
+  fr: "Affectations de ce calque"
+screen_group_members:
+  en: "%{n} members"
+  nl: "%{n} leden"
+  de: "%{n} Mitglieder"
+  fr: "%{n} membres"
+screen_group_change:
+  en: "Change"
+  nl: "Wijzig"
+  de: "Ändern"
+  fr: "Modifier"
+screen_group_remove:
+  en: "Remove"
+  nl: "Weg"
+  de: "Entfernen"
+  fr: "Supprimer"
+screen_group_remove_ask:
+  en: "Remove group %{name} with all its keys and members?"
+  nl: "Groep %{name} helemaal weg, met al zijn toetsen en leden?"
+  de: "Gruppe %{name} mit allen Tasten und Mitgliedern entfernen?"
+  fr: "Supprimer le groupe %{name} avec toutes ses touches et ses membres ?"
+screen_yes:
+  en: "Yes"
+  nl: "Ja"
+  de: "Ja"
+  fr: "Oui"
+screen_no:
+  en: "No"
+  nl: "Nee"
+  de: "Nein"
+  fr: "Non"
+screen_group_wizard_add:
+  en: "Add a group"
+  nl: "Groep toevoegen"
+  de: "Gruppe hinzufügen"
+  fr: "Ajouter un groupe"
+screen_group_wizard_title_add:
+  en: "Add a group"
+  nl: "Groep toevoegen"
+  de: "Gruppe hinzufügen"
+  fr: "Ajouter un groupe"
+screen_group_wizard_title_change:
+  en: "Change a group"
+  nl: "Groep wijzigen"
+  de: "Gruppe ändern"
+  fr: "Modifier un groupe"
+screen_group_wizard_q_name:
+  en: "What is the group called? An existing group of this panel gets a key in this layer."
+  nl: "Hoe heet de groep? Een bestaande groep van dit paneel krijgt een toets in deze laag."
+  de: "Wie heißt die Gruppe? Eine bestehende Gruppe dieses Panels bekommt eine Taste in dieser Ebene."
+  fr: "Comment s'appelle le groupe ? Un groupe existant de ce panneau reçoit une touche dans ce calque."
+screen_group_wizard_q_key:
+  en: "Which key switches the group on and off? Click it in the drawing or press it on the panel."
+  nl: "Welke toets zet de groep aan en uit? Klik hem in de tekening of druk hem op het paneel."
+  de: "Welche Taste schaltet die Gruppe ein und aus? In der Zeichnung anklicken oder auf dem Panel drücken."
+  fr: "Quelle touche active et désactive le groupe ? Cliquez-la dans le dessin ou appuyez-la sur le panneau."
+screen_group_wizard_q_members:
+  en: "Its members: choose a function, then a knob (click or turn it), then the screen that shows it (click or press it)."
+  nl: "Zijn leden: kies een functie, dan een knop (klik of draai hem), dan het scherm dat hem toont (klik of druk het)."
+  de: "Seine Mitglieder: eine Funktion wählen, dann einen Knopf (anklicken oder drehen), dann den Bildschirm, der ihn zeigt (anklicken oder drücken)."
+  fr: "Ses membres : choisissez une fonction, puis un bouton (cliquez ou tournez-le), puis l'écran qui l'affiche (cliquez ou appuyez)."
+screen_group_wizard_no_key:
+  en: "Choose the key of the group first."
+  nl: "Kies eerst de toets van de groep."
+  de: "Zuerst die Taste der Gruppe wählen."
+  fr: "Choisissez d'abord la touche du groupe."
+screen_group_wizard_summary:
+  en: "Group %{name}, switched with %{key}, with %{n} members."
+  nl: "Groep %{name}, aan en uit met %{key}, met %{n} leden."
+  de: "Gruppe %{name}, geschaltet mit %{key}, mit %{n} Mitgliedern."
+  fr: "Groupe %{name}, activé avec %{key}, avec %{n} membres."

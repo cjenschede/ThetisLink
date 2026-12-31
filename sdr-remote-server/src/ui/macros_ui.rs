@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-use std::sync::Arc;
-
 use egui::{Color32, RichText};
 
 use crate::macros::{self, MacroAction, MacroDef, MacroRunner, MacroSlots};
-use crate::tuner::Jc4sTuner;
 
 pub(super) fn render_macro_button(
     ui: &mut egui::Ui,
@@ -14,7 +11,7 @@ pub(super) fn render_macro_button(
     runner_status: &macros::MacroRunnerStatus,
     runner: &MacroRunner,
     cat_tx: &Option<tokio::sync::mpsc::Sender<String>>,
-    tuner: &Option<Arc<Jc4sTuner>>,
+    tune_key: &Option<crate::amplitec_b::TuneKey>,
 ) {
     let name = macros::slot_name(index);
     let slot = &slots[index];
@@ -41,7 +38,7 @@ pub(super) fn render_macro_button(
     if resp.clicked() {
         if let Some(ref def) = slot {
             if let Some(ref tx) = cat_tx {
-                runner.run(index, def.clone(), tx.clone(), tuner.clone());
+                runner.run(index, def.clone(), tx.clone(), tune_key.clone());
             }
         }
     }

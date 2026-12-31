@@ -431,7 +431,7 @@ pub fn render_status_panel(
     // per-tuner threshold sliders and board-scan tools during normal use.
     // Open/closed state is persisted in the config so it survives a restart.
     sdr_remote_theme::rule(ui);
-    let current_expanded = crate::config::load().mcp2221_section_expanded;
+    let current_expanded = crate::config::load_for_the_screen().mcp2221_section_expanded;
     if sdr_remote_theme::fold(ui, current_expanded, RichText::new("MCP2221A tuner bridges").strong(), |ui| {
         ui.indent("mcp2221_section", |ui| {
             // Per-tuner rows. The number of slots equals the number of
@@ -443,7 +443,7 @@ pub fn render_status_panel(
             // we show the lighter "disabled config row" with the same
             // MCP serial / Amplitec-pos dropdowns.
             let active = shared.tuners_slot.get();
-            let slot_count = crate::config::load().tuners.len();
+            let slot_count = crate::config::load_for_the_screen().tuners.len();
             for slot in 0..slot_count {
                 let inst = active.and_then(|t| {
                     t.instances().iter().find(|i| i.slot_index() == slot)
@@ -466,7 +466,7 @@ pub fn render_status_panel(
                 // linked to config.rotors - this link screen was missing
                 // compared to the tuners (render_tuner_disabled_row).
                 let backend_is_mcp =
-                    crate::config::load().rotor_backend == "mcp2221_yaesu";
+                    crate::config::load_for_the_screen().rotor_backend == "mcp2221_yaesu";
                 let rot_board_detected = cached_scan_serials().iter().any(|s| {
                     s.starts_with(crate::mcp2221_scan::BoardKind::ROTOR_PREFIX)
                 });
@@ -530,7 +530,7 @@ fn render_tuner_detector_row(
         ui.horizontal(|ui| {
             ui.label("MCP serial:");
             let slot = inst.slot_index();
-            let current_serial: String = crate::config::load()
+            let current_serial: String = crate::config::load_for_the_screen()
                 .tuners
                 .get(slot)
                 .map(|c| c.mcp_serial.clone())
@@ -590,7 +590,7 @@ fn render_tuner_detector_row(
         ui.horizontal(|ui| {
             ui.label("Amplitec pos:");
             let slot = inst.slot_index();
-            let live_config = crate::config::load();
+            let live_config = crate::config::load_for_the_screen();
             let current_pos: Option<u8> = live_config
                 .tuners
                 .get(slot)
@@ -798,7 +798,7 @@ fn render_tuner_disabled_row(ui: &mut egui::Ui, slot: usize) {
         // MCP serial dropdown - selecting enables the slot + auto-restart.
         ui.horizontal(|ui| {
             ui.label("MCP serial:");
-            let current_serial: String = crate::config::load()
+            let current_serial: String = crate::config::load_for_the_screen()
                 .tuners
                 .get(slot)
                 .map(|c| c.mcp_serial.clone())
@@ -861,7 +861,7 @@ fn render_tuner_disabled_row(ui: &mut egui::Ui, slot: usize) {
         // anyway so the operator can set everything in one field session.
         ui.horizontal(|ui| {
             ui.label("Amplitec pos:");
-            let live_config = crate::config::load();
+            let live_config = crate::config::load_for_the_screen();
             let current_pos: Option<u8> = live_config
                 .tuners
                 .get(slot)
@@ -1261,7 +1261,7 @@ fn render_rotor_disabled_row(ui: &mut egui::Ui) {
         });
         ui.horizontal(|ui| {
             ui.label("MCP serial:");
-            let current_serial: String = crate::config::load()
+            let current_serial: String = crate::config::load_for_the_screen()
                 .rotors
                 .first()
                 .map(|r| r.mcp_serial.clone())
@@ -1532,7 +1532,7 @@ fn render_board_scan_section(ui: &mut egui::Ui) {
                             BoardKind::Rotor => BoardKind::ROTOR_PREFIX,
                             BoardKind::Unprogrammed => "",
                         };
-                        let in_config = crate::config::load()
+                        let in_config = crate::config::load_for_the_screen()
                             .tuners
                             .iter()
                             .any(|t| t.mcp_serial == b.serial_number);
@@ -1601,7 +1601,7 @@ fn render_board_scan_section(ui: &mut egui::Ui) {
                                     Color32::from_rgb(220, 160, 40),
                                     "  ! Geprogrammeerd tuner-board zonder config-entry.",
                                 );
-                                let can_add = crate::config::load().tuners.len()
+                                let can_add = crate::config::load_for_the_screen().tuners.len()
                                     < crate::config::MAX_TUNERS;
                                 if ui
                                     .add_enabled(can_add, egui::Button::new("Koppel aan config"))

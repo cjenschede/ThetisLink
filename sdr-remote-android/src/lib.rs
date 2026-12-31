@@ -2,17 +2,21 @@
 
 mod bridge;
 mod logging;
+mod panels;
 
 #[cfg(target_os = "android")]
 mod audio_oboe;
 
 pub use logging::{developer_code_matches, init_logging, log_line, log_tail, set_developer_mode};
 
+pub use panels::{PanelError, PanelListener, PanelUsbLink};
+pub use sdr_remote_logic::radio_fields::{PhoneScreen, SpectrumValue};
+
 pub use bridge::{
-    ble_drop_policy, expected_route_label, tuner_settings, BridgeTunerLive, BridgeTunerSetting, filter_step, filter_width_label, ptt_button, relay_is_configured, s_meter_fraction, s_meter_text, version, yaesu_s_meter_dbm,
+    ble_drop_policy, is_panel_device, expected_route_label, tuner_settings, BridgeTunerLive, BridgeTunerSetting, band_of, filter_step, filter_width_label, ptt_button, relay_is_configured, s_meter_fraction, s_meter_text, version, yaesu_s_meter_dbm,
     tx_gain_db, tx_gain_db_max, tx_gain_db_min, tx_gain_factor, tx_gain_from_fraction, tx_gain_off_db, yaesu_mic_gain_db, yaesu_mic_gain_from_db,
     BleDropPolicy, BlePttAction, BridgeFilterEdges, BridgeTuneButton,
-    BlePttGate, PhonePtt, PttButton, PttSource, PttTarget, BridgeBufferPoint, BridgeBufferView, BridgeChatAnswer, BridgeServerReport, BridgeChatMessage, BridgeChatState, BridgeDxSpot, BridgeRadioState, BridgeRogerBeep,
+    BlePttGate, PhonePtt, PttButton, PttSource, PttTarget, BridgeBufferPoint, BridgeBufferView, BridgeChatAnswer, BridgeServerReport, BridgeChatMessage, BridgeChatState, BridgeDxSpot, BridgeEncoderStep, BridgeRadioState, BridgeRogerBeep,
     SdrBridge,
 };
 
@@ -112,6 +116,80 @@ mod kotlin_guards {
         s.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
+    /// The phone's S meter holds its peak as long as the desktop's and the panels'
+    /// (`SMETER_PEAK_HOLD_S`): two languages, so its number is read here, the whole of the line
+    /// that says it. Both bars of the phone, the S meter and the audio level, hold through the one
+    /// `rememberHeldPeak`, and that holds as `smeter_peak_step` does: a higher reading at once, a
+    /// lower one after the hold from the last time the reading was at the peak, on one clock that
+    /// waits once and no reading, cleared while transmitting (ours or another's), and started over
+    /// in a new session.
+    #[test]
+    fn the_phone_s_peak_holds_as_long_as_the_desktop_s() {
+        let code = strip_comments(&read("ui/components/FrequencyDisplay.kt"));
+        let ms = (sdr_remote_logic::state::SMETER_PEAK_HOLD_S * 1000.0) as u64;
+        let declared = code.split_once("const val SMETER_PEAK_HOLD_MS =").expect("the hold is named").1;
+        assert_eq!(declared.lines().next().map(str::trim), Some(format!("{ms}L").as_str()), "the bar holds {ms} ms");
+        let bar = squeeze(&code);
+        assert_eq!(bar.matches("SMETER_PEAK_HOLD_MS").count(), 2, "named once, used once");
+        assert_eq!(bar.matches("rememberHeldPeak(value, SMETER_PEAK_HOLD_MS, -200f, session, transmitting || otherTx)").count(), 1, "the S meter holds through the one hold, cleared for any transmission");
+        let level = strip_comments(&read("ui/components/StatsPanel.kt"));
+        let level_ms = sdr_remote_logic::panel_levels::PEAK_HOLD.as_millis();
+        let declared = level.split_once("const val LEVEL_PEAK_HOLD_MS =").expect("the level's hold is named").1;
+        assert_eq!(declared.lines().next().map(str::trim), Some(format!("{level_ms}L").as_str()), "the level bar holds as the desktop's, {level_ms} ms");
+        let level = squeeze(&level);
+        assert_eq!(level.matches("rememberHeldPeak(clamped, LEVEL_PEAK_HOLD_MS, 0f, session)").count(), 1, "and the audio level through the same, new in a new session");
+        assert_eq!(level.matches("LevelMeter(label = \"MIC\", level = captureLevel, session = session,").count(), 1, "the mic bar knows the session");
+        assert_eq!(level.matches("LevelMeter(label = \"RX\", level = playbackLevel, session = session)").count(), 1, "the RX bar knows the session");
+        assert_eq!(level.matches("private fun LevelMeter(label: String, level: Float, session: ULong,").count(), 1, "a level bar cannot be drawn without it");
+        assert_eq!(level.matches("session: ULong,").count(), 2, "nor the stats without it");
+        for (name, code) in [("FrequencyDisplay", &bar), ("StatsPanel", &level)] {
+            for own in ["LaunchedEffect", "delay(", "peakTimeMs", "currentTimeMillis", "remember(level)"] {
+                assert_eq!(code.matches(own).count(), 0, "{name}: no hold of its own ({own})");
+            }
+        }
+        let hold = squeeze(&strip_comments(&read("ui/components/PeakHold.kt")));
+        // The whole of the hold, so that its shape is pinned and not only its lines: a loop that
+        // runs once, a clearing that does not return, a moment kept on every reading or not kept
+        // when a steady reading first drops, all change this text.
+        let whole = "fun rememberHeldPeak(value: Float, holdMs: Long, floor: Float, session: ULong = 0u, clear: Boolean = false): Float { \
+            var peak by remember(session) { mutableFloatStateOf(floor) } \
+            val since = remember(session) { longArrayOf(0L) } \
+            val atPeak = remember(session) { booleanArrayOf(false) } \
+            val reading by rememberUpdatedState(value) \
+            if (!clear) { if (value >= peak) { if (value > peak) peak = value since[0] = System.currentTimeMillis() atPeak[0] = true } \
+            else if (atPeak[0]) { since[0] = System.currentTimeMillis() atPeak[0] = false } } \
+            LaunchedEffect(session, clear) { if (clear) { peak = floor return@LaunchedEffect } \
+            while (true) { val left = since[0] + holdMs - System.currentTimeMillis() \
+            if (left >= 0) { delay(left + 1) } else { peak = reading since[0] = System.currentTimeMillis() atPeak[0] = true } } } \
+            return peak }";
+        let whole = squeeze(whole);
+        if hold.matches(&whole).count() != 1 {
+            // Say where it differs, so that a reader need not lay the two side by side.
+            let from = hold.find("fun rememberHeldPeak(").unwrap_or(0);
+            let at = hold[from..].chars().zip(whole.chars()).take_while(|(a, b)| a == b).count();
+            let near: String = hold[from..].chars().skip(at.saturating_sub(20)).take(60).collect();
+            panic!("the one hold, whole: it differs after {at} characters, near \"{near}\"");
+        }
+        // A line break is lost in the squeezed text, and in Kotlin a line that begins with an
+        // operator is a statement of its own: `val left = since[0] + holdMs` broken before its
+        // minus never lets go, broken before its plus never waits.
+        for line in strip_comments(&read("ui/components/PeakHold.kt")).lines() {
+            let begins = line.trim_start();
+            for op in ['+', '-', '*', '/', '&', '|', '?', ':', '.', '<', '>', '=', '!', '%'] {
+                assert!(!begins.starts_with(op), "a line of the hold begins with {op}, which the squeezed needle cannot see: {line}");
+            }
+        }
+        assert_eq!(hold.matches("fun ").count(), 1, "and nothing beside it");
+        for (file, calls) in [("ui/components/FrequencyDisplay.kt", 1), ("ui/screens/ExternalDevicesScreen.kt", 1)] {
+            let code = squeeze(&strip_comments(&read(file)));
+            assert_eq!(code.matches("SmeterBar(").count() - usize::from(file.ends_with("FrequencyDisplay.kt")), calls, "{file}");
+            assert_eq!(code.matches("session = state.sessionGeneration").count() + code.matches("session = session)").count(), calls, "{file}: each bar knows the session");
+        }
+        let main = squeeze(&strip_comments(&read("ui/screens/MainScreen.kt")));
+        assert_eq!(main.matches("session = state.sessionGeneration,").count(), 3, "the frequency display and both stats are given it");
+        assert_eq!(main.matches("AudioStats(").count(), 2, "two stats");
+    }
+
     /// The per-radio preference keys are read in ONE file.
     ///
     /// This is the inverted form, and the reason is that the first version asked
@@ -190,6 +268,25 @@ mod kotlin_guards {
             switches += src.matches("setDeveloperMode(").count();
         }
         assert_eq!((asks, switches), (1, 2));
+    }
+
+    /// The setup wizard takes the PTT button and the volume keys away: opening it stops what they
+    /// transmit, and a volume key still down when it closes is no press.
+    #[test]
+    fn the_wizard_stops_what_its_buttons_transmit() {
+        let screen = squeeze(&strip_comments(&read("ui/screens/MainScreen.kt")));
+        assert_eq!(screen.matches("onClick = { viewModel.screenGone(); wizardActive = true }").count(), 1);
+        assert_eq!(screen.matches("wizardActive = true").count(), 1, "opened in one place");
+        assert_eq!(screen.matches("var lastVolumeUp by remember { mutableStateOf(volumeUpHeld) }").count(), 1);
+        // Every way in and out tells the model, before the wizard is drawn.
+        let told = "LaunchedEffect(wizardActive) { viewModel.setWizardShown(wizardActive) } if (wizardActive) { ConnectWizard(";
+        assert_eq!(screen.matches(told).count(), 1);
+        // The model: no press keys under it, from any source; the Bluetooth button lets go too.
+        let model = squeeze(&strip_comments(&read("viewmodel/SdrViewModel.kt")));
+        assert_eq!(model.matches("fun pttDown(source: PttSource, target: PttTarget = currentPttTarget()) { if (wizardShown) {").count(), 1);
+        assert_eq!(model.matches("ptt.down(").count(), 1, "every press goes through pttDown");
+        assert_eq!(model.matches("val before = ptt.asking() ptt.screenGone() ptt.bluetoothGone() reconcilePtt(before)").count(), 1);
+        assert_eq!(model.matches("wizardShown = ").count(), 2, "its start, and setWizardShown");
     }
 
     #[test]
@@ -398,6 +495,64 @@ mod kotlin_guards {
             "the screen pushes the AGC again beside the state stream: two pushers on one trigger"
         );
     }
+    /// Port B's buttons are greyed while the Yaesu on B transmits, and port A's are not: the
+    /// desktop's `amplitec_port_usable`, copied in Kotlin, reading the field the bridge carries.
+    #[test]
+    fn port_b_greys_while_the_yaesu_on_it_transmits() {
+        let devices = squeeze(&strip_comments(&read("ui/screens/ExternalDevicesScreen.kt")));
+        let rule = squeeze("enabled = state.amplitecConnected && !radioSoftwareTransmits(state) && !state.amplitecBOnAir,");
+        assert_eq!(devices.matches(&rule).count(), 1, "port B's");
+        assert_eq!(devices.matches(&squeeze("enabled = state.amplitecConnected && !radioSoftwareTransmits(state),")).count(), 1, "port A's");
+        assert!(devices.contains(&squeeze("alias = labelB(pos), enabled = state.amplitecConnected && !radioSoftwareTransmits(state) && !state.amplitecBOnAir,")), "on port B's button");
+        let vm = squeeze(&strip_comments(&read("viewmodel/SdrViewModel.kt")));
+        assert!(vm.contains(&squeeze("amplitecBOnAir = s.amplitecBOnAir,")));
+        let desktop = sdr_remote_core::source_text::production_code(include_str!("../../sdr-remote-logic/src/radio_state.rs"));
+        assert!(desktop.contains("self.amplitec_usable() && !(b && self.amplitec_b_on_air())"));
+        let bridge = sdr_remote_core::source_text::production_code(include_str!("bridge.rs"));
+        assert!(bridge.contains("amplitec_b_on_air: s.amplitec_b_on_air,"));
+    }
+
+    /// The StockCorner's Tune key goes where the shared answer puts it (`tune_key_at`), beside the
+    /// PTT it waits for, by the same radio as that PTT's "Tune": the SDR's, or the chosen Yaesu's.
+    #[test]
+    fn the_tune_key_goes_by_the_ptt_it_waits_for() {
+        let bridge = sdr_remote_core::source_text::production_code(include_str!("bridge.rs"));
+        for (field, place) in [("tune_key_sdr", "sdr"), ("tune_key_yaesu1", "yaesu1"), ("tune_key_yaesu2", "yaesu2")] {
+            let line = format!("{field}: sdr_remote_logic::tune_key_at::tune_key_at(s.tuner_can_tune, s.tuner_connected, s.tune_at).{place},");
+            assert_eq!(bridge.matches(&line).count(), 1, "{line}");
+        }
+        let vm = squeeze(&strip_comments(&read("viewmodel/SdrViewModel.kt")));
+        for line in ["tuneKeySdr = s.tuneKeySdr,", "tuneKeyYaesu1 = s.tuneKeyYaesu1,", "tuneKeyYaesu2 = s.tuneKeyYaesu2,"] {
+            assert!(vm.contains(&squeeze(line)), "{line}");
+        }
+        let main = squeeze(&strip_comments(&read("ui/screens/MainScreen.kt")));
+        assert_eq!(main.matches(&squeeze("val tuneHere = if (!yaesuActive) state.tuneKeySdr else if (state.selectedRadio == 1) state.tuneKeyYaesu2 else state.tuneKeyYaesu1 if (tuneHere) {")).count(), 1);
+        assert!(!main.contains("state.tunerCanTune"), "no own rule beside it");
+    }
+
+    /// The PTT button says "Tune" while the carrier of the transmitter it keys tunes: the index the
+    /// server sends (0 Thetis, 1 and 2 the radios) against the button's own radio, as the desktop's
+    /// and the panel's PTT read the same field.
+    #[test]
+    fn the_ptt_button_shows_its_own_tune() {
+        let bridge = sdr_remote_core::source_text::production_code(include_str!("bridge.rs"));
+        assert!(bridge.contains("tune_ptt: s.tune_ptt,"));
+        let vm = squeeze(&strip_comments(&read("viewmodel/SdrViewModel.kt")));
+        assert!(vm.contains(&squeeze("tunePtt = s.tunePtt?.toInt(),")));
+        let main = squeeze(&strip_comments(&read("ui/screens/MainScreen.kt")));
+        assert!(main.contains(&squeeze("tuning = state.tunePtt != null && state.tunePtt == (if (!yaesuActive) 0 else if (state.selectedRadio == 1) 2 else 1),")));
+        // The same radio as the button's "in use" two lines above it.
+        assert!(main.contains(&squeeze("if (state.selectedRadio == 1) state.yaesu.yaesu2HeldByOther else state.yaesu.yaesuHeldByOther")));
+        let button = squeeze(&strip_comments(&read("ui/components/PttButton.kt")));
+        assert!(button.contains(&squeeze("val bgColor = when { tuning -> Color(0xFF3C78DC)")), "over the rest");
+        assert!(button.contains(&squeeze("val label = when { tuning -> stringResource(R.string.ptt_tune)")));
+        // The desktop's two faces read the same index.
+        let top = sdr_remote_core::source_text::production_code(include_str!("../../sdr-remote-client/src/ui/update.rs"));
+        assert_eq!(top.matches("tune: self.tune_ptt == Some(0),").count(), 1);
+        let yaesu = sdr_remote_core::source_text::production_code(include_str!("../../sdr-remote-client/src/ui/popouts.rs"));
+        assert_eq!(yaesu.matches("tune: self.tune_ptt == Some(slot as u8 + 1),").count(), 1);
+    }
+
     /// The TX gain sliders (Thetis and the Yaesu mic) and the knob take their dB
     /// scale from the Rust core, and the old Kotlin scales do not come back.
     #[test]
@@ -768,5 +923,323 @@ mod kotlin_guards {
         // counts the activities in the APK itself (Test-ReleasePackage).
         let gradle = strip_comments(&std::fs::read_to_string("android/app/build.gradle.kts").expect("the app's build file"));
         assert!(!gradle.contains("ui-tooling"), "no ui-tooling in the app");
+    }
+    /// Kotlin source with the contents of every string, character and comment blanked
+    /// to spaces, quotes kept: for the count of a data class's slots, where a `(`,
+    /// `)`, `<` or `//` in a text must not move a boundary. Raw strings and nested
+    /// block comments included; a `${...}` in a string is blanked with it, a string
+    /// inside it too. Its own reader, not `strip_comments`: that one is meant to be
+    /// too strict for the other guards.
+    fn blank_texts(s: &str) -> String {
+        let c: Vec<char> = s.chars().collect();
+        let mut out = String::with_capacity(s.len());
+        let blank = |ch: char| if ch == '\n' { '\n' } else { ' ' };
+        let mut i = 0;
+        while i < c.len() {
+            let rest = &c[i..];
+            if rest.starts_with(&['/', '/']) {
+                while i < c.len() && c[i] != '\n' {
+                    out.push(' ');
+                    i += 1;
+                }
+            } else if rest.starts_with(&['/', '*']) {
+                let mut depth = 0;
+                while i < c.len() {
+                    if c[i..].starts_with(&['/', '*']) {
+                        depth += 1;
+                        out.push_str("  ");
+                        i += 2;
+                    } else if c[i..].starts_with(&['*', '/']) {
+                        depth -= 1;
+                        out.push_str("  ");
+                        i += 2;
+                        if depth == 0 {
+                            break;
+                        }
+                    } else {
+                        out.push(blank(c[i]));
+                        i += 1;
+                    }
+                }
+            } else if c[i] == '"' || c[i] == '\'' {
+                // The quotes that open and close it are kept, all between is blanked.
+                let (end, open, close) = text_end(&c, i);
+                for (k, &ch) in c.iter().enumerate().take(end).skip(i) {
+                    out.push(if k < i + open || k >= end - close { ch } else { blank(ch) });
+                }
+                i = end;
+            } else {
+                out.push(c[i]);
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// The end of the string or character that starts at `i`, one past its last
+    /// quote, with the number of quotes that open and that close it (0 when a line
+    /// or the source ends first). A `${...}` inside a string is part of it, strings
+    /// inside that too. A raw string may end in more quotes than three: the last
+    /// three close it.
+    fn text_end(c: &[char], i: usize) -> (usize, usize, usize) {
+        if c[i..].starts_with(&['"', '"', '"']) {
+            let mut j = i + 3;
+            while j < c.len() && !c[j..].starts_with(&['"', '"', '"']) {
+                j = if c[j..].starts_with(&['$', '{']) { template_end(c, j + 2) } else { j + 1 };
+            }
+            if j >= c.len() {
+                return (c.len(), 3, 0);
+            }
+            while j + 3 < c.len() && c[j + 3] == '"' {
+                j += 1;
+            }
+            return (j + 3, 3, 3);
+        }
+        let q = c[i];
+        let mut j = i + 1;
+        while j < c.len() && c[j] != q && c[j] != '\n' {
+            j = if c[j] == '\\' {
+                j + 2
+            } else if q == '"' && c[j..].starts_with(&['$', '{']) {
+                template_end(c, j + 2)
+            } else {
+                j + 1
+            };
+        }
+        if j < c.len() && c[j] == q { (j + 1, 1, 1) } else { (j.min(c.len()), 1, 0) }
+    }
+
+    /// One past the `}` that closes a template whose `${` ends just before `j`.
+    fn template_end(c: &[char], mut j: usize) -> usize {
+        let mut depth = 1;
+        while j < c.len() {
+            match c[j] {
+                '"' | '\'' => j = text_end(c, j).0,
+                '{' => {
+                    depth += 1;
+                    j += 1;
+                }
+                '}' => {
+                    depth -= 1;
+                    j += 1;
+                    if depth == 0 {
+                        return j;
+                    }
+                }
+                _ => j += 1,
+            }
+        }
+        j
+    }
+
+    /// The argument slots of a data class's generated calls, as dex counts them.
+    ///
+    /// Kotlin gives a data class with defaults a second constructor, and every data
+    /// class a `copy$default`. Both are called with the receiver, every field (a
+    /// `Long`, `Double` or `ULong` takes two slots, a nullable one is boxed and takes
+    /// one), one mask word per 32 fields and a marker. A call with more than 255
+    /// slots cannot be written in dex: the compiler wraps the count without a word,
+    /// and Android refuses the whole class at start. `SdrUiState` passed it with two
+    /// fields more, and the app did not start any more.
+    ///
+    /// An early warning from the source, with known limits, all on the low side: a
+    /// value class around a `Long` or a typealias of one counts one slot; a `<`
+    /// directly after a name or a digit (`x<y`, `1<2`) reads as a type argument; an
+    /// annotation before a type (`@Ann Long`) and a name in backticks are not read.
+    /// What decides is the check of the built APK, every method and every call, after
+    /// the app is built.
+    fn generated_call_slots(fields: &str) -> (usize, usize) {
+        let fields = blank_texts(fields);
+        let mut parts = Vec::new();
+        // The open brackets; a `>` closes only a `<` that opened a type argument.
+        let mut open: Vec<char> = Vec::new();
+        let mut cur = String::new();
+        let mut prev = ' ';
+        for c in fields.chars() {
+            match c {
+                '(' | '[' | '{' => open.push(c),
+                // A type argument follows a name directly: `Map<`, not `a < b`.
+                '<' if prev.is_alphanumeric() || prev == '_' || prev == '?' => open.push(c),
+                ')' | ']' | '}' => {
+                    open.pop();
+                }
+                '>' if prev != '-' && open.last() == Some(&'<') => {
+                    open.pop();
+                }
+                ',' if open.is_empty() => {
+                    parts.push(std::mem::take(&mut cur));
+                    prev = c;
+                    continue;
+                }
+                _ => {}
+            }
+            cur.push(c);
+            prev = c;
+        }
+        parts.push(cur);
+        let (mut n, mut slots) = (0usize, 0usize);
+        for p in parts {
+            let p = squeeze(&p);
+            let Some(at) = p.find("val ").or_else(|| p.find("var ")) else { continue };
+            let Some(colon) = p[at..].find(':') else { continue };
+            let ty = p[at + colon + 1..].trim_start();
+            let name: String = ty.chars().take_while(|c| c.is_alphanumeric() || *c == '.' || *c == '_').collect();
+            let nullable = ty[name.len()..].trim_start().starts_with('?');
+            let base = name.rsplit('.').next().unwrap_or("");
+            n += 1;
+            slots += if !nullable && matches!(base, "Long" | "Double" | "ULong") { 2 } else { 1 };
+        }
+        (n, 1 + slots + n.div_ceil(32) + 1)
+    }
+
+    /// The generated binding of the bridge: its record is written by uniffi from the
+    /// UDL and cannot be split by hand, so it may go up to the limit itself.
+    const BINDING: &str = "android/app/src/main/java/uniffi/sdr_remote/sdr_remote.kt";
+
+    /// The most slots a data class in `file` may need: 255 for the generated binding,
+    /// 240 for the app's own, so the next field does not refuse the app at start.
+    /// By the file, not by the name: a class of the app called `Bridge...` is ours.
+    fn slot_limit(file: &Path) -> usize {
+        if file == Path::new(BINDING) { 255 } else { 240 }
+    }
+
+    /// Every data class in a source text, with its slots.
+    fn data_classes_in(src: &str) -> Vec<(String, usize)> {
+        let s = blank_texts(src);
+        let mut out = Vec::new();
+        let mut rest = s.as_str();
+        while let Some(at) = rest.find("data") {
+            let before = s.len() - rest.len() + at;
+            rest = &rest[at + "data".len()..];
+            let word_start = before == 0 || !s[..before].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_');
+            let gap = rest.len() - rest.trim_start().len();
+            if !word_start || gap == 0 || !rest.trim_start().starts_with("class") {
+                continue;
+            }
+            rest = &rest.trim_start()["class".len()..];
+            if !rest.starts_with(char::is_whitespace) {
+                continue;
+            }
+            rest = rest.trim_start();
+            let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+            let Some(open) = rest.find('(') else { break };
+            let body = &rest[open + 1..];
+            let mut depth = 0i32;
+            let mut end = body.len();
+            for (i, c) in body.char_indices() {
+                match c {
+                    '(' => depth += 1,
+                    ')' if depth == 0 => {
+                        end = i;
+                        break;
+                    }
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+            }
+            out.push((name, generated_call_slots(&body[..end]).1));
+            rest = &body[end..];
+        }
+        out
+    }
+
+    /// Every data class of the app and of the generated binding: file, name, slots.
+    fn data_class_slots() -> Vec<(PathBuf, String, usize)> {
+        let mut files = all_kotlin();
+        files.push(PathBuf::from(BINDING));
+        let mut out = Vec::new();
+        for f in files {
+            let src = std::fs::read_to_string(&f).expect("kotlin source");
+            for (name, slots) in data_classes_in(&src) {
+                out.push((f.clone(), name, slots));
+            }
+        }
+        out
+    }
+
+    /// What the guard says about one class: `None` when it fits its file's limit.
+    fn slot_refusal(file: &Path, name: &str, slots: usize) -> Option<String> {
+        let max = slot_limit(file);
+        (slots > max).then(|| format!("data class {name} ({}) needs {slots} argument slots in a call, more than {max}; dex allows 255, and above it Android refuses the class at start. Move a group of fields into a class of its own, as YaesuUiState", file.display()))
+    }
+
+    /// A data class stays below the 255 slots dex allows a call, so the next field
+    /// does not refuse the app at start. Ours keep a margin of fifteen; the generated
+    /// record of the bridge must stay below the limit itself. An early warning: the
+    /// built APK is checked call by call.
+    #[test]
+    fn a_data_class_stays_below_the_slots_of_a_call() {
+        let all = data_class_slots();
+        let ui = all.iter().find(|(_, n, _)| n == "SdrUiState").expect("SdrUiState is read");
+        assert!(ui.2 > 100, "the count reads the real class: {ui:?}");
+        let bridge = all.iter().find(|(_, n, _)| n == "BridgeRadioState").expect("the generated binding is read");
+        assert_eq!(bridge.0, Path::new(BINDING), "BridgeRadioState comes from the binding");
+        for (file, name, slots) in &all {
+            if let Some(why) = slot_refusal(file, name, *slots) {
+                panic!("{why}");
+            }
+        }
+    }
+
+    /// The limit hangs on the file: 240 for the app's own classes whatever their
+    /// name, 255 for the binding.
+    #[test]
+    fn the_limit_of_a_class_is_that_of_its_file() {
+        let app = Path::new("android/app/src/main/java/com/sdrremote/SdrUiState.kt");
+        let binding = Path::new(BINDING);
+        assert_eq!(slot_refusal(app, "SdrUiState", 240), None);
+        assert!(slot_refusal(app, "SdrUiState", 241).is_some());
+        assert!(slot_refusal(app, "BridgeLookalike", 241).is_some(), "a name does not buy the bridge's limit");
+        assert_eq!(slot_refusal(binding, "BridgeRadioState", 255), None);
+        assert!(slot_refusal(binding, "BridgeRadioState", 256).is_some());
+    }
+
+    /// The count itself, on the two cases that broke and the ones it must tell apart.
+    #[test]
+    fn the_slots_of_a_call_are_counted_as_dex_counts_them() {
+        assert_eq!(generated_call_slots("val f: (Int, Int) -> Unit = { _, _ -> }, val m: Map<String, Long> = emptyMap(), val l: Long = 0"), (3, 1 + 4 + 1 + 1));
+        assert_eq!(generated_call_slots("val a: Int, val b: Long = 0, val c: Long? = null"), (3, 1 + 4 + 1 + 1));
+        assert_eq!(generated_call_slots("val a: Double, val b: ULong, val c: UInt = 0u"), (3, 1 + 5 + 1 + 1));
+        assert_eq!(generated_call_slots("val c: Long ? = null, val d: Long = 0"), (2, 1 + 3 + 1 + 1));
+        let many: Vec<String> = (0..33).map(|i| format!("val f{i}: Int = 0")).collect();
+        assert_eq!(generated_call_slots(&many.join(",\n")), (33, 1 + 33 + 2 + 1));
+        // The state of 2.14.4-dev build 88: 215 narrow and 16 wide fields, the 257
+        // slots dexdump showed for the call.
+        let fields = |narrow: usize, wide: usize| {
+            let mut v: Vec<String> = (0..narrow).map(|i| format!("val i{i}: Int = 0")).collect();
+            v.extend((0..wide).map(|i| format!("val l{i}: Long = 0")));
+            v.join(",")
+        };
+        assert_eq!(generated_call_slots(&fields(215, 16)), (231, 257));
+        assert_eq!(generated_call_slots(&fields(216, 15)), (231, 256));
+        assert_eq!(generated_call_slots(&fields(217, 14)), (231, 255));
+    }
+
+    /// The forms that once moved the count downwards, the dangerous side: a
+    /// comparison read as a type argument, a bracket or comment marker in a text, a
+    /// `)` in a text that cut the class short, and `data` and `class` apart.
+    #[test]
+    fn a_text_or_a_comparison_does_not_move_the_count() {
+        assert_eq!(generated_call_slots("val a: Boolean = 1 < 2, val b: Long = 0, val c: Int = 0"), (3, 1 + 4 + 1 + 1));
+        assert_eq!(generated_call_slots("val a: Boolean = x<y, val b: Int = 0").0, 1, "a comparison without spaces reads as a type argument: the known limit of an early warning");
+        assert_eq!(generated_call_slots("val a: Boolean = 3 > 2, val b: Long = 0"), (2, 1 + 3 + 1 + 1));
+        assert_eq!(generated_call_slots("val s: String = \"(\", val l: Long = 0"), (2, 1 + 3 + 1 + 1));
+        assert_eq!(generated_call_slots("val s: String = \"a // b\", val l: Long = 0"), (2, 1 + 3 + 1 + 1));
+        assert_eq!(generated_call_slots("val s: String = \"\"\"x, \"(\" <\"\"\", val l: Long = 0"), (2, 1 + 3 + 1 + 1));
+        assert_eq!(generated_call_slots("val c: Char = '(', val d: Char = '\\'', val l: Long = 0"), (3, 1 + 4 + 1 + 1));
+        assert_eq!(generated_call_slots("val a: Int = 0, /* val x: Long, ( */ val l: Long = 0"), (2, 1 + 3 + 1 + 1));
+        // A text inside a template, a comment inside a comment, a raw string that ends in
+        // a quote, and a `>` that is a comparison before a block with a local `val`.
+        let six = |c: &str| assert_eq!(data_classes_in(c), vec![("A".to_string(), 1 + 3 + 1 + 1)], "{c}");
+        six("data class A(val a: String = \"${if (true) \")\" else \"\"}\", val l: Long = 0)");
+        six("data class A(val a: String = \"${m[\")\"]}(\", val l: Long = 0)");
+        six("data class A(val a: String = \"\"\"${f(\"\"\")\"\"\")}\"\"\", val l: Long = 0)");
+        assert_eq!(generated_call_slots("/* a /* b */ val x: Long, */ val a: Int = 0"), (1, 1 + 1 + 1 + 1));
+        assert_eq!(generated_call_slots("val s: String = \"\"\"a\"\"\"\", val l: Long = 0"), (2, 1 + 3 + 1 + 1));
+        assert_eq!(generated_call_slots("val a: Int = f(3 > 2, run { val shadow: Long = 2L; shadow.toInt() }), val l: Long = 0"), (2, 1 + 3 + 1 + 1));
+        let cut = "data class A(val s: String = \")\", val l: Long = 0, val m: Long = 0)";
+        assert_eq!(data_classes_in(cut), vec![("A".to_string(), 1 + 5 + 1 + 1)]);
+        let spaced = "data  class B(val l: Long = 0)\ndata\nclass C(val i: Int)\nmetadata class D(val i: Int)\nval s = \"data class E(val i: Int)\"";
+        assert_eq!(data_classes_in(spaced), vec![("B".to_string(), 1 + 2 + 1 + 1), ("C".to_string(), 1 + 1 + 1 + 1)]);
     }
 }

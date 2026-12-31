@@ -8,6 +8,58 @@
 
 use super::*;
 
+/// How long the start button waits for the stopped server before it is free anyway.
+pub(super) const STOPPING_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+// The waits of the ways out of the window, in one place; a test holds them to each other. Each way
+// ends in the process's end, which cuts off what the server's end has not done: putting the radios
+// back (`yaesu::PUT_BACK_WAIT`), with PC KEYING among it, must fit in what they wait.
+
+/// How long the restart waits for the server's thread, on the drawing thread.
+pub(super) const RESTART_SERVER_WAIT: std::time::Duration = std::time::Duration::from_millis(2500);
+
+/// How long the restart then waits for the radios' threads. With the two others under the ~5 s
+/// after which Windows calls the window not responding. The new process waits for this one to exit
+/// (`single_instance::PATIENCE`), and what a radio's thread still holds then goes with the process.
+pub(super) const RESTART_RADIO_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// The restart's last wait, for the OS to let go of the USB-HID and audio handles before the new
+/// process lists them. Empirically 500-800 ms is enough on Windows.
+pub(super) const RESTART_OS_RELEASE: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// How long closing the window waits for the server's thread.
+pub(super) const CLOSE_SERVER_WAIT: std::time::Duration = std::time::Duration::from_millis(4000);
+
+/// Waits while `going()` counts something, at most `wait`; what it counts at the end.
+pub(super) fn wait_while(going: impl Fn() -> usize, wait: std::time::Duration) -> usize {
+    let until = std::time::Instant::now() + wait;
+    while going() > 0 && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    going()
+}
+
+/// What is left of the server that was stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OldServer {
+    /// Nothing going: start.
+    Gone,
+    /// Still going, within `STOPPING_WAIT`: the start waits, and says so.
+    Stopping,
+    /// Still going after it (or nothing says since when): the start is free, and says what it may cost.
+    Late,
+}
+
+/// `server_going`: the old server's thread still runs; `radios`: how many radios' threads run;
+/// `since`: when it was stopped.
+pub(super) fn old_server(server_going: bool, radios: usize, since: Option<std::time::Instant>, now: std::time::Instant) -> OldServer {
+    match since {
+        _ if !server_going && radios == 0 => OldServer::Gone,
+        Some(at) if now.saturating_duration_since(at) < STOPPING_WAIT => OldServer::Stopping,
+        _ => OldServer::Late,
+    }
+}
+
 impl ServerApp {
     /// Stop the server and wait until its thread has finished - at most
     /// `wait`. The end of the server is where the PTT is released and each
@@ -19,12 +71,32 @@ impl ServerApp {
             let _ = tx.send(true);
         }
         let Some(handle) = self.server_thread.take() else { return };
-        let until = std::time::Instant::now() + wait;
-        while !handle.is_finished() && std::time::Instant::now() < until {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        if !handle.is_finished() {
+        if wait_while(|| usize::from(!handle.is_finished()), wait) > 0 {
             log::warn!("the server did not finish within {} ms; exiting anyway", wait.as_millis());
+        }
+    }
+
+    /// The server the Settings button stopped, as the start button sees it: its thread or a radio's
+    /// thread still going (they hold the ports and the sound cards the new one opens).
+    pub(super) fn old_server(&mut self) -> OldServer {
+        let server_going = self.server_thread.as_ref().is_some_and(|h| !h.is_finished());
+        let old = old_server(server_going, crate::yaesu::radio_threads_running(), self.stopping_since, std::time::Instant::now());
+        if old == OldServer::Late && !self.stopping_given_free {
+            self.stopping_given_free = true;
+            log::warn!(
+                "the stopped server is still going after {} s (its thread, or {} radio thread(s)); the start is free again, and a radio may miss its port or sound card at first",
+                STOPPING_WAIT.as_secs(),
+                crate::yaesu::radio_threads_running()
+            );
+        }
+        old
+    }
+
+    /// Before a restart: waits until no radio's thread runs any more, at most `wait`.
+    pub(super) fn wait_for_the_radios(&self, wait: std::time::Duration) {
+        let left = wait_while(crate::yaesu::radio_threads_running, wait);
+        if left > 0 {
+            log::warn!("{left} radio thread(s) still going after {:.1} s; restarting anyway, and a radio may miss its port, its sound card or being put back", wait.as_secs_f32());
         }
     }
 
@@ -105,6 +177,8 @@ impl ServerApp {
             amplitec_labels: self.amplitec_labels.clone(),
             amplitec_max_w: self.amplitec_max_w,
             amplitec_tx_blocked: self.amplitec_tx_blocked,
+            amplitec_b_radio: self.amplitec_b_radio,
+            amplitec_tune_watts: self.amplitec_tune_watts,
             show_amplitec_window: self.show_amplitec_window,
             show_tuner_window: self.show_tuner_window,
             spe_port: if spe_port_str.is_empty() { None } else { Some(spe_port_str.clone()) },
@@ -481,4 +555,99 @@ impl ServerApp {
         self.mode = Mode::Running;
     }
 
+}
+
+#[cfg(test)]
+mod old_server_tests {
+    use super::{old_server, wait_while, OldServer, CLOSE_SERVER_WAIT, RESTART_OS_RELEASE, RESTART_RADIO_WAIT, RESTART_SERVER_WAIT, STOPPING_WAIT};
+    use std::time::{Duration, Instant};
+
+    /// The start waits while the stopped server still goes, at most `STOPPING_WAIT`, and not when it is
+    /// gone; the Settings button says since when, and the start button asks it. Twice.
+    #[test]
+    fn the_start_waits_for_the_stopped_server() {
+        let now = Instant::now();
+        for pass in 0..2 {
+            let since = now - Duration::from_millis(100 * pass);
+            assert_eq!(old_server(false, 0, Some(since), now), OldServer::Gone, "pass {pass}: gone, start");
+            assert_eq!(old_server(false, 0, None, now), OldServer::Gone, "pass {pass}: nothing stopped, start");
+            for (server, radios, what) in [(true, 0, "its thread"), (false, 1, "a radio's thread"), (true, 2, "both")] {
+                assert_eq!(old_server(server, radios, Some(since), now), OldServer::Stopping, "pass {pass}: {what} still going, the start waits");
+                assert_eq!(old_server(server, radios, Some(now - STOPPING_WAIT), now), OldServer::Late, "pass {pass}: {what}, and not longer than the wait");
+                assert_eq!(old_server(server, radios, None, now), OldServer::Late, "pass {pass}: {what}, and nothing says since when: free");
+            }
+        }
+        use sdr_remote_core::source_text::{production_code, without_line_comments};
+        let ui = without_line_comments(&production_code(include_str!("update.rs")));
+        assert_eq!(ui.matches("self.stopping_since = Some(std::time::Instant::now());\n                        self.stopping_given_free = false;").count(), 1, "the Settings button says since when, and warns again");
+        assert_eq!(ui.matches("let old = self.old_server();").count(), 1, "the start button asks");
+        assert_eq!(ui.matches("let may_start = refusal.is_none() && old != super::startup::OldServer::Stopping;").count(), 1, "and waits");
+        assert_eq!(ui.matches("ui.add_enabled(may_start, egui::Button::new(rust_i18n::t!(\"srv_save_start\")").count(), 1, "and the button is the one that waits");
+        assert_eq!(ui.matches("self.start_server()").count(), 2, "the start button, and the autostart (no server stopped before it)");
+        let start = without_line_comments(&production_code(include_str!("startup.rs")));
+        assert_eq!(start.matches("let server_going = self.server_thread.as_ref().is_some_and(|h| !h.is_finished());").count(), 1, "the server's thread counts");
+        assert_eq!(start.matches("old_server(server_going, crate::yaesu::radio_threads_running(), self.stopping_since,").count(), 1, "and the radios' threads");
+        // The restart waits for the radios too, and the probe by itself does not open a port they hold.
+        assert_eq!(ui.matches("self.wait_for_the_radios(super::startup::RESTART_RADIO_WAIT);").count(), 1, "the restart waits for the radios");
+        assert_eq!(start.matches("let left = wait_while(crate::yaesu::radio_threads_running, wait);").count(), 1, "by their count");
+        let restart = &ui[ui.find("if auto_restart_requested() {").expect("the restart")..];
+        assert!(restart.find("self.wait_for_the_radios(").unwrap() < restart.find("spawn_replacement_and_exit();").unwrap(), "before the new process");
+        assert_eq!(ui.matches("&& self.old_server() != super::startup::OldServer::Stopping {\n            self.start_model_probe(slot);").count(), 1, "the probe waits for the stopped server");
+    }
+
+    /// The waits of the ways out: the restart's under the ~5 s after which Windows calls the window not
+    /// responding, and both long enough for the radios to be put back, with a second to spare for the
+    /// rest of the server's end. Each way uses its own.
+    #[test]
+    fn the_ways_out_wait_for_the_radios_to_be_put_back() {
+        let spare = Duration::from_secs(1);
+        let put_back = crate::yaesu::PUT_BACK_WAIT;
+        assert!(RESTART_SERVER_WAIT + RESTART_RADIO_WAIT + RESTART_OS_RELEASE < Duration::from_secs(5), "the restart's window stays responding");
+        assert!(RESTART_SERVER_WAIT + RESTART_RADIO_WAIT >= put_back + spare, "the restart waits for the radios to be put back");
+        assert!(CLOSE_SERVER_WAIT >= put_back + spare, "closing the window waits for it too");
+        assert!(CLOSE_SERVER_WAIT < crate::single_instance::PATIENCE, "and a start right after it waits longer");
+        let latest = crate::exit_signal::EXIT_AT_THE_LATEST;
+        assert!(latest >= CLOSE_SERVER_WAIT + Duration::from_secs(5), "a stop from outside gives the window its wait first");
+        assert!(latest < Duration::from_secs(90), "and ends before systemd ends the unit itself");
+        use sdr_remote_core::source_text::{production_code, without_line_comments};
+        let ui = without_line_comments(&production_code(include_str!("update.rs")));
+        let restart = &ui[ui.find("if auto_restart_requested() {").expect("the restart")..];
+        let restart = &restart[..restart.find("spawn_replacement_and_exit();").expect("its end")];
+        for (name, what) in [("RESTART_SERVER_WAIT", "the server"), ("RESTART_RADIO_WAIT", "the radios"), ("RESTART_OS_RELEASE", "the OS")] {
+            assert_eq!(restart.matches(&format!("(super::startup::{name})")).count(), 1, "the restart waits for {what} by its own");
+        }
+        assert!(!restart.contains("from_millis(") && !restart.contains("from_secs("), "and by no other number");
+        // The radios are waited for after the hardware is dropped: before, their threads still run.
+        let radios = restart.find("self.wait_for_the_radios(").expect("the wait for the radios");
+        assert!(restart.rfind("= None;").is_some_and(|last| last < radios), "the radios waited for after every drop");
+        // Both radios hang on the status panel's state (main.rs puts both in it); that drop lets go of them.
+        assert!(restart.contains("self.status_panel_state = None;"), "the drop that lets go of both radios");
+        assert!(restart.contains("self.yaesu = None;"), "and of the first's own field");
+        let close = without_line_comments(&production_code(include_str!("mod.rs")));
+        let close = &close[close.find("impl Drop for ServerApp").expect("closing the window")..];
+        assert_eq!(close.matches("self.stop_server_and_wait(startup::CLOSE_SERVER_WAIT);").count(), 1, "closing the window by its own");
+        assert_eq!(ui.matches("stop_server_and_wait(").count() + close.matches("stop_server_and_wait(").count(), 2, "and there are two ways");
+        let start = without_line_comments(&production_code(include_str!("startup.rs")));
+        assert_eq!(start.matches("if wait_while(|| usize::from(!handle.is_finished()), wait) > 0 {").count(), 1, "the server's thread waited for by the tested wait");
+    }
+
+    /// The wait for the radios: none going, at once; one that stays, until the limit and it says so;
+    /// one that ends, until then. Twice.
+    #[test]
+    fn the_restart_waits_while_a_radio_goes() {
+        use std::cell::Cell;
+        let wait = Duration::from_millis(200);
+        for pass in 0..2 {
+            let at = Instant::now();
+            assert_eq!(wait_while(|| 0, wait), 0, "pass {pass}: none going");
+            assert!(at.elapsed() < Duration::from_millis(100), "pass {pass}: at once");
+            let at = Instant::now();
+            assert_eq!(wait_while(|| 1, wait), 1, "pass {pass}: one that stays, still there");
+            assert!(at.elapsed() >= wait && at.elapsed() < wait * 4, "pass {pass}: until the limit");
+            let asked = Cell::new(0);
+            let at = Instant::now();
+            assert_eq!(wait_while(|| { asked.set(asked.get() + 1); usize::from(asked.get() < 4) }, Duration::from_secs(5)), 0, "pass {pass}: one that ends");
+            assert!(at.elapsed() < Duration::from_secs(1), "pass {pass}: until it ended");
+        }
+    }
 }

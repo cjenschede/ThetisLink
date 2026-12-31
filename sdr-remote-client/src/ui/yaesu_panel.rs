@@ -9,6 +9,12 @@
 use super::*;
 use sdr_remote_logic::eq;
 
+/// The Yaesu mode buttons, code and name, in the order of the panel; a panel key steps through
+/// them (`Radio1ModeCycle`, `Radio2ModeCycle`).
+pub(super) const YAESU_MODE_BUTTONS: [(u8, &str); 8] = sdr_remote_surface::MODES;
+
+pub(super) use sdr_remote_logic::radio_names::{yaesu_agc_name, yaesu_atu_available, yaesu_ipo_name, RadioNames};
+
 impl SdrRemoteApp {
     /// Shared DSP/function control block for a Yaesu radio slot (used by both slot 0
     /// and slot 1 so styling stays identical - single shared renderer, no per-window drift).
@@ -26,22 +32,12 @@ impl SdrRemoteApp {
         }
     }
 
-    /// Band/mode availability of Yaesu controls (FT-991A/FTX-1), per slot:
-    /// - `hf_6m`: IPO/ATT and the internal ATU only exist on HF+6m (<54 MHz); on
-    ///   2m/70cm the radio has no menu option for them (tester report: button snaps
-    ///   back after ~1 s). Grey out outside HF+6m.
-    /// - `is_fm`: NB/DNF/Notch/Contour + ATU are not usable in FM on the 991A
-    ///   (NAR/AGC/DNR do work in FM according to the 991A OM).
-    /// yaesu_mode encoding: 5 = FM (see render_yaesu_popout mode_label).
-    pub(super) fn yaesu_band_mode(&self, slot: u8) -> (bool, bool) {
-        let (freq, mode) = if slot == 0 {
-            (self.yaesu_freq_a, self.yaesu_mode)
-        } else {
-            (self.yaesu2_freq_a, self.yaesu2_mode)
-        };
-        // freq >= 1: on connect (freq still 0) don't enable HF-only buttons before the
-        // band is known (parity with Android). is_fm = FM family (5=FM, 12=C4FM).
-        (freq >= 1 && freq < 54_000_000, matches!(mode, 5 | 12))
+    /// Turns a Yaesu switch (YaesuCtrl `bit`) over, as its button; it flips at once, the poll
+    /// confirms. The panel buttons and the panel keys both come here.
+    pub(super) fn yaesu_switch(&mut self, slot: u8, bit: u8) {
+        let on = self.yaesu_switches(slot).0 & (1 << bit) != 0;
+        let _ = self.cmd_tx.send(Command::SetYaesuControl(slot, bit, if on { 0 } else { 1 }));
+        self.yaesu_toggle_flip(slot, bit as u32);
     }
 
     pub(super) fn render_yaesu_dsp_block(&mut self, ui: &mut egui::Ui, slot: u8, toggles: u32, levels: [u8; 16]) {
@@ -60,42 +56,42 @@ impl SdrRemoteApp {
             ui.label("DSP:");
             let att_on = toggles & (1 << 0) != 0; // YaesuCtrl::RfAtt (HF+6m only)
             if ui.add_enabled(hf_6m, toggle_btn("ATT", att_on)).clicked() {
-                let _ = self.cmd_tx.send(Command::SetYaesuControl(slot, 0, if att_on { 0 } else { 1 }));
-                self.yaesu_toggle_flip(slot, 0);
+                self.yaesu_switch(slot, 0);
             }
             let bi_on = toggles & (1 << 1) != 0; // YaesuCtrl::BreakIn (CW-only)
             if ui.add_enabled(is_cw, toggle_btn("BK-IN", bi_on)).clicked() {
-                let _ = self.cmd_tx.send(Command::SetYaesuControl(slot, 1, if bi_on { 0 } else { 1 }));
-                self.yaesu_toggle_flip(slot, 1);
+                self.yaesu_switch(slot, 1);
             }
             let nar_on = toggles & (1 << 2) != 0; // YaesuCtrl::Narrow
             if ui.add(toggle_btn("NAR", nar_on)).clicked() {
-                let _ = self.cmd_tx.send(Command::SetYaesuControl(slot, 2, if nar_on { 0 } else { 1 }));
-                self.yaesu_toggle_flip(slot, 2);
+                self.yaesu_switch(slot, 2);
             }
             let dnf_on = toggles & (1 << 3) != 0; // YaesuCtrl::AutoNotch (DNF; not in FM)
             if ui.add_enabled(!is_fm, toggle_btn("DNF", dnf_on)).clicked() {
-                let _ = self.cmd_tx.send(Command::SetYaesuControl(slot, 3, if dnf_on { 0 } else { 1 }));
-                self.yaesu_toggle_flip(slot, 3);
+                self.yaesu_switch(slot, 3);
             }
             // AGC cycle (multi-state) - YaesuCtrl::Agc index 6. No blue: there is always
             // one setting active; the label shows the setting. Hardware-verified:
             // 1=FAST/2=MID/3=SLOW/4=AUTO on both radios (AUTO reads back as 4/5/6,
             // normalized to 4 by the server). OFF (0) deliberately omitted (remote risky).
             let agc = levels[6];
-            let agc_lbl = match agc { 1 => "FAST", 2 => "MID", 3 => "SLOW", 4 => "AUTO", _ => "AUTO" };
-            // Cycle FAST->MID->SLOW->AUTO->FAST; unknown/0 setting starts at FAST.
-            let next_agc: u16 = if (1..4).contains(&agc) { (agc + 1) as u16 } else { 1 };
-            if ui.add(egui::Button::new(RichText::new(format!("AGC:{}", agc_lbl)).size(11.0))
+            let agc_lbl = yaesu_agc_name(agc);
+            // FAST->MID->SLOW->AUTO->FAST, unknown/0 starts at FAST: the panel key's own step
+            // (`step_cycle`), so a click here and a key there step from the same value.
+            // Off without the radio, as the key does nothing then.
+            let here = self.yaesu_connected_slot(slot);
+            if ui.add_enabled(here, egui::Button::new(RichText::new(format!("AGC:{}", agc_lbl)).size(11.0))
                 .min_size(egui::vec2(74.0, 20.0))).clicked() {
-                let _ = self.cmd_tx.send(Command::SetYaesuControl(slot, 6, next_agc));
+                let f = sdr_remote_logic::radio_function::yaesu_cycle_key(slot, true);
+                sdr_remote_logic::radio_function::step_cycle(self, f, 1, false);
             }
             // Pre-amp/IPO cycle (HF) - YaesuCtrl::PreAmp index 7. Label shows the setting.
             let ipo = levels[7];
-            let ipo_lbl = match ipo { 0 => "IPO", 1 => "AMP1", _ => "AMP2" };
-            if ui.add_enabled(hf_6m, egui::Button::new(RichText::new(ipo_lbl).size(11.0))
+            let ipo_lbl = yaesu_ipo_name(ipo);
+            if ui.add_enabled(here && hf_6m, egui::Button::new(RichText::new(ipo_lbl).size(11.0))
                 .min_size(egui::vec2(52.0, 20.0))).clicked() {
-                let _ = self.cmd_tx.send(Command::SetYaesuControl(slot, 7, ((ipo + 1) % 3) as u16));
+                let f = sdr_remote_logic::radio_function::yaesu_cycle_key(slot, false);
+                sdr_remote_logic::radio_function::step_cycle(self, f, 1, false);
             }
         });
     }
@@ -243,13 +239,11 @@ impl SdrRemoteApp {
             ui.label("Clar:");
             let rit_on = toggles & (1 << 21) != 0; // YaesuCtrl::RitOn
             if ui.add(toggle_btn("RIT", rit_on)).clicked() {
-                let _ = self.cmd_tx.send(Command::SetYaesuControl(slot, 21, if rit_on { 0 } else { 1 }));
-                self.yaesu_toggle_flip(slot, 21);
+                self.yaesu_switch(slot, 21);
             }
             let xit_on = toggles & (1 << 22) != 0; // YaesuCtrl::XitOn
             if ui.add(toggle_btn("XIT", xit_on)).clicked() {
-                let _ = self.cmd_tx.send(Command::SetYaesuControl(slot, 22, if xit_on { 0 } else { 1 }));
-                self.yaesu_toggle_flip(slot, 22);
+                self.yaesu_switch(slot, 22);
             }
             // Offset display (signed): orange only if RIT/XIT is ON and ≠0; otherwise
             // grey. The 991A can return a stored P3 offset while the clarifier
@@ -351,8 +345,8 @@ impl SdrRemoteApp {
             use sdr_remote_core::protocol::ControlId;
             let btn = |text: &str| egui::Button::new(RichText::new(text).size(11.0))
                 .min_size(egui::vec2(38.0, 20.0));
-            let mode_names = ["LSB","USB","CW-L","CW-U","FM","AM","DIG-U","DIG-L","RTTY","C4FM","DATA-FM","DATA-USB"];
-            let mode_codes: &[u8] = &[0, 1, 3, 4, 5, 6, 7, 9, 9, 5, 5, 7];
+            let mode_names: Vec<&str> = YAESU_MODE_BUTTONS.iter().map(|m| m.1).collect();
+            let mode_codes: Vec<u8> = YAESU_MODE_BUTTONS.iter().map(|m| m.0).collect();
 
             // Mode buttons
             ui.horizontal(|ui| {
@@ -362,8 +356,9 @@ impl SdrRemoteApp {
                         egui::Button::new(RichText::new(name).size(11.0).color(Color32::WHITE))
                             .fill(Color32::from_rgb(0, 90, 200))
                     } else { btn(name) };
-                    if ui.add(mb).clicked() {
-                        let _ = self.cmd_tx.send(Command::SetYaesuMode(mode_codes[i]));
+                    // Off without the radio, as the AGC button and the panel key.
+                    if ui.add_enabled(self.yaesu_connected, mb).clicked() {
+                        sdr_remote_logic::radio_function::RadioHost::select_yaesu_mode(self, 0, mode_codes[i]);
                     }
                 }
             });
@@ -410,7 +405,7 @@ impl SdrRemoteApp {
                 // Internal ATU: momentary Tune (band-gated: HF+6m, <54 MHz) + on/off toggle
                 // that shows the real radio state (via AC; poll).
                 // ATU: HF+6m (<54 MHz) and not in FM (mode 5).
-                let atu_avail = self.yaesu_freq_a >= 1 && self.yaesu_freq_a < 54_000_000 && !matches!(self.yaesu_mode, 5 | 12);
+                let atu_avail = yaesu_atu_available(self.yaesu_freq_a, self.yaesu_mode);
                 let can_tune = self.yaesu_connected && atu_avail;
                 let tune_lbl = rust_i18n::t!("dev_tune").to_string();
                 let tune_btn = if self.yaesu_tuner_state == 2 {
@@ -588,6 +583,18 @@ impl SdrRemoteApp {
                 });
             },
         );
+    }
+
+    /// The types of the two radios as the server has them now: none for a slot it has no radio
+    /// for (it then sends the code of a 991A), before it has said so in this session, and for both
+    /// while they are of one type.
+    pub(super) fn radio_names(&self) -> RadioNames {
+        RadioNames::of_radios(self.radios_known, [self.yaesu_configured, self.yaesu2_configured], [self.yaesu_model_code(0), self.yaesu_model_code(1)])
+    }
+
+    /// A function's label with a Yaesu by its type (`radio_names`).
+    pub(super) fn radio_named(&self, label: &str) -> String {
+        self.radio_names().label(label)
     }
 
     /// Panel/window name for a radio slot.
@@ -1158,8 +1165,8 @@ impl SdrRemoteApp {
         {
             let btn = |text: &str| egui::Button::new(RichText::new(text).size(11.0))
                 .min_size(egui::vec2(38.0, 20.0));
-            let mode_names = ["LSB", "USB", "CW-L", "CW-U", "FM", "AM", "DIG-U", "DIG-L"];
-            let mode_codes: &[u8] = &[0, 1, 3, 4, 5, 6, 7, 9];
+            let mode_names: Vec<&str> = YAESU_MODE_BUTTONS.iter().map(|m| m.1).collect();
+            let mode_codes: Vec<u8> = YAESU_MODE_BUTTONS.iter().map(|m| m.0).collect();
             ui.horizontal_wrapped(|ui| {
                 ui.label(rust_i18n::t!("dev_mode").to_string());
                 for (i, &name) in mode_names.iter().enumerate() {
@@ -1167,8 +1174,9 @@ impl SdrRemoteApp {
                         egui::Button::new(RichText::new(name).size(11.0).color(Color32::WHITE))
                             .fill(Color32::from_rgb(0, 90, 200))
                     } else { btn(name) };
-                    if ui.add(mb).clicked() {
-                        let _ = self.cmd_tx.send(Command::SetYaesu2Mode(mode_codes[i]));
+                    // Off without the radio, as the AGC button and the panel key.
+                    if ui.add_enabled(self.yaesu2_connected, mb).clicked() {
+                        sdr_remote_logic::radio_function::RadioHost::select_yaesu_mode(self, 1, mode_codes[i]);
                     }
                 }
             });
@@ -1220,7 +1228,7 @@ impl SdrRemoteApp {
                 // Internal ATU (FTX-1): momentary Tune (band-gated <54 MHz) + on/off toggle
                 // with real state via AC; poll. Server sends AC003 for tune-start (FTX-1).
                 // ATU: HF+6m (<54 MHz) and not in FM (mode 5).
-                let atu_avail = self.yaesu2_freq_a >= 1 && self.yaesu2_freq_a < 54_000_000 && !matches!(self.yaesu2_mode, 5 | 12);
+                let atu_avail = yaesu_atu_available(self.yaesu2_freq_a, self.yaesu2_mode);
                 let can_tune = self.yaesu2_connected && atu_avail;
                 let tune_lbl = rust_i18n::t!("dev_tune").to_string();
                 let tune_btn = if self.yaesu2_tuner_state == 2 {
@@ -2200,7 +2208,7 @@ impl SdrRemoteApp {
                 if slot == 0 {
                     let slider = egui::Slider::new(&mut self.yaesu_volume, 0.001..=1.0)
                         .logarithmic(true)
-                        .custom_formatter(|v, _| format!("{:.0}%", v * 100.0));
+                        .custom_formatter(|v, _| super::radio_state::volume_text(v));
                     let resp = ui.add_sized([180.0, 16.0], slider);
                     let scrolled = super::helpers::slider_wheel(ui, &resp, &mut self.yaesu_volume, 0.001..=1.0, 0.02);
                     if resp.changed() || scrolled {
@@ -2209,7 +2217,7 @@ impl SdrRemoteApp {
                 } else {
                     let slider = egui::Slider::new(&mut self.yaesu2_volume, 0.001..=1.0)
                         .logarithmic(true)
-                        .custom_formatter(|v, _| format!("{:.0}%", v * 100.0));
+                        .custom_formatter(|v, _| super::radio_state::volume_text(v));
                     let resp = ui.add_sized([180.0, 16.0], slider);
                     let scrolled = super::helpers::slider_wheel(ui, &resp, &mut self.yaesu2_volume, 0.001..=1.0, 0.02);
                     if resp.changed() || scrolled {
@@ -2257,6 +2265,7 @@ impl SdrRemoteApp {
                     let popout_label = if self.yaesu_popout { rust_i18n::t!("dev_close_window").to_string() } else { rust_i18n::t!("dev_open_window").to_string() };
                     if ui.button(popout_label).clicked() {
                         self.yaesu_popout = !self.yaesu_popout;
+                        self.save_full_config();
                     }
                 }
             });

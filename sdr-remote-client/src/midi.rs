@@ -4,368 +4,8 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 use log::{info, warn};
+use sdr_remote_surface::RadioFunction;
 use midir::{MidiInput, MidiInputConnection, MidiInputPort, MidiOutput, MidiOutputConnection};
-
-// ── MIDI actions ──────────────────────────────────────────────────────
-
-/// All radio functions that can be mapped to a MIDI control.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MidiAction {
-    Ptt,
-    VfoATune,
-    VfoBTune,
-    Vrx1Tune,
-    Vrx2Tune,
-    Radio1Tune,
-    Radio2Tune,
-    MasterVolume,
-    VfoAVolume,
-    VfoBVolume,
-    Vrx1Volume,
-    Vrx2Volume,
-    TxGain,
-    Drive,
-    ModeCycle,
-    BandUp,
-    BandDown,
-    Rx2BandUp,
-    Rx2BandDown,
-    Radio1BandUp,
-    Radio1BandDown,
-    Radio2BandUp,
-    Radio2BandDown,
-    NrToggle,
-    AnfToggle,
-    Rx2Toggle,
-    VfoSwap,
-    PowerToggle,
-    MicAgcToggle,
-    FreqStepUp,
-    FreqStepDown,
-    SpectrumZoom,
-    SpectrumPan,
-    RefLevel,
-    WaterfallContrast,
-    Rx2SpectrumZoom,
-    Rx2SpectrumPan,
-    Rx2RefLevel,
-    Rx2WaterfallContrast,
-    FilterWiden,
-    FilterNarrow,
-    NrLevel,
-    // TCI controls (added v0.5.3+)
-    AgcMode,
-    AgcGain,
-    NbToggle,
-    ApfToggle,
-    VfoLock,
-    RitToggle,
-    RitOffset,
-    XitToggle,
-    XitOffset,
-    SqlToggle,
-    SqlLevel,
-    CwSpeed,
-    TuneToggle,
-    TuneDrive,
-    MuteAll,
-    Rx1Mute,
-    MonVolume,
-    RxBalance,
-    // Yaesu controls
-    YaesuVolume,
-    Radio2Volume,
-    YaesuRfGain,
-    YaesuMicGain,
-    YaesuPtt,
-    Radio2Ptt,
-}
-
-impl MidiAction {
-    pub fn label(&self) -> &'static str {
-        match self {
-            Self::Ptt => "RX1 PTT",
-            Self::VfoATune => "RX1 Frequency",
-            Self::VfoBTune => "RX2 Frequency",
-            Self::Vrx1Tune => "VRX1 Frequency",
-            Self::Vrx2Tune => "VRX2 Frequency",
-            Self::Radio1Tune => "Radio1 Frequency",
-            Self::Radio2Tune => "Radio2 Frequency",
-            Self::MasterVolume => "RX1 Master Volume",
-            Self::VfoAVolume => "RX1 Volume",
-            Self::VfoBVolume => "RX2 Volume",
-            Self::Vrx1Volume => "VRX1 Volume",
-            Self::Vrx2Volume => "VRX2 Volume",
-            Self::TxGain => "TX Gain",
-            Self::Drive => "Drive",
-            Self::ModeCycle => "Mode Cycle",
-            Self::BandUp => "RX1 Band Up",
-            Self::BandDown => "RX1 Band Down",
-            Self::Rx2BandUp => "RX2 Band Up",
-            Self::Rx2BandDown => "RX2 Band Down",
-            Self::Radio1BandUp => "Radio1 Band Up",
-            Self::Radio1BandDown => "Radio1 Band Down",
-            Self::Radio2BandUp => "Radio2 Band Up",
-            Self::Radio2BandDown => "Radio2 Band Down",
-            Self::NrToggle => "NR Toggle",
-            Self::AnfToggle => "ANF Toggle",
-            Self::Rx2Toggle => "RX2 Toggle",
-            Self::VfoSwap => "A ⇔ B Swap",
-            Self::PowerToggle => "Power Toggle",
-            Self::MicAgcToggle => "Mic AGC Toggle",
-            Self::FreqStepUp => "Freq Step Up",
-            Self::FreqStepDown => "Freq Step Down",
-            Self::SpectrumZoom => "Spectrum Zoom",
-            Self::SpectrumPan => "Spectrum Pan",
-            Self::RefLevel => "Ref Level",
-            Self::WaterfallContrast => "Waterfall Contrast",
-            Self::Rx2SpectrumZoom => "RX2 Spectrum Zoom",
-            Self::Rx2SpectrumPan => "RX2 Spectrum Pan",
-            Self::Rx2RefLevel => "RX2 Ref Level",
-            Self::Rx2WaterfallContrast => "RX2 Waterfall Contrast",
-            Self::FilterWiden => "Filter Widen",
-            Self::FilterNarrow => "Filter Narrow",
-            Self::NrLevel => "NR Level",
-            Self::AgcMode => "AGC Mode",
-            Self::AgcGain => "AGC Gain",
-            Self::NbToggle => "NB Toggle",
-            Self::ApfToggle => "APF Toggle",
-            Self::VfoLock => "VFO Lock",
-            Self::RitToggle => "RIT Toggle",
-            Self::RitOffset => "RIT Offset",
-            Self::XitToggle => "XIT Toggle",
-            Self::XitOffset => "XIT Offset",
-            Self::SqlToggle => "SQL Toggle",
-            Self::SqlLevel => "SQL Level",
-            Self::CwSpeed => "CW Speed",
-            Self::TuneToggle => "Tune Toggle",
-            Self::TuneDrive => "Tune Drive",
-            Self::MuteAll => "Mute All",
-            Self::Rx1Mute => "RX1 Mute",
-            Self::MonVolume => "Monitor Volume",
-            Self::RxBalance => "RX Balance",
-            Self::YaesuVolume => "Radio1 Volume",
-            Self::Radio2Volume => "Radio2 Volume",
-            Self::YaesuRfGain => "Radio1 RF Gain",
-            Self::YaesuMicGain => "Radio1 Mic Gain",
-            Self::YaesuPtt => "Radio1 PTT",
-            Self::Radio2Ptt => "Radio2 PTT",
-        }
-    }
-
-    pub fn config_key(&self) -> &'static str {
-        match self {
-            Self::Ptt => "ptt",
-            Self::VfoATune => "vfo_a_tune",
-            Self::VfoBTune => "vfo_b_tune",
-            Self::Vrx1Tune => "vrx1_frequency",
-            Self::Vrx2Tune => "vrx2_frequency",
-            Self::Radio1Tune => "radio1_frequency",
-            Self::Radio2Tune => "radio2_frequency",
-            Self::MasterVolume => "master_volume",
-            Self::VfoAVolume => "vfo_a_volume",
-            Self::VfoBVolume => "vfo_b_volume",
-            Self::Vrx1Volume => "vrx1_volume",
-            Self::Vrx2Volume => "vrx2_volume",
-            Self::TxGain => "tx_gain",
-            Self::Drive => "drive",
-            Self::ModeCycle => "mode_cycle",
-            Self::BandUp => "band_up",
-            Self::BandDown => "band_down",
-            Self::Rx2BandUp => "rx2_band_up",
-            Self::Rx2BandDown => "rx2_band_down",
-            Self::Radio1BandUp => "radio1_band_up",
-            Self::Radio1BandDown => "radio1_band_down",
-            Self::Radio2BandUp => "radio2_band_up",
-            Self::Radio2BandDown => "radio2_band_down",
-            Self::NrToggle => "nr_toggle",
-            Self::AnfToggle => "anf_toggle",
-            Self::Rx2Toggle => "rx2_toggle",
-            Self::VfoSwap => "vfo_swap",
-            Self::PowerToggle => "power_toggle",
-            Self::MicAgcToggle => "mic_agc_toggle",
-            Self::FreqStepUp => "freq_step_up",
-            Self::FreqStepDown => "freq_step_down",
-            Self::SpectrumZoom => "spectrum_zoom",
-            Self::SpectrumPan => "spectrum_pan",
-            Self::RefLevel => "ref_level",
-            Self::WaterfallContrast => "waterfall_contrast",
-            Self::Rx2SpectrumZoom => "rx2_spectrum_zoom",
-            Self::Rx2SpectrumPan => "rx2_spectrum_pan",
-            Self::Rx2RefLevel => "rx2_ref_level",
-            Self::Rx2WaterfallContrast => "rx2_waterfall_contrast",
-            Self::FilterWiden => "filter_widen",
-            Self::FilterNarrow => "filter_narrow",
-            Self::NrLevel => "nr_level",
-            Self::AgcMode => "agc_mode",
-            Self::AgcGain => "agc_gain",
-            Self::NbToggle => "nb_toggle",
-            Self::ApfToggle => "apf_toggle",
-            Self::VfoLock => "vfo_lock",
-            Self::RitToggle => "rit_toggle",
-            Self::RitOffset => "rit_offset",
-            Self::XitToggle => "xit_toggle",
-            Self::XitOffset => "xit_offset",
-            Self::SqlToggle => "sql_toggle",
-            Self::SqlLevel => "sql_level",
-            Self::CwSpeed => "cw_speed",
-            Self::TuneToggle => "tune_toggle",
-            Self::TuneDrive => "tune_drive",
-            Self::MuteAll => "mute_all",
-            Self::Rx1Mute => "rx1_mute",
-            Self::MonVolume => "mon_volume",
-            Self::RxBalance => "rx_balance",
-            Self::YaesuVolume => "yaesu_volume",
-            Self::Radio2Volume => "radio2_volume",
-            Self::YaesuRfGain => "yaesu_rf_gain",
-            Self::YaesuMicGain => "yaesu_mic_gain",
-            Self::YaesuPtt => "yaesu_ptt",
-            Self::Radio2Ptt => "radio2_ptt",
-        }
-    }
-
-    pub fn from_config_key(key: &str) -> Option<Self> {
-        match key {
-            "ptt" => Some(Self::Ptt),
-            "vfo_a_tune" | "rx1_frequency" => Some(Self::VfoATune),
-            "vfo_b_tune" | "rx2_frequency" => Some(Self::VfoBTune),
-            "vrx1_frequency" => Some(Self::Vrx1Tune),
-            "vrx2_frequency" => Some(Self::Vrx2Tune),
-            "radio1_frequency" => Some(Self::Radio1Tune),
-            "radio2_frequency" => Some(Self::Radio2Tune),
-            "master_volume" => Some(Self::MasterVolume),
-            "vfo_a_volume" | "rx1_volume" => Some(Self::VfoAVolume),
-            "vfo_b_volume" | "rx2_volume" => Some(Self::VfoBVolume),
-            "vrx1_volume" => Some(Self::Vrx1Volume),
-            "vrx2_volume" => Some(Self::Vrx2Volume),
-            "tx_gain" => Some(Self::TxGain),
-            "drive" => Some(Self::Drive),
-            "mode_cycle" => Some(Self::ModeCycle),
-            "band_up" | "rx1_band_up" => Some(Self::BandUp),
-            "band_down" | "rx1_band_down" => Some(Self::BandDown),
-            "rx2_band_up" => Some(Self::Rx2BandUp),
-            "rx2_band_down" => Some(Self::Rx2BandDown),
-            "radio1_band_up" => Some(Self::Radio1BandUp),
-            "radio1_band_down" => Some(Self::Radio1BandDown),
-            "radio2_band_up" => Some(Self::Radio2BandUp),
-            "radio2_band_down" => Some(Self::Radio2BandDown),
-            "nr_toggle" => Some(Self::NrToggle),
-            "anf_toggle" => Some(Self::AnfToggle),
-            "rx2_toggle" => Some(Self::Rx2Toggle),
-            "vfo_swap" => Some(Self::VfoSwap),
-            "power_toggle" => Some(Self::PowerToggle),
-            "mic_agc_toggle" => Some(Self::MicAgcToggle),
-            "freq_step_up" => Some(Self::FreqStepUp),
-            "freq_step_down" => Some(Self::FreqStepDown),
-            "spectrum_zoom" => Some(Self::SpectrumZoom),
-            "spectrum_pan" => Some(Self::SpectrumPan),
-            "ref_level" => Some(Self::RefLevel),
-            "waterfall_contrast" => Some(Self::WaterfallContrast),
-            "rx2_spectrum_zoom" => Some(Self::Rx2SpectrumZoom),
-            "rx2_spectrum_pan" => Some(Self::Rx2SpectrumPan),
-            "rx2_ref_level" => Some(Self::Rx2RefLevel),
-            "rx2_waterfall_contrast" => Some(Self::Rx2WaterfallContrast),
-            "filter_widen" => Some(Self::FilterWiden),
-            "filter_narrow" => Some(Self::FilterNarrow),
-            "nr_level" => Some(Self::NrLevel),
-            "agc_mode" => Some(Self::AgcMode),
-            "agc_gain" => Some(Self::AgcGain),
-            "nb_toggle" => Some(Self::NbToggle),
-            "apf_toggle" => Some(Self::ApfToggle),
-            "vfo_lock" => Some(Self::VfoLock),
-            "rit_toggle" => Some(Self::RitToggle),
-            "rit_offset" => Some(Self::RitOffset),
-            "xit_toggle" => Some(Self::XitToggle),
-            "xit_offset" => Some(Self::XitOffset),
-            "sql_toggle" => Some(Self::SqlToggle),
-            "sql_level" => Some(Self::SqlLevel),
-            "cw_speed" => Some(Self::CwSpeed),
-            "tune_toggle" => Some(Self::TuneToggle),
-            "tune_drive" => Some(Self::TuneDrive),
-            "mute_all" => Some(Self::MuteAll),
-            "rx1_mute" => Some(Self::Rx1Mute),
-            "mon_volume" => Some(Self::MonVolume),
-            "rx_balance" => Some(Self::RxBalance),
-            "yaesu_volume" | "radio1_volume" => Some(Self::YaesuVolume),
-            "radio2_volume" => Some(Self::Radio2Volume),
-            "yaesu_rf_gain" => Some(Self::YaesuRfGain),
-            "yaesu_mic_gain" => Some(Self::YaesuMicGain),
-            "yaesu_ptt" | "radio1_ptt" => Some(Self::YaesuPtt),
-            "radio2_ptt" => Some(Self::Radio2Ptt),
-            _ => None,
-        }
-    }
-
-    /// All available actions for the UI mapping selector.
-    pub const ALL: &'static [MidiAction] = &[
-        Self::Ptt,
-        Self::VfoATune,
-        Self::VfoBTune,
-        Self::Vrx1Tune,
-        Self::Vrx2Tune,
-        Self::Radio1Tune,
-        Self::Radio2Tune,
-        Self::MasterVolume,
-        Self::VfoAVolume,
-        Self::VfoBVolume,
-        Self::Vrx1Volume,
-        Self::Vrx2Volume,
-        Self::YaesuVolume,
-        Self::Radio2Volume,
-        Self::TxGain,
-        Self::Drive,
-        Self::ModeCycle,
-        Self::BandUp,
-        Self::BandDown,
-        Self::Rx2BandUp,
-        Self::Rx2BandDown,
-        Self::Radio1BandUp,
-        Self::Radio1BandDown,
-        Self::Radio2BandUp,
-        Self::Radio2BandDown,
-        Self::NrToggle,
-        Self::AnfToggle,
-        Self::Rx2Toggle,
-        Self::VfoSwap,
-        Self::PowerToggle,
-        Self::MicAgcToggle,
-        Self::FreqStepUp,
-        Self::FreqStepDown,
-        Self::SpectrumZoom,
-        Self::SpectrumPan,
-        Self::RefLevel,
-        Self::WaterfallContrast,
-        Self::Rx2SpectrumZoom,
-        Self::Rx2SpectrumPan,
-        Self::Rx2RefLevel,
-        Self::Rx2WaterfallContrast,
-        Self::FilterWiden,
-        Self::FilterNarrow,
-        Self::NrLevel,
-        Self::AgcMode,
-        Self::AgcGain,
-        Self::NbToggle,
-        Self::ApfToggle,
-        Self::VfoLock,
-        Self::RitToggle,
-        Self::RitOffset,
-        Self::XitToggle,
-        Self::XitOffset,
-        Self::SqlToggle,
-        Self::SqlLevel,
-        Self::CwSpeed,
-        Self::TuneToggle,
-        Self::TuneDrive,
-        Self::MuteAll,
-        Self::Rx1Mute,
-        Self::MonVolume,
-        Self::RxBalance,
-        Self::YaesuRfGain,
-        Self::YaesuMicGain,
-        Self::YaesuPtt,
-        Self::Radio2Ptt,
-    ];
-}
 
 // ── Control type ──────────────────────────────────────────────────────
 
@@ -381,6 +21,15 @@ pub enum ControlType {
 }
 
 impl ControlType {
+    /// The MIDI control a function's kind is learned on.
+    pub fn from_kind(kind: sdr_remote_surface::ControlKind) -> Self {
+        match kind {
+            sdr_remote_surface::ControlKind::Button => Self::Button,
+            sdr_remote_surface::ControlKind::Absolute => Self::Slider,
+            sdr_remote_surface::ControlKind::Relative => Self::Encoder,
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Self::Button => "Button",
@@ -421,7 +70,7 @@ pub struct MidiMapping {
     /// How to interpret the control value
     pub control_type: ControlType,
     /// What action to trigger
-    pub action: MidiAction,
+    pub action: RadioFunction,
 }
 
 impl MidiMapping {
@@ -452,7 +101,7 @@ impl MidiMapping {
         let channel: u8 = parts[1].parse().ok()?;
         let number: u8 = parts[2].parse().ok()?;
         let control_type = ControlType::from_config_key(parts[3])?;
-        let action = MidiAction::from_config_key(parts[4])?;
+        let action = RadioFunction::from_config_key(parts[4])?;
         Some(Self { is_note, channel, number, control_type, action })
     }
 
@@ -469,11 +118,11 @@ impl MidiMapping {
 #[derive(Debug, Clone)]
 pub enum MidiEvent {
     /// Button/note pressed: action + velocity (>0 = pressed, 0 = released)
-    Button(MidiAction, u8),
+    Button(RadioFunction, u8),
     /// Slider/knob absolute: action + value (0-127)
-    Slider(MidiAction, u8),
+    Slider(RadioFunction, u8),
     /// Encoder relative: action + delta (negative = left, positive = right)
-    Encoder(MidiAction, i8),
+    Encoder(RadioFunction, i8),
     /// Learn mode: raw event info for mapping (is_note, channel, number, value)
     Learn(bool, u8, u8, u8),
 }
@@ -652,7 +301,7 @@ impl MidiManager {
     /// Send LED on/off for a specific action. Finds the mapping and sends
     /// Note On (velocity 127) or Note Off (velocity 0) to the output port.
     /// For CC-mapped buttons, sends CC value 127 or 0.
-    pub fn send_led(&mut self, action: MidiAction, on: bool) {
+    pub fn send_led(&mut self, action: RadioFunction, on: bool) {
         let conn = match self.out_connection.as_mut() {
             Some(c) => c,
             None => return,
@@ -764,7 +413,22 @@ impl MidiManager {
         };
 
         // Learn mode: send raw event info
-        if learn.lock().map_or(false, |lm| *lm) {
+        // A note released is never the control being learned: it belongs to the press
+        // before, which may have been a PTT key held while "Learn" was clicked. It goes on
+        // to its mapping like any release.
+        // A CC going to 0 on a number already mapped as a button is that button's release too
+        // (controllers send keys as CC 127/0).
+        let released_button = value == 0
+            && (is_note
+                || mappings.lock().map_or(false, |m| {
+                    m.iter().any(|x| {
+                        !x.is_note
+                            && x.number == number
+                            && (x.channel == 255 || x.channel == channel)
+                            && x.control_type == ControlType::Button
+                    })
+                }));
+        if learn.lock().map_or(false, |lm| *lm) && !released_button {
             let _ = tx.send(MidiEvent::Learn(is_note, channel, number, value));
             return;
         }
@@ -808,5 +472,18 @@ impl MidiManager {
             let _ = tx.send(event);
             return; // First match wins
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ControlType;
+    use sdr_remote_surface::ControlKind;
+
+    #[test]
+    fn a_kind_is_learned_on_its_own_control() {
+        assert_eq!(ControlType::from_kind(ControlKind::Button), ControlType::Button);
+        assert_eq!(ControlType::from_kind(ControlKind::Absolute), ControlType::Slider);
+        assert_eq!(ControlType::from_kind(ControlKind::Relative), ControlType::Encoder);
     }
 }

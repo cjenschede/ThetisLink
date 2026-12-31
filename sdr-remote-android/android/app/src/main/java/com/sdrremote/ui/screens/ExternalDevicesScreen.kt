@@ -124,7 +124,7 @@ fun ExternalDevicesScreen(
     val hasRf2k = state.rf2kAvailable && state.rf2kActive
     val hasUltraBeam = state.ubAvailable
     val hasRotor = state.rotorAvailable
-    val hasYaesu = state.yaesuConnected || state.yaesu2Connected
+    val hasYaesu = state.yaesu.yaesuConnected || state.yaesu.yaesu2Connected
 
     if (!hasAmplitec && !hasTuner && !hasSpe && !hasRf2k && !hasUltraBeam && !hasRotor && !hasYaesu) {
         Column(
@@ -211,6 +211,13 @@ fun ExternalDevicesScreen(
     }
 }
 
+/**
+ * Whether the radio software transmits, as far as this app knows: from here, from another client or
+ * at the radio PC; a Yaesu is not in it. No antenna is switched then; the server refuses it. The rule of
+ * `radio_software_transmits` in the desktop client: a copy on purpose, in a second language.
+ */
+private fun radioSoftwareTransmits(state: SdrUiState): Boolean = state.thetisTransmitting || state.otherTx || state.radioTransmits
+
 @Composable
 private fun AmplitecTab(
     state: SdrUiState,
@@ -262,12 +269,14 @@ private fun AmplitecTab(
     Spacer(Modifier.height(4.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (pos in 1..6) {
+            // The rule of `antenna_state` (sdr-remote-theme, desktop client and server): a copy on
+            // purpose, in a second language. Own first, then the other port's.
             val isActive = state.amplitecSwitchA == pos
             val isBlocked = state.amplitecSwitchB == pos
             AmplitecAntennaButton(
                 pos = pos,
                 alias = labelA(pos),
-                enabled = state.amplitecConnected,
+                enabled = state.amplitecConnected && !radioSoftwareTransmits(state),
                 isActive = isActive,
                 isBlocked = isBlocked,
                 onClick = { onSetSwitchA(pos) },
@@ -296,12 +305,15 @@ private fun AmplitecTab(
     Spacer(Modifier.height(4.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (pos in 1..6) {
+            // The same copy of `antenna_state` as port A above, from port B's side.
             val isActive = state.amplitecSwitchB == pos
             val isBlocked = state.amplitecSwitchA == pos
             AmplitecAntennaButton(
                 pos = pos,
                 alias = labelB(pos),
-                enabled = state.amplitecConnected,
+                // Port B also not while the Yaesu on it transmits: the rule of
+                // `amplitec_port_usable` in the desktop client, a copy on purpose in a second language.
+                enabled = state.amplitecConnected && !radioSoftwareTransmits(state) && !state.amplitecBOnAir,
                 isActive = isActive,
                 isBlocked = isBlocked,
                 onClick = { onSetSwitchB(pos) },
@@ -654,17 +666,6 @@ private fun SpeExpertTab(
     Spacer(Modifier.height(8.dp))
 
     // Power bar with peak hold
-    var peakPower by remember { mutableIntStateOf(0) }
-    var peakTime by remember { mutableLongStateOf(0L) }
-    val now = System.currentTimeMillis()
-    if (state.spePowerW > peakPower) {
-        peakPower = state.spePowerW
-        peakTime = now
-    } else if (now - peakTime > 1000) {
-        peakPower = state.spePowerW
-        peakTime = now
-    }
-
     // Auto-scale: L=500W, M=1000W, H=1500W
     val maxW = when (state.spePowerLevel) {
         0 -> 500f
@@ -672,7 +673,7 @@ private fun SpeExpertTab(
         else -> 1500f
     }
     val frac = (state.spePowerW / maxW).coerceIn(0f, 1f)
-    val peakFrac = (peakPower / maxW).coerceIn(0f, 1f)
+    val peakFrac = (state.speHeldPowerW / maxW).coerceIn(0f, 1f)
     val barColor = when {
         frac > 0.9f -> Color(0xFFFF5050)
         frac > 0.7f -> amber
@@ -700,9 +701,9 @@ private fun SpeExpertTab(
                 )
             }
         }
-        if (state.spePowerW > 0) {
+        if (state.speHeldPowerW > 0) {
             Text(
-                "${state.spePowerW}W",
+                "${state.speHeldPowerW}W",
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
@@ -941,17 +942,6 @@ private fun Rf2kTab(
     Spacer(Modifier.height(4.dp))
 
     // Power bar with peak hold
-    var peakPower by remember { mutableIntStateOf(0) }
-    var peakTime by remember { mutableLongStateOf(0L) }
-    val now = System.currentTimeMillis()
-    if (state.rf2kForwardW > peakPower) {
-        peakPower = state.rf2kForwardW
-        peakTime = now
-    } else if (now - peakTime > 1000) {
-        peakPower = state.rf2kForwardW
-        peakTime = now
-    }
-
     // Auto-scale: 200, 500, 1000, 1500W
     val maxW = when {
         state.rf2kMaxForwardW > 1000 -> 1500f
@@ -960,7 +950,7 @@ private fun Rf2kTab(
         else -> 200f
     }
     val frac = (state.rf2kForwardW / maxW).coerceIn(0f, 1f)
-    val peakFrac = (peakPower / maxW).coerceIn(0f, 1f)
+    val peakFrac = (state.rf2kHeldPowerW / maxW).coerceIn(0f, 1f)
     val barColor = when {
         frac > 0.9f -> Color(0xFFFF5050)
         frac > 0.7f -> amber
@@ -985,9 +975,9 @@ private fun Rf2kTab(
                 )
             }
         }
-        if (state.rf2kForwardW > 0) {
+        if (state.rf2kHeldPowerW > 0) {
             Text(
-                "${state.rf2kForwardW}W",
+                "${state.rf2kHeldPowerW}W",
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
@@ -1200,7 +1190,8 @@ private fun Rf2kTab(
 
     Spacer(Modifier.height(12.dp))
 
-    // Antenna selection (at bottom)
+    // Antenna selection (at bottom). Not while something transmits: the server refuses it then.
+    val antennaEnabled = state.rf2kConnected && !radioSoftwareTransmits(state) && state.rf2kForwardW < 30
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1211,7 +1202,7 @@ private fun Rf2kTab(
             val isActive = intAnt && state.rf2kAntennaNumber == nr
             Button(
                 onClick = onClick,
-                enabled = state.rf2kConnected,
+                enabled = antennaEnabled,
                 colors = if (isActive) {
                     ButtonDefaults.buttonColors(containerColor = Color(0xFF32B432))
                 } else {
@@ -1236,7 +1227,7 @@ private fun Rf2kTab(
         val extActive = state.rf2kAntennaType == 1
         Button(
             onClick = onRf2kAntExt,
-            enabled = state.rf2kConnected,
+            enabled = antennaEnabled,
             colors = if (extActive) {
                 ButtonDefaults.buttonColors(containerColor = Color(0xFF32B432))
             } else {
@@ -1810,46 +1801,46 @@ private fun YaesuTab(
     // through the existing yaesu_* field, so the rest of this composable stays
     // unchanged. The on* callbacks already route to the selected radio (the ViewModel
     // *Sel functions).
-    val state = if (fullState.selectedRadio == 1) fullState.copy(
-        yaesuConnected = fullState.yaesu2Connected,
-        yaesuModel = fullState.yaesu2Model,
-        yaesuTunerState = fullState.yaesu2TunerState,
-        yaesuHiSwr = fullState.yaesu2HiSwr,
-        yaesuFreqA = fullState.yaesu2FreqA,
-        yaesuFreqB = fullState.yaesu2FreqB,
-        yaesuMode = fullState.yaesu2Mode,
-        yaesuSmeter = fullState.yaesu2Smeter,
-        yaesuTxActive = fullState.yaesu2TxActive,
-        yaesuPowerOn = fullState.yaesu2PowerOn,
-        yaesuAfGain = fullState.yaesu2AfGain,
-        yaesuTxPower = fullState.yaesu2TxPower,
-        yaesuTxPowerMax = fullState.yaesu2TxPowerMax,
-        yaesuSquelch = fullState.yaesu2Squelch,
-        yaesuRfGain = fullState.yaesu2RfGain,
-        yaesuMicGain = fullState.yaesu2MicGain,
-        yaesuVfoSelect = fullState.yaesu2VfoSelect,
-        yaesuMemoryChannel = fullState.yaesu2MemoryChannel,
-        yaesuSplit = fullState.yaesu2Split,
-        yaesuScan = fullState.yaesu2Scan,
-        yaesuMemoryData = fullState.yaesu2MemoryData,
-        yaesuMenuData = fullState.yaesu2MenuData,
-        yaesuFeatureToggles = fullState.yaesu2FeatureToggles,
-        yaesuFeatureLevels = fullState.yaesu2FeatureLevels,
-        yaesuFeatureFreqs = fullState.yaesu2FeatureFreqs,
-    ) else fullState
+    val state = if (fullState.selectedRadio == 1) fullState.copy(yaesu = fullState.yaesu.copy(
+        yaesuConnected = fullState.yaesu.yaesu2Connected,
+        yaesuModel = fullState.yaesu.yaesu2Model,
+        yaesuTunerState = fullState.yaesu.yaesu2TunerState,
+        yaesuHiSwr = fullState.yaesu.yaesu2HiSwr,
+        yaesuFreqA = fullState.yaesu.yaesu2FreqA,
+        yaesuFreqB = fullState.yaesu.yaesu2FreqB,
+        yaesuMode = fullState.yaesu.yaesu2Mode,
+        yaesuSmeter = fullState.yaesu.yaesu2Smeter,
+        yaesuTxActive = fullState.yaesu.yaesu2TxActive,
+        yaesuPowerOn = fullState.yaesu.yaesu2PowerOn,
+        yaesuAfGain = fullState.yaesu.yaesu2AfGain,
+        yaesuTxPower = fullState.yaesu.yaesu2TxPower,
+        yaesuTxPowerMax = fullState.yaesu.yaesu2TxPowerMax,
+        yaesuSquelch = fullState.yaesu.yaesu2Squelch,
+        yaesuRfGain = fullState.yaesu.yaesu2RfGain,
+        yaesuMicGain = fullState.yaesu.yaesu2MicGain,
+        yaesuVfoSelect = fullState.yaesu.yaesu2VfoSelect,
+        yaesuMemoryChannel = fullState.yaesu.yaesu2MemoryChannel,
+        yaesuSplit = fullState.yaesu.yaesu2Split,
+        yaesuScan = fullState.yaesu.yaesu2Scan,
+        yaesuMemoryData = fullState.yaesu.yaesu2MemoryData,
+        yaesuMenuData = fullState.yaesu.yaesu2MenuData,
+        yaesuFeatureToggles = fullState.yaesu.yaesu2FeatureToggles,
+        yaesuFeatureLevels = fullState.yaesu.yaesu2FeatureLevels,
+        yaesuFeatureFreqs = fullState.yaesu.yaesu2FeatureFreqs,
+    )) else fullState
     val context = LocalContext.current
     val modeNames = listOf("LSB", "USB", "DSB", "CW-L", "CW-U", "FM", "AM", "DIGU", "SPEC", "DIGL", "SAM", "DRM", "C4FM")
-    val modeName = modeNames.getOrElse(state.yaesuMode) { "?" }
-    val vfoLabel = when (state.yaesuVfoSelect) { 0 -> "VFO"; 1 -> "MEM"; 2 -> "M-Tune"; else -> "?" }
-    val isMemory = state.yaesuVfoSelect == 1
+    val modeName = modeNames.getOrElse(state.yaesu.yaesuMode) { "?" }
+    val vfoLabel = when (state.yaesu.yaesuVfoSelect) { 0 -> "VFO"; 1 -> "MEM"; 2 -> "M-Tune"; else -> "?" }
+    val isMemory = state.yaesu.yaesuVfoSelect == 1
 
     // Parse memory data (tab-separated, header: Ch, RxFreq, TxFreq, Offset, Dir, Mode, TxMode, Name, Tone, CTCSS, ...)
     // Two separate streams. They used to share one field, told apart by a "MENU:"
     // prefix; since the server pushes both the moment a client connects they arrive
     // together and the second silently replaced the first - the memory list showed
     // for a moment and then disappeared behind the EX list.
-    val memData = state.yaesuMemoryData
-    val menuData = state.yaesuMenuData
+    val memData = state.yaesu.yaesuMemoryData
+    val menuData = state.yaesu.yaesuMenuData
     data class YaesuMem(
         val ch: String, val name: String, val rxFreq: String, val mode: String,
         val dir: String, val tone: String,
@@ -1919,41 +1910,41 @@ private fun YaesuTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val modelName = if (state.yaesuModel == 1) "FTX-1" else "FT-991A"
+            val modelName = if (state.yaesu.yaesuModel == 1) "FTX-1" else "FT-991A"
             Text("Yaesu $modelName", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Spacer(Modifier.weight(1f))
-            val powerColor = if (state.yaesuPowerOn) Color(0xFF00C800) else Color(0xFF808080)
+            val powerColor = if (state.yaesu.yaesuPowerOn) Color(0xFF00C800) else Color(0xFF808080)
             // 991A: clickable on/standby (PS0 = standby, USB/CAT stays up -> remote on again).
             // FTX-1: label only, because that one really switches off (USB gone, no remote
             // power-on).
-            if (state.yaesuModel == 0) {
+            if (state.yaesu.yaesuModel == 0) {
                 Text(
-                    if (state.yaesuPowerOn) "ON" else "STBY",
+                    if (state.yaesu.yaesuPowerOn) "ON" else "STBY",
                     color = powerColor,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onPowerOnOff(!state.yaesuPowerOn) },
+                    modifier = Modifier.clickable { onPowerOnOff(!state.yaesu.yaesuPowerOn) },
                 )
             } else {
                 Text(
-                    if (state.yaesuPowerOn) "ON" else "OFF",
+                    if (state.yaesu.yaesuPowerOn) "ON" else "OFF",
                     color = powerColor,
                     fontWeight = FontWeight.Bold,
                 )
             }
             Spacer(Modifier.width(8.dp))
-            val txColor = if (state.yaesuTxActive) Color(0xFFFF4040) else Color(0xFF00C800)
-            Text(if (state.yaesuTxActive) "TX" else "RX", color = txColor, fontWeight = FontWeight.Bold)
+            val txColor = if (state.yaesu.yaesuTxActive) Color(0xFFFF4040) else Color(0xFF00C800)
+            Text(if (state.yaesu.yaesuTxActive) "TX" else "RX", color = txColor, fontWeight = FontWeight.Bold)
             // The same red as the desktop TL_SWR_ALERT_TEXT and an SWR reading >3.0.
             val swrRed = Color(0xFFFF5050)
-            if (state.yaesuHiSwr) {
+            if (state.yaesu.yaesuHiSwr) {
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.dev_high_swr), color = swrRed, fontWeight = FontWeight.Bold)
             }
             // The alarm sounds for both radios, but this tab shows one. Name the other radio
             // explicitly, or you hear a beep with no visible cause.
-            val otherHiSwr = if (fullState.selectedRadio == 1) fullState.yaesuHiSwr else fullState.yaesu2HiSwr
+            val otherHiSwr = if (fullState.selectedRadio == 1) fullState.yaesu.yaesuHiSwr else fullState.yaesu.yaesu2HiSwr
             if (otherHiSwr) {
-                val otherModel = if (fullState.selectedRadio == 1) fullState.yaesuModel else fullState.yaesu2Model
+                val otherModel = if (fullState.selectedRadio == 1) fullState.yaesu.yaesuModel else fullState.yaesu.yaesu2Model
                 val otherName = if (otherModel == 1) "FTX-1" else "FT-991A"
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.dev_high_swr_other, otherName), color = swrRed, fontWeight = FontWeight.Bold)
@@ -1964,9 +1955,9 @@ private fun YaesuTab(
 
         // Radio selector: only shown when BOTH radios are connected (configured +
         // active on the server). Android works one at a time.
-        if (fullState.yaesuConnected && fullState.yaesu2Connected) {
-            val r1 = if (fullState.yaesuModel == 1) "FTX-1" else "FT-991A"
-            val r2 = if (fullState.yaesu2Model == 1) "FTX-1" else "FT-991A"
+        if (fullState.yaesu.yaesuConnected && fullState.yaesu.yaesu2Connected) {
+            val r1 = if (fullState.yaesu.yaesuModel == 1) "FTX-1" else "FT-991A"
+            val r2 = if (fullState.yaesu.yaesu2Model == 1) "FTX-1" else "FT-991A"
             val sel = fullState.selectedRadio
             // Locked while *we* transmit, not while the radio does. Those are
             // not the same thing with more than one client: somebody else's
@@ -2034,7 +2025,7 @@ private fun YaesuTab(
         if (showFreqDialog) {
             var freqInput by remember {
                 mutableStateOf(
-                    if (state.yaesuFreqA > 0) "%.5f".format(state.yaesuFreqA / 1_000_000.0) else ""
+                    if (state.yaesu.yaesuFreqA > 0) "%.5f".format(state.yaesu.yaesuFreqA / 1_000_000.0) else ""
                 )
             }
             AlertDialog(
@@ -2074,9 +2065,9 @@ private fun YaesuTab(
                 // display). Memory mode: frequency plus channel name here (there is no digit
                 // tuner in memory mode).
                 if (isMemory) {
-                    Text(formatFreqMhz(state.yaesuFreqA), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(formatFreqMhz(state.yaesu.yaesuFreqA), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     if (memChannels.isNotEmpty()) {
-                        val mem = memChannels.firstOrNull { it.ch == "${state.yaesuMemoryChannel}" }
+                        val mem = memChannels.firstOrNull { it.ch == "${state.yaesu.yaesuMemoryChannel}" }
                         if (mem != null && mem.name.isNotEmpty()) {
                             Text(mem.name, fontSize = 26.sp, color = Color(0xFF4488FF), fontWeight = FontWeight.Bold)
                         }
@@ -2085,15 +2076,15 @@ private fun YaesuTab(
             }
             Column {
                 Text("VFO B", fontSize = 11.sp, color = Color.Gray)
-                Text(formatFreqMhz(state.yaesuFreqB), fontSize = 14.sp)
+                Text(formatFreqMhz(state.yaesu.yaesuFreqB), fontSize = 14.sp)
             }
             Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End) {
                 Text(modeName, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(vfoLabel, fontSize = 13.sp, color = Color.Gray)
-                    if (state.yaesuMemoryChannel > 0 && state.yaesuVfoSelect == 1) {
-                        Text("CH ${state.yaesuMemoryChannel}", fontSize = 13.sp, color = Color(0xFF4488FF))
+                    if (state.yaesu.yaesuMemoryChannel > 0 && state.yaesu.yaesuVfoSelect == 1) {
+                        Text("CH ${state.yaesu.yaesuMemoryChannel}", fontSize = 13.sp, color = Color(0xFF4488FF))
                     }
                 }
             }
@@ -2102,34 +2093,35 @@ private fun YaesuTab(
         // Touch tuning: tap above or below a digit for up or down; long press to type a
         // frequency. Plus step buttons (- / + with a step size). VFO mode only. This is
         // the only frequency display in VFO mode - the duplicate at the top is gone.
-        if (!isMemory && state.yaesuFreqA > 0) {
+        if (!isMemory && state.yaesu.yaesuFreqA > 0) {
             Spacer(Modifier.height(4.dp))
             YaesuDigitTuner(
-                state.yaesuFreqA,
+                state.yaesu.yaesuFreqA,
                 onLongPress = { showFreqDialog = true },
             ) { delta ->
-                onFreqChange((state.yaesuFreqA + delta).coerceAtLeast(0))
+                onFreqChange((state.yaesu.yaesuFreqA + delta).coerceAtLeast(0))
             }
             Text(stringResource(R.string.dev_digit_tuner_hint), fontSize = 10.sp, color = Color.Gray)
             YaesuFreqStepper { delta ->
-                onFreqChange((state.yaesuFreqA + delta).coerceAtLeast(0))
+                onFreqChange((state.yaesu.yaesuFreqA + delta).coerceAtLeast(0))
             }
         }
 
         // Yaesu S-meter (same layout as Thetis). The raw CAT value converted
         // to dBm by the desktop's rule, through the bridge, capped at S9+60
         // (build 219).
-        val yaesuDbm = yaesuSMeterDbm(state.yaesuSmeter.coerceAtLeast(0).toUInt())
+        val yaesuDbm = yaesuSMeterDbm(state.yaesu.yaesuSmeter.coerceAtLeast(0).toUInt())
         com.sdrremote.ui.components.SmeterBar(
             value = yaesuDbm,
-            transmitting = state.yaesuTxActive,
+            transmitting = state.yaesu.yaesuTxActive,
             otherTx = false,
+            session = state.sessionGeneration,
         )
 
         Spacer(Modifier.height(8.dp))
 
         // Active state
-        val activeMode = state.yaesuMode
+        val activeMode = state.yaesu.yaesuMode
         val activeColor = Color(0xFF1565C0) // blue for active buttons
         val inactiveColor = Color(0xFF555555) // grey for inactive buttons
 
@@ -2175,9 +2167,9 @@ private fun YaesuTab(
             Button(onClick = { onButton(10) }, modifier = Modifier.weight(1f),
                 colors = grey2, contentPadding = PaddingValues(4.dp)) { Text("Mem▼", fontSize = 11.sp) }
             Button(onClick = {
-                onButton(if (!state.yaesuScan) 1 else 2)
+                onButton(if (!state.yaesu.yaesuScan) 1 else 2)
             }, modifier = Modifier.weight(1f),
-                colors = if (state.yaesuScan) ButtonDefaults.buttonColors(containerColor = activeColor)
+                colors = if (state.yaesu.yaesuScan) ButtonDefaults.buttonColors(containerColor = activeColor)
                     else ButtonDefaults.buttonColors(containerColor = inactiveColor),
                 contentPadding = PaddingValues(4.dp)) { Text(stringResource(R.string.dev_scan), fontSize = 11.sp) }
         }
@@ -2190,10 +2182,10 @@ private fun YaesuTab(
         // translates per model (991A / FTX-1).
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             // ATU: HF + 6 m (<54 MHz) and not in FM (mode 5).
-            val atuAvail = state.yaesuFreqA in 1L until 54_000_000L && state.yaesuMode != 5
-            val canTune = state.yaesuConnected && atuAvail
-            val tuning = state.yaesuTunerState == 2
-            val atuOn = state.yaesuTunerState == 1
+            val atuAvail = state.yaesu.yaesuFreqA in 1L until 54_000_000L && state.yaesu.yaesuMode != 5
+            val canTune = state.yaesu.yaesuConnected && atuAvail
+            val tuning = state.yaesu.yaesuTunerState == 2
+            val atuOn = state.yaesu.yaesuTunerState == 1
             Button(
                 onClick = { onButton(3) },
                 enabled = canTune,
@@ -2223,9 +2215,9 @@ private fun YaesuTab(
         // Sync sliders from server state
         // Back to what the radio reports after the release (`FollowingValue`):
         // a value the radio refused left the server's value as it was.
-        val squelch = com.sdrremote.ui.components.rememberFollowingValue(state.yaesuSquelch.toFloat())
-        val rfGain = com.sdrremote.ui.components.rememberFollowingValue(state.yaesuRfGain.toFloat())
-        val rfPower = com.sdrremote.ui.components.rememberFollowingValue(state.yaesuTxPower.takeIf { it > 0 }?.toFloat())
+        val squelch = com.sdrremote.ui.components.rememberFollowingValue(state.yaesu.yaesuSquelch.toFloat())
+        val rfGain = com.sdrremote.ui.components.rememberFollowingValue(state.yaesu.yaesuRfGain.toFloat())
+        val rfPower = com.sdrremote.ui.components.rememberFollowingValue(state.yaesu.yaesuTxPower.takeIf { it > 0 }?.toFloat())
 
         // Squelch
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2293,7 +2285,7 @@ private fun YaesuTab(
         // RF Power - slider range 5..max for the current band (from the EX max-power
         // menus); 0 or unknown -> 100. Clamps like the desktop so you cannot exceed the
         // band limit.
-        val pwrMax = if (state.yaesuTxPowerMax.toInt() >= 5) state.yaesuTxPowerMax.toFloat() else 100f
+        val pwrMax = if (state.yaesu.yaesuTxPowerMax.toInt() >= 5) state.yaesu.yaesuTxPowerMax.toFloat() else 100f
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("PWR:", fontSize = 12.sp, modifier = Modifier.width(40.dp))
             Slider(value = rfPower.value.coerceIn(5f, pwrMax), onValueChange = { rfPower.drag(it); onControl(0x2C, it.toInt()) },
@@ -2656,7 +2648,7 @@ private fun YaesuTab(
                     // The active channel gets a blue background, so the list shows where the radio is.
                     val chNum = mem.ch.toIntOrNull()
                     val isActive = chNum != null &&
-                        chNum == state.yaesuMemoryChannel && state.yaesuVfoSelect == 1
+                        chNum == state.yaesu.yaesuMemoryChannel && state.yaesu.yaesuVfoSelect == 1
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2786,19 +2778,19 @@ private fun YaesuDspSection(state: SdrUiState, onDspControl: (Int, Int) -> Unit)
     var dspExp0 by rememberSaveable { mutableStateOf(false) }
     var dspExp1 by rememberSaveable { mutableStateOf(false) }
     val expanded = if (state.selectedRadio == 1) dspExp1 else dspExp0
-    val toggles = state.yaesuFeatureToggles
-    val levels = state.yaesuFeatureLevels
-    val freqs = state.yaesuFeatureFreqs
+    val toggles = state.yaesu.yaesuFeatureToggles
+    val levels = state.yaesu.yaesuFeatureLevels
+    val freqs = state.yaesu.yaesuFeatureFreqs
     fun bit(n: Int) = (toggles and (1u shl n)) != 0u
     fun lvl(n: Int) = levels.getOrElse(n) { 0 }
     fun frq(n: Int) = freqs.getOrElse(n) { 0 }
-    val isFtx1 = state.yaesuModel == 1
-    val isCw = state.yaesuMode == 3 || state.yaesuMode == 4
+    val isFtx1 = state.yaesu.yaesuModel == 1
+    val isCw = state.yaesu.yaesuMode == 3 || state.yaesu.yaesuMode == 4
     // Band/mode availability (FT-991A/FTX-1): IPO/ATT only on HF+6m (<54 MHz);
     // NB/DNF/Notch/Contour not in FM (mode 5); NAR/AGC/DNR work according to the 991A OM
     // in FM too. BK-IN is CW-only. Out of range -> greyed out.
-    val isFm = state.yaesuMode == 5 || state.yaesuMode == 12  // 12 = C4FM (FM family)
-    val hf6m = state.yaesuFreqA in 1L until 54_000_000L
+    val isFm = state.yaesu.yaesuMode == 5 || state.yaesu.yaesuMode == 12  // 12 = C4FM (FM family)
+    val hf6m = state.yaesu.yaesuFreqA in 1L until 54_000_000L
 
     Column {
         Fold(

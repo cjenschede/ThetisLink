@@ -1305,7 +1305,8 @@ pub async fn tci_multichannel_audio_loop(
 pub async fn yaesu_audio_loop(
     socket: Arc<TrackedSocket>,
     session: Arc<Mutex<SessionManager>>,
-    mut audio_rx: tokio::sync::mpsc::Receiver<Vec<f32>>,
+    // Each block with the rate its stream captured it at.
+    mut audio_rx: crate::queue_report::QuietRx<(u32, Vec<f32>)>,
     // The rate the radio's capture opened at; it can open later, at its own.
     capture_rate: crate::yaesu::OpenRate,
     shutdown: &mut watch::Receiver<bool>,
@@ -1364,18 +1365,33 @@ pub async fn yaesu_audio_loop(
     let mut feed = FeedStats::new();
     let mut feed_since = Instant::now();
 
-    info!("Yaesu audio RX loop started ({}Hz capture, NB+WB on demand)", sample_rate);
+    // The rate is said by the capture's block line, at the rate a block
+    // really came with; here the shared rate can still be the 48 kHz a card
+    // that has not opened yet starts at.
+    info!("Yaesu slot {} audio RX loop started (NB+WB on demand)", slot);
+    // The capture's block size comes from the sound card, and the queue holds
+    // blocks: the range of sizes is said when it widens, the rate when it
+    // changes (`BlockRange`).
+    let mut block_range = crate::yaesu::BlockRange::default();
 
     loop {
         tokio::select! {
             result = audio_rx.recv() => {
                 match result {
-                    Some(samples) => {
+                    Some((block_rate, samples)) => {
+                        // The rate is the one the block was captured at.
+                        if let Some(news) = block_range.note(samples.len(), block_rate) {
+                            info!("{}", crate::yaesu::capture_block_line(&format!("Yaesu slot {}", slot), &news, audio_rx.capacity()));
+                        }
                         // The card opened at another rate (a radio switched on
                         // after the server started): the buffer and both
                         // resamplers are built again for it, and what was
-                        // buffered at the old rate goes.
-                        if let Some(hz) = follow.changed(capture_rate.get()) {
+                        // buffered at the old rate goes. The rate is the
+                        // block's own: a block of the older stream still
+                        // waiting goes through the resamplers of its rate, and
+                        // a block that comes before the shared rate is set
+                        // already through those of the new one.
+                        if let Some(hz) = follow.changed(block_rate) {
                             match RxAtRate::new(hz) {
                                 Ok(built) => {
                                     rx = built;
@@ -1398,6 +1414,11 @@ pub async fn yaesu_audio_loop(
                 }
             }
             _ = tick.tick() => {
+                // Blocks the capture found the queue full for (counted in the
+                // audio thread, said here): the first and every hundredth.
+                if let Some(n) = audio_rx.full_to_say() {
+                    warn!("Yaesu slot {} audio capture: block dropped (queue full): {} so far; the receive audio has a hole where they fall", slot, n);
+                }
                 // Subscribers + their WB-preference. RX-bandwidth follows the Thetis-toggle
                 // per client; TX always stays wideband (see network.rs).
                 let (subs, worst_pair): (
@@ -1771,8 +1792,8 @@ pub async fn tci_iq_consumer(
     session: Arc<Mutex<SessionManager>>,
     vrx_mgr: Arc<std::sync::Mutex<crate::vrx_manager::PerClientVrxManager>>,
 ) {
-    let mut iq_rx1: Option<tokio::sync::mpsc::Receiver<(u32, Vec<(f32, f32)>)>> = None;
-    let mut iq_rx2: Option<tokio::sync::mpsc::Receiver<(u32, Vec<(f32, f32)>)>> = None;
+    let mut iq_rx1: Option<crate::iq_queue::IqReceiver> = None;
+    let mut iq_rx2: Option<crate::iq_queue::IqReceiver> = None;
 
     // Local epoch for VRX packet timestamp stamping. Doesn't have to
     // match `audio_stats.tick` callsites since VRX is a separate
@@ -1825,6 +1846,8 @@ pub async fn tci_iq_consumer(
     let mut rx2_hop_size = sdr_remote_core::ddc_hop_size(rx2_fft_size);
     let mut rx1_accum: Vec<(f32, f32)> = Vec::with_capacity(fft_size * 2);
     let mut rx2_accum: Vec<(f32, f32)> = Vec::with_capacity(rx2_fft_size * 2);
+    // How long each message takes and how full the queues get (`iq_queue`).
+    let mut iq_stats = crate::iq_queue::IqConsumerStats::new(std::time::Instant::now());
     // The band-jump generation each window holds (`BandJump`, build 236).
     let mut rx1_window_gen: u32 = 0;
     let mut rx2_window_gen: u32 = 0;
@@ -1859,6 +1882,7 @@ pub async fn tci_iq_consumer(
                         continue;
                     }
                 };
+                let step_started = std::time::Instant::now();
                 // Dynamic IQ sample rate detection from RX1 binary frame header
                 if frame_rate != rx1_iq_rate && frame_rate > 0 {
                     info!("TCI RX1 IQ sample rate: {}kHz (was {}kHz)",
@@ -1934,6 +1958,7 @@ pub async fn tci_iq_consumer(
                     spectrum.lock().await.process_ddc_frame(&frame, rx1_window_gen);
                     tokio::task::yield_now().await;
                 }
+                iq_stats.step(0, frame_rate, step_started.elapsed());
             }
             result = async {
                 if let Some(rx) = iq_rx2.as_mut() { rx.recv().await } else { std::future::pending().await }
@@ -1946,6 +1971,7 @@ pub async fn tci_iq_consumer(
                         continue;
                     }
                 };
+                let step_started = std::time::Instant::now();
                 // Dynamic IQ sample rate detection from RX2 binary frame header
                 if frame_rate != rx2_iq_rate && frame_rate > 0 {
                     info!("TCI RX2 IQ sample rate: {}kHz (was {}kHz)",
@@ -1970,7 +1996,10 @@ pub async fn tci_iq_consumer(
                         (a, sess.vrx_autotune_addrs(1), l)
                     };
                     let (tx_active, agc) = {
-                        let p = ptt.lock().await;
+                        let mut p = ptt.lock().await;
+                        // Under the lock this frame takes anyway: RX2's rate as its IQ says it,
+                        // for every frame, so a new TCI connection has it again at its first.
+                        p.tci.note_rx2_iq_rate(frame_rate);
                         (p.is_tx_or_prefill(), vrx_rs::VrxAgcSettings::from_thetis(p.rx2_agc_mode(), p.rx2_agc_gain()))
                     };
                     let ts = server_start.elapsed().as_millis() as u32;
@@ -2000,11 +2029,22 @@ pub async fn tci_iq_consumer(
                     rx2_spectrum.lock().await.process_ddc_frame(&frame, rx2_window_gen);
                     tokio::task::yield_now().await;
                 }
+                iq_stats.step(1, frame_rate, step_started.elapsed());
             }
             _ = tokio::time::sleep(Duration::from_millis(500)), if iq_rx1.is_none() || iq_rx2.is_none() => {
                 continue;
             }
             _ = shutdown.changed() => break,
+        }
+        let now = std::time::Instant::now();
+        if iq_stats.due(now) {
+            let most = [
+                iq_rx1.as_mut().map_or(0, |r| r.take_most()),
+                iq_rx2.as_mut().map_or(0, |r| r.take_most()),
+            ];
+            for line in iq_stats.lines(now, most) {
+                dev_info!("{}", line);
+            }
         }
     }
 }

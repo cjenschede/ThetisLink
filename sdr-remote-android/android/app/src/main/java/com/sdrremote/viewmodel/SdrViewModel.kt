@@ -7,6 +7,10 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.util.Log
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import com.sdrremote.prefs.LocalAudioPrefs
 import com.sdrremote.prefs.YaesuTxPrefs
 import androidx.lifecycle.AndroidViewModel
@@ -19,6 +23,7 @@ import com.sdrremote.ChatUiState
 import com.sdrremote.DxSpotInfo
 import com.sdrremote.R
 import com.sdrremote.SdrUiState
+import com.sdrremote.YaesuUiState
 import com.sdrremote.service.AudioRouting
 import com.sdrremote.service.BlePttController
 import com.sdrremote.service.AudioService
@@ -28,16 +33,33 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.sdrremote.panels.PanelUsb
+import uniffi.sdr_remote.PanelListener
+import uniffi.sdr_remote.PhoneScreen
+import uniffi.sdr_remote.SpectrumValue
 import uniffi.sdr_remote.PhonePtt
 import uniffi.sdr_remote.PttSource
 import uniffi.sdr_remote.PttTarget
 import uniffi.sdr_remote.SdrBridge
 
 private const val TAG = "SdrViewModel"
+
+/** Where the imported panel file is kept, in the app's own files. */
+private const val PANEL_FILE = "thetislink-surfaces.conf"
+
+/** The preference with the knob step of the panels, in Hz. */
+private const val PANEL_ENCODER_HZ = "panel_encoder_hz"
+
+/** A panel file is a few kilobytes; anything far past that is not one. */
+private const val PANEL_FILE_MAX_BYTES = 1_000_000
 
 /** That a preset was loaded for a radio - by a headset change, a radio change,
  *  the start, or the operator's choice. A signal and not the values: the Yaesu
@@ -52,9 +74,32 @@ data class YaesuTxLoad(
     val seq: Long,
 )
 
+/** The Yaesu tab among the device tabs: a radio's window on the phone. */
+const val YAESU_DEVICE_TAB = 6
+
 class SdrViewModel(application: Application) : AndroidViewModel(application) {
 
     private var bridge: SdrBridge? = null
+
+    private val viewPrefs = application.getSharedPreferences(LocalAudioPrefs.STORE, Context.MODE_PRIVATE)
+
+    // RX1's spectrum view, one place for the screen and the panels: the screen shows and changes
+    // these, and so does a panel's knob (`PhonePanels::view_set`). In the preferences they had.
+    val spectrumZoomState = mutableFloatStateOf(viewPrefs.getFloat("spectrum_zoom", 20f))
+    val spectrumPanState = mutableFloatStateOf(viewPrefs.getFloat("spectrum_pan", 0f))
+    val spectrumRefState = mutableFloatStateOf(viewPrefs.getFloat("spectrum_ref", -30f))
+    val spectrumRangeState = mutableFloatStateOf(viewPrefs.getFloat("spectrum_range", 70f))
+    val waterfallContrastState = mutableFloatStateOf(viewPrefs.getFloat("waterfall_contrast", 1f))
+    val autoRefEnabledState = mutableStateOf(viewPrefs.getBoolean("auto_ref_enabled", true))
+    // TL2-1 ctun-auto-recenter setup tick box "Allow zoom below 2x".
+    // Off by default (zoom-min 2x; free of smear, guaranteed by the auto-recenter feature).
+    val allowZoomBelow2xState = mutableStateOf(viewPrefs.getBoolean("allow_zoom_below_2x", false))
+
+    // The tabs, which are the phone's windows: the screen's tabs and a panel's window keys show
+    // and change these.
+    val showDevicesState = mutableStateOf(false)
+    val showChatState = mutableStateOf(false)
+    val deviceSubTabState = mutableIntStateOf(0)
 
     // Declared before anything that can run the preset loader: the poll starts in
     // init on another thread, and a property further down would still be unset.
@@ -238,6 +283,291 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
 
     private var pttSpeakerMuted = false
 
+    /** The control panels on USB; their PTT is [ptt]'s, as every other PTT of the app. */
+    private var panelUsb: PanelUsb? = null
+
+    /** Set in [onCleared]: a PTT change of the panels posted after it is not acted on. */
+    @Volatile private var cleared = false
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** What the panel file said when it was read, for the settings. */
+    private val _panelFileStatus = MutableStateFlow("")
+    val panelFileStatus: StateFlow<String> = _panelFileStatus.asStateFlow()
+
+    /** The tuning steps of a click of a panel's knob, with their words, as the panels offer them. */
+    val panelEncoderSteps: List<Pair<Long, String>>
+        get() = bridge?.panelEncoderSteps()?.map { it.hz.toLong() to it.label } ?: emptyList()
+    private val _panelIconStatus = MutableStateFlow("")
+    val panelIconStatus: StateFlow<String> = _panelIconStatus.asStateFlow()
+
+    /** Where the panels read the pictures for their keys: the app's copy of a folder chosen. */
+    private var panelIconDir: java.io.File? = null
+
+    /** Held by an import of a folder of pictures, so two never share the folders beside the copy. */
+    private val panelIconImport = kotlinx.coroutines.sync.Mutex()
+
+    private val _panelEncoderHz = MutableStateFlow(0L)
+    val panelEncoderHz: StateFlow<Long> = _panelEncoderHz.asStateFlow()
+
+    /** The knob step chosen in the settings: given to the panels and kept for the next start. */
+    fun setPanelEncoderStep(hz: Long) {
+        val b = bridge ?: return
+        if (!b.setPanelEncoderStep(hz.toULong())) return
+        _panelEncoderHz.value = hz
+        getApplication<Application>()
+            .getSharedPreferences(LocalAudioPrefs.STORE, android.content.Context.MODE_PRIVATE)
+            .edit().putLong(PANEL_ENCODER_HZ, hz).apply()
+    }
+
+    private fun startPanels() {
+        val b = bridge ?: return
+        b.panelsStart(ptt, object : PanelListener {
+            // From the panels' thread: the change is made where every PTT change is. While the
+            // wizard is up it only lets go: a press the panels took just before they saw it keys
+            // nothing, and they let it go themselves in their next frame.
+            override fun pttChanged() {
+                try {
+                    main.post {
+                        if (cleared) return@post
+                        if (wizardShown && ptt.asking() != null) {
+                            Log.i(TAG, "A panel PTT while the wizard is open: not keyed")
+                        } else {
+                            reconcilePtt(activePttTarget)
+                        }
+                    }
+                } catch (e: Throwable) {
+                    // Nothing may throw into the Rust.
+                }
+            }
+
+            // A value of RX1's view as a panel set it, from the panels' thread: shown and kept here.
+            override fun spectrumSet(what: SpectrumValue, value: Float, appTold: UInt) {
+                try {
+                    main.post {
+                        if (cleared) return@post
+                        panelSpectrumSet(what, value, appTold)
+                    }
+                } catch (e: Throwable) {
+                    // Nothing may throw into the Rust.
+                }
+            }
+
+            // A window key, from the panels' thread: decided on the tab shown now.
+            override fun windowKey(screen: PhoneScreen, radio: UByte) {
+                try {
+                    main.post {
+                        if (cleared) return@post
+                        panelWindowKey(screen, radio.toInt())
+                    }
+                } catch (e: Throwable) {
+                    // Nothing may throw into the Rust.
+                }
+            }
+
+            // A Yaesu audio key, from the panels' thread: done where the screen's switch is.
+            override fun yaesuAudioKey(slot: UByte) {
+                try {
+                    main.post {
+                        if (cleared) return@post
+                        panelYaesuAudioKey(slot.toInt())
+                    }
+                } catch (e: Throwable) {
+                    // Nothing may throw into the Rust.
+                }
+            }
+        })
+        val kept = getApplication<Application>()
+            .getSharedPreferences(LocalAudioPrefs.STORE, android.content.Context.MODE_PRIVATE)
+            .getLong(PANEL_ENCODER_HZ, 0L)
+        if (kept != 0L) b.setPanelEncoderStep(kept.toULong())
+        // What the panels tune by: the kept choice, else their own default.
+        _panelEncoderHz.value = b.panelEncoderStep().toLong()
+        val icons = java.io.File(b.setPanelIconHome(getApplication<Application>().filesDir.absolutePath))
+        panelIconDir = icons
+        restorePanelIcons(icons)
+        showPanelIcons(icons.listFiles()?.count { it.isFile } ?: 0, 0)
+        val file = java.io.File(getApplication<Application>().filesDir, PANEL_FILE)
+        if (file.exists()) {
+            try {
+                showPanelFile(b.setPanelConfig(file.readText()))
+            } catch (e: Exception) {
+                Log.w(TAG, "The saved panel file could not be read", e)
+            }
+        } else {
+            _panelFileStatus.value = getApplication<Application>().getString(R.string.panels_file_none)
+        }
+        panelUsb = PanelUsb(getApplication(), b, viewModelScope).also { it.start() }
+    }
+
+    private fun showPanelFile(unread: List<String>) {
+        val app = getApplication<Application>()
+        _panelFileStatus.value = if (unread.isEmpty()) {
+            app.getString(R.string.panels_file_read)
+        } else {
+            app.getString(R.string.panels_file_unread, unread.size, unread.first())
+        }
+    }
+
+    private fun showPanelIcons(read: Int, skipped: Int) {
+        val app = getApplication<Application>()
+        _panelIconStatus.value = when {
+            read == 0 && skipped == 0 -> app.getString(R.string.panels_icons_none)
+            skipped == 0 -> app.getString(R.string.panels_icons_read, read)
+            else -> app.getString(R.string.panels_icons_skipped, read, skipped)
+        }
+    }
+
+    /**
+     * The folder of pictures chosen in the settings (as the desktop's icons folder): its pictures
+     * are copied into the app's own files, in place of the last ones. They are copied into a folder
+     * of their own first and only then put in place, so a copy that fails leaves the last set as it
+     * was. Which file is a picture is the Rust's rule (panelIconWanted). The panels see the new set
+     * within a few seconds.
+     */
+    fun importPanelIcons(tree: android.net.Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val b = bridge ?: return@launch
+            val dir = panelIconDir ?: return@launch
+            val app = getApplication<Application>()
+            // One import at a time: both use the same two folders beside the copy.
+            panelIconImport.withLock {
+                val fresh = java.io.File(dir.parentFile, dir.name + ".new")
+                val last = java.io.File(dir.parentFile, dir.name + ".old")
+                var read = 0
+                var skipped = 0
+                try {
+                    // The last set is the one there is: an import does not clear it while it is not back.
+                    if (!restorePanelIcons(dir)) throw java.io.IOException("the last set is not back in place")
+                    fresh.deleteRecursively()
+                    if (!fresh.mkdirs()) throw java.io.IOException("no folder ${fresh.name}")
+                    val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+                        tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
+                    val columns = arrayOf(
+                        android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        android.provider.DocumentsContract.Document.COLUMN_SIZE,
+                        android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    )
+                    app.contentResolver.query(children, columns, null, null, null)?.use { c ->
+                        while (c.moveToNext()) {
+                            val name = c.getString(1)
+                            // A folder in it is left out, as any other file that is no picture.
+                            val folder = c.getString(3) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR
+                            // The reader's rule, also for a name with a folder in it.
+                            if (name == null || folder || !b.panelIconWanted(name, c.getLong(2).toULong())) {
+                                skipped++
+                                continue
+                            }
+                            val doc = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
+                            app.contentResolver.openInputStream(doc)?.use { input ->
+                                java.io.File(fresh, name).outputStream().use { input.copyTo(it) }
+                            } ?: throw java.io.IOException("$name could not be opened")
+                            read++
+                        }
+                    } ?: throw java.io.IOException("the folder could not be listed")
+                    last.deleteRecursively()
+                    if (dir.exists() && !dir.renameTo(last)) throw java.io.IOException("the last set could not be moved")
+                    if (!fresh.renameTo(dir)) {
+                        if (last.exists() && !last.renameTo(dir)) {
+                            uniffi.sdr_remote.logLine("Panels: the last set of pictures could not be put back; it is kept as ${last.name}")
+                        }
+                        throw java.io.IOException("the new set could not be put in place")
+                    }
+                    last.deleteRecursively()
+                    uniffi.sdr_remote.logLine("Panels: $read pictures for the keys imported, $skipped other files left out")
+                    showPanelIcons(read, skipped)
+                } catch (e: Exception) {
+                    fresh.deleteRecursively()
+                    uniffi.sdr_remote.logLine("Panels: the folder of pictures chosen could not be imported (${e.message})")
+                    _panelIconStatus.value = app.getString(R.string.panels_icons_failed)
+                }
+            }
+        }
+    }
+
+    /**
+     * The last set of pictures back in place when an import stopped between its two moves (the app
+     * was ended there): the copy is missing and the last set is beside it. Before the panels read the
+     * copy, and before an import clears the folders beside it. False when the last set is still
+     * beside a missing copy: then it is the only one there is.
+     */
+    private fun restorePanelIcons(dir: java.io.File): Boolean {
+        val last = java.io.File(dir.parentFile, dir.name + ".old")
+        if (dir.exists() || !last.exists()) return true
+        if (last.renameTo(dir)) {
+            uniffi.sdr_remote.logLine("Panels: the last set of pictures is back in place (an import had stopped)")
+            return true
+        }
+        uniffi.sdr_remote.logLine("Panels: the last set of pictures could not be put back; it is kept as ${last.name}")
+        return false
+    }
+
+    /**
+     * The panel file chosen in the settings (the desktop's thetislink-surfaces.conf): given to the
+     * panels and kept, so it is there at the next start.
+     */
+    fun importPanelFile(uri: android.net.Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val b = bridge ?: return@launch
+            val app = getApplication<Application>()
+            val bytes = try {
+                app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            } catch (e: Exception) {
+                null
+            }
+            if (bytes == null || bytes.size > PANEL_FILE_MAX_BYTES) {
+                uniffi.sdr_remote.logLine("Panels: the panel file chosen could not be read (${bytes?.size ?: "nothing"} bytes)")
+                _panelFileStatus.value = app.getString(R.string.panels_file_failed)
+                return@launch
+            }
+            val text = String(bytes, Charsets.UTF_8)
+            val unread = b.setPanelConfig(text)
+            try {
+                java.io.File(app.filesDir, PANEL_FILE).writeText(text)
+            } catch (e: Exception) {
+                Log.w(TAG, "The panel file could not be kept", e)
+            }
+            showPanelFile(unread)
+        }
+    }
+
+    // Read by the first emission of the screen's tellers, which runs inside `init` (Main.immediate):
+    // declared before it, so they are set by then and not set again after it.
+    /**
+     * The view the panels hold, as told to them or by them, value by value. A value the app changes
+     * itself goes to them; a panel's is not told back, so its next turn steps on from its own last
+     * value and not from an older one still on its way here. A panel's value is the only one it
+     * confirms: one the app changed meanwhile still goes.
+     */
+    private var lookAgreed: SpectrumLook? = null
+
+    /** How often this app told each value of the view, by `SpectrumValue` (Rust counts the same). */
+    private val lookTold = IntArray(SpectrumValue.entries.size)
+
+    /** The tab a window key left, and the one it opened: a second press goes back while that shows. */
+    private var tabBeforeKey: Pair<TabShown, TabShown>? = null
+
+    // Read by the poll, which `init` starts (on another thread, but it may run before the rest of
+    // the class is set up): declared before it too.
+    /** Radio the per-radio TX chain was last pushed for; -1 = nothing pushed yet. */
+    private var lastTxChainRadio: Int = -1
+
+    /** What the engine was last told about the Thetis-autostart option. The
+     *  engine decides and launches, once per client run, on the server's first
+     *  report after connecting - the same rule as the desktop
+     *  (sdr_remote_logic::thetis_autostart). Until build 138 this file had
+     *  its own copy, which fired the first time it saw "not running": also
+     *  when the operator closed Thetis on purpose after connecting. */
+    private var thetisAutostartSent: Boolean? = null
+
+    private var lastHeadsetActive: Boolean? = null
+
+    private var lastHeadsetForEq: Boolean? = null
+
+    /** The phone's network and position for the measurement file (build 181). */
+    private val networkMeter = com.sdrremote.measure.NetworkMeter(getApplication())
+
     init {
         try {
             // Relay transport (for mobile behind CGNAT / without port forwarding).
@@ -325,6 +655,15 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                 Log.w(TAG, "Saved local settings could not be restored", e)
             }
             Log.i(TAG, "SdrBridge created successfully (relay=$relayEnabled, lang=$uiLang)")
+            // Its own try, as the two above: panels that cannot start are panels, not an app.
+            try {
+                startPanels()
+            } catch (e: Exception) {
+                Log.w(TAG, "The control panels could not start", e)
+            }
+            // What the panels read of the screen: RX1's view and the tab up.
+            tellSpectrumLook()
+            tellScreen()
             startPolling()
             startChatPolling()
             watchNetwork()
@@ -659,8 +998,81 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         pttDenied = s.pttDenied,
                         stationNotices = s.stationNotices,
                         canConnect = s.canConnect,
-                        yaesuHeldByOther = s.yaesuHeldByOther,
-                        yaesu2HeldByOther = s.yaesu2HeldByOther,
+                        yaesu = YaesuUiState(
+                            yaesuHeldByOther = s.yaesuHeldByOther,
+                            yaesu2HeldByOther = s.yaesu2HeldByOther,
+                            yaesuAudioPackets = s.yaesuAudioPackets.toLong(),
+                            yaesuJitterMs = s.yaesuJitterMs,
+                            yaesuBufferDepth = s.yaesuBufferDepth.toInt(),
+                            yaesu2AudioPackets = s.yaesu2AudioPackets.toLong(),
+                            yaesu2JitterMs = s.yaesu2JitterMs,
+                            yaesu2BufferDepth = s.yaesu2BufferDepth.toInt(),
+                            yaesuLabel = s.yaesuLabel,
+                            yaesu2Label = s.yaesu2Label,
+                            yaesuMicLevel = s.yaesuMicLevel,
+                            yaesuConnected = s.yaesuConnected,
+                            yaesuFreqA = s.yaesuFreqA.toLong(),
+                            yaesuFreqB = s.yaesuFreqB.toLong(),
+                            yaesuMode = s.yaesuMode.toInt(),
+                            yaesuSmeter = s.yaesuSmeter.toInt(),
+                            yaesuTxActive = s.yaesuTxActive,
+                            yaesuPowerOn = s.yaesuPowerOn,
+                            yaesuAfGain = s.yaesuAfGain.toInt(),
+                            yaesuTxPower = s.yaesuTxPower.toInt(),
+                            yaesuSquelch = s.yaesuSquelch.toInt(),
+                            yaesuRfGain = s.yaesuRfGain.toInt(),
+                            yaesuMicGain = s.yaesuMicGain.toInt(),
+                            yaesuVfoSelect = s.yaesuVfoSelect.toInt(),
+                            yaesuMemoryChannel = s.yaesuMemoryChannel.toInt(),
+                            yaesuSplit = s.yaesuSplit,
+                            yaesuScan = s.yaesuScan,
+                            yaesuMemoryData = if (s.yaesuMemoryData.isNotEmpty()) {
+                                _yaesuMemData.value = s.yaesuMemoryData
+                                s.yaesuMemoryData
+                            } else _yaesuMemData.value,
+                            yaesuMenuData = if (s.yaesuMenuData.isNotEmpty()) {
+                                _yaesuMenuData.value = s.yaesuMenuData
+                                s.yaesuMenuData
+                            } else _yaesuMenuData.value,
+                            yaesu2MenuData = if (s.yaesu2MenuData.isNotEmpty()) {
+                                _yaesu2MenuData.value = s.yaesu2MenuData
+                                s.yaesu2MenuData
+                            } else _yaesu2MenuData.value,
+                            yaesuModel = s.yaesuModel.toInt(),
+                            yaesuTunerState = s.yaesuTunerState.toInt(),
+                            yaesuHiSwr = s.yaesuHiSwr,
+                            yaesuTxPowerMax = s.yaesuTxPowerMax.toInt(),
+                            yaesuFeatureToggles = s.yaesuFeatureToggles,
+                            yaesuFeatureLevels = s.yaesuFeatureLevels.map { it.toInt() },
+                            yaesuFeatureFreqs = s.yaesuFeatureFreqs.map { it.toInt() },
+                            yaesu2Connected = s.yaesu2Connected,
+                            yaesu2Model = s.yaesu2Model.toInt(),
+                            yaesu2TunerState = s.yaesu2TunerState.toInt(),
+                            yaesu2HiSwr = s.yaesu2HiSwr,
+                            yaesu2TxPowerMax = s.yaesu2TxPowerMax.toInt(),
+                            yaesu2FreqA = s.yaesu2FreqA.toLong(),
+                            yaesu2FreqB = s.yaesu2FreqB.toLong(),
+                            yaesu2Mode = s.yaesu2Mode.toInt(),
+                            yaesu2Smeter = s.yaesu2Smeter.toInt(),
+                            yaesu2TxActive = s.yaesu2TxActive,
+                            yaesu2PowerOn = s.yaesu2PowerOn,
+                            yaesu2AfGain = s.yaesu2AfGain.toInt(),
+                            yaesu2TxPower = s.yaesu2TxPower.toInt(),
+                            yaesu2Squelch = s.yaesu2Squelch.toInt(),
+                            yaesu2RfGain = s.yaesu2RfGain.toInt(),
+                            yaesu2MicGain = s.yaesu2MicGain.toInt(),
+                            yaesu2VfoSelect = s.yaesu2VfoSelect.toInt(),
+                            yaesu2MemoryChannel = s.yaesu2MemoryChannel.toInt(),
+                            yaesu2Split = s.yaesu2Split,
+                            yaesu2Scan = s.yaesu2Scan,
+                            yaesu2MemoryData = if (s.yaesu2MemoryData.isNotEmpty()) {
+                                _yaesu2MemData.value = s.yaesu2MemoryData
+                                s.yaesu2MemoryData
+                            } else _yaesu2MemData.value,
+                            yaesu2FeatureToggles = s.yaesu2FeatureToggles,
+                            yaesu2FeatureLevels = s.yaesu2FeatureLevels.map { it.toInt() },
+                            yaesu2FeatureFreqs = s.yaesu2FeatureFreqs.map { it.toInt() },
+                        ),
                         audioError = s.audioError,
                         authRejected = s.authRejected,
                         totpRequired = s.totpRequired,
@@ -683,12 +1095,6 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         jitterMs = s.jitterMs,
                         bufferDepth = s.bufferDepth.toInt(),
                         rxPackets = s.rxPackets.toLong(),
-                        yaesuAudioPackets = s.yaesuAudioPackets.toLong(),
-                        yaesuJitterMs = s.yaesuJitterMs,
-                        yaesuBufferDepth = s.yaesuBufferDepth.toInt(),
-                        yaesu2AudioPackets = s.yaesu2AudioPackets.toLong(),
-                        yaesu2JitterMs = s.yaesu2JitterMs,
-                        yaesu2BufferDepth = s.yaesu2BufferDepth.toInt(),
                         vrx1AudioPackets = s.vrx1AudioPackets.toLong(),
                         vrx1JitterMs = s.vrx1JitterMs,
                         vrx1BufferDepth = s.vrx1BufferDepth.toInt(),
@@ -700,10 +1106,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         upKbps = s.upKbps.toInt(),
                         dxSpotsEnabled = s.dxSpotsEnabled,
                         dxClusterAvailable = s.dxClusterAvailable,
-                        yaesuLabel = s.yaesuLabel,
-                        yaesu2Label = s.yaesu2Label,
                         captureLevel = s.captureLevel,
-                        yaesuMicLevel = s.yaesuMicLevel,
                         micInputClip = s.micInputClip,
                         playbackLevel = s.playbackLevel,
                         frequencyHz = s.frequencyHz.toLong(),
@@ -713,6 +1116,8 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         powerOn = s.powerOn,
                         txProfile = s.txProfile.toInt(),
                         nrLevel = s.nrLevel.toInt(),
+                        nrText = s.nrText,
+                        nrNext = s.nrNext.toInt(),
                         anfOn = s.anfOn,
                         nbLevel = s.nbLevel.toInt(),
                         diversityEnabled = s.diversityEnabled,
@@ -727,9 +1132,11 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         rxVolumeSynced = s.rxVolumeSynced,
                         agcEnabled = s.agcEnabled,
                         otherTx = s.otherTx,
+                        radioTransmits = s.radioTransmits,
                         meterTx = s.smeterTx,
                         autoRefPaused = s.autoRefPaused,
                         transmitting = ptt.asking() != null,
+                        thetisTransmitting = ptt.asking() == PttTarget.THETIS,
                         filterLowHz = s.filterLowHz,
                         filterHighHz = s.filterHighHz,
                         thetisConfigured = s.thetisConfigured,
@@ -757,6 +1164,11 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         amplitecConnected = s.amplitecConnected,
                         amplitecSwitchA = s.amplitecSwitchA.toInt(),
                         amplitecSwitchB = s.amplitecSwitchB.toInt(),
+                        amplitecBOnAir = s.amplitecBOnAir,
+                        tunePtt = s.tunePtt?.toInt(),
+                        tuneKeySdr = s.tuneKeySdr,
+                        tuneKeyYaesu1 = s.tuneKeyYaesu1,
+                        tuneKeyYaesu2 = s.tuneKeyYaesu2,
                         amplitecLabels = s.amplitecLabels,
                         tunerConnected = s.tunerConnected,
                         tunerState = s.tunerState.toInt(),
@@ -767,6 +1179,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         speBand = s.speBand.toInt(),
                         spePtt = s.spePtt,
                         spePowerW = s.spePowerW.toInt(),
+                        speHeldPowerW = s.speHeldPowerW.toInt(),
                         speSwrX10 = s.speSwrX10.toInt(),
                         speTemp = s.speTemp.toInt(),
                         speWarning = s.speWarning.toInt(),
@@ -787,6 +1200,7 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         rf2kVoltageX10 = s.rf2kVoltageX10.toInt(),
                         rf2kCurrentX10 = s.rf2kCurrentX10.toInt(),
                         rf2kForwardW = s.rf2kForwardW.toInt(),
+                        rf2kHeldPowerW = s.rf2kHeldPowerW.toInt(),
                         rf2kReflectedW = s.rf2kReflectedW.toInt(),
                         rf2kSwrX100 = s.rf2kSwrX100.toInt(),
                         rf2kMaxForwardW = s.rf2kMaxForwardW.toInt(),
@@ -806,71 +1220,9 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
                         rf2kDeviceName = s.rf2kDeviceName,
                         rf2kAvailable = s.rf2kAvailable,
                         rf2kActive = s.rf2kActive,
-                        yaesuConnected = s.yaesuConnected,
-                        yaesuFreqA = s.yaesuFreqA.toLong(),
-                        yaesuFreqB = s.yaesuFreqB.toLong(),
-                        yaesuMode = s.yaesuMode.toInt(),
-                        yaesuSmeter = s.yaesuSmeter.toInt(),
-                        yaesuTxActive = s.yaesuTxActive,
-                        yaesuPowerOn = s.yaesuPowerOn,
-                        yaesuAfGain = s.yaesuAfGain.toInt(),
-                        yaesuTxPower = s.yaesuTxPower.toInt(),
-                        yaesuSquelch = s.yaesuSquelch.toInt(),
-                        yaesuRfGain = s.yaesuRfGain.toInt(),
-                        yaesuMicGain = s.yaesuMicGain.toInt(),
-                        yaesuVfoSelect = s.yaesuVfoSelect.toInt(),
-                        yaesuMemoryChannel = s.yaesuMemoryChannel.toInt(),
-                        yaesuSplit = s.yaesuSplit,
-                        yaesuScan = s.yaesuScan,
                         playbackLevelYaesu = s.playbackLevelYaesu,
-                        yaesuMemoryData = if (s.yaesuMemoryData.isNotEmpty()) {
-                            _yaesuMemData.value = s.yaesuMemoryData
-                            s.yaesuMemoryData
-                        } else _yaesuMemData.value,
-                        yaesuMenuData = if (s.yaesuMenuData.isNotEmpty()) {
-                            _yaesuMenuData.value = s.yaesuMenuData
-                            s.yaesuMenuData
-                        } else _yaesuMenuData.value,
-                        yaesu2MenuData = if (s.yaesu2MenuData.isNotEmpty()) {
-                            _yaesu2MenuData.value = s.yaesu2MenuData
-                            s.yaesu2MenuData
-                        } else _yaesu2MenuData.value,
-                        yaesuModel = s.yaesuModel.toInt(),
-                        yaesuTunerState = s.yaesuTunerState.toInt(),
-                        yaesuHiSwr = s.yaesuHiSwr,
                         paDriveWarning = s.paDriveWarning,
-                        yaesuTxPowerMax = s.yaesuTxPowerMax.toInt(),
-                        yaesuFeatureToggles = s.yaesuFeatureToggles,
-                        yaesuFeatureLevels = s.yaesuFeatureLevels.map { it.toInt() },
-                        yaesuFeatureFreqs = s.yaesuFeatureFreqs.map { it.toInt() },
-                        yaesu2Connected = s.yaesu2Connected,
-                        yaesu2Model = s.yaesu2Model.toInt(),
-                        yaesu2TunerState = s.yaesu2TunerState.toInt(),
-                        yaesu2HiSwr = s.yaesu2HiSwr,
-                        yaesu2TxPowerMax = s.yaesu2TxPowerMax.toInt(),
-                        yaesu2FreqA = s.yaesu2FreqA.toLong(),
-                        yaesu2FreqB = s.yaesu2FreqB.toLong(),
-                        yaesu2Mode = s.yaesu2Mode.toInt(),
-                        yaesu2Smeter = s.yaesu2Smeter.toInt(),
-                        yaesu2TxActive = s.yaesu2TxActive,
-                        yaesu2PowerOn = s.yaesu2PowerOn,
-                        yaesu2AfGain = s.yaesu2AfGain.toInt(),
-                        yaesu2TxPower = s.yaesu2TxPower.toInt(),
-                        yaesu2Squelch = s.yaesu2Squelch.toInt(),
-                        yaesu2RfGain = s.yaesu2RfGain.toInt(),
-                        yaesu2MicGain = s.yaesu2MicGain.toInt(),
-                        yaesu2VfoSelect = s.yaesu2VfoSelect.toInt(),
-                        yaesu2MemoryChannel = s.yaesu2MemoryChannel.toInt(),
-                        yaesu2Split = s.yaesu2Split,
-                        yaesu2Scan = s.yaesu2Scan,
                         playbackLevelYaesu2 = s.playbackLevelYaesu2,
-                        yaesu2MemoryData = if (s.yaesu2MemoryData.isNotEmpty()) {
-                            _yaesu2MemData.value = s.yaesu2MemoryData
-                            s.yaesu2MemoryData
-                        } else _yaesu2MemData.value,
-                        yaesu2FeatureToggles = s.yaesu2FeatureToggles,
-                        yaesu2FeatureLevels = s.yaesu2FeatureLevels.map { it.toInt() },
-                        yaesu2FeatureFreqs = s.yaesu2FeatureFreqs.map { it.toInt() },
                         // Keep the chosen radio; fall back if it is not (yet) connected.
                         selectedRadio = run {
                             val sel = cur.selectedRadio
@@ -973,9 +1325,6 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    /** Radio the per-radio TX chain was last pushed for; -1 = nothing pushed yet. */
-    private var lastTxChainRadio: Int = -1
-
     /** Push the selected radio's mic gain and compressor into the engine.
      *
      *  Same class of bug as the Thetis autostart: this used to be a
@@ -1019,14 +1368,6 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         yaesuTxAgc(txAgc)
     }
 
-    /** What the engine was last told about the Thetis-autostart option. The
-     *  engine decides and launches, once per client run, on the server's first
-     *  report after connecting - the same rule as the desktop
-     *  (sdr_remote_logic::thetis_autostart). Until build 138 this file had
-     *  its own copy, which fired the first time it saw "not running": also
-     *  when the operator closed Thetis on purpose after connecting. */
-    private var thetisAutostartSent: Boolean? = null
-
     private fun syncThetisAutostart() {
         val on = getApplication<Application>()
             .getSharedPreferences(LocalAudioPrefs.STORE, Context.MODE_PRIVATE)
@@ -1038,15 +1379,11 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private var lastHeadsetActive: Boolean? = null
-
     /** Track headset state for PTT-time TX profile switch.
      *  Does NOT send profile change: that happens only in setPtt(). */
     fun checkMicProfileSwitch() {
         lastHeadsetActive = audioRouting.headsetActive
     }
-
-    private var lastHeadsetForEq: Boolean? = null
 
     /** Loads the preset that belongs to the SELECTED radio and the current audio
      *  route - its bands and, since build 38, its TX chain - stores and sends it,
@@ -1182,9 +1519,6 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         // poll, not this button (build 182).
     }
 
-    /** The phone's network and position for the measurement file (build 181). */
-    private val networkMeter = com.sdrremote.measure.NetworkMeter(getApplication())
-
     /** "Relay only" from the measurement screen (build 137). */
     fun setRelayOnly(on: Boolean) {
         bridge?.setRelayOnly(on)
@@ -1272,6 +1606,9 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     // handle the audio purely through volume (only the active and chosen radio audible) plus a Thetis mute.
     private fun sel(): Int = _state.value.selectedRadio
 
+    /** This client transmits, or asked to: the PTT asked for now (`SdrUiState.transmitting` is its poll). */
+    private fun transmittingNow(): Boolean = ptt.asking() != null
+
     /** Only the active and selected Yaesu is audible; the other one (and both when inactive) stays silent. */
     private fun applyYaesuAudio() {
         val active = _yaesuMode.value
@@ -1305,8 +1642,8 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         val active = _yaesuMode.value
         val s = sel()
         val st = _state.value
-        val want0 = (s == 0) && st.yaesuConnected && (yaesuWindowOpen || active)
-        val want1 = (s == 1) && st.yaesu2Connected && (yaesuWindowOpen || active)
+        val want0 = (s == 0) && st.yaesu.yaesuConnected && (yaesuWindowOpen || active)
+        val want1 = (s == 1) && st.yaesu.yaesu2Connected && (yaesuWindowOpen || active)
         viewModelScope.launch(Dispatchers.IO) {
             val changed = (want0 != subbed0) || (want1 != subbed1)
             if (want0 != subbed0) {
@@ -1332,8 +1669,8 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     private fun checkYaesuPresenceAutoSwitch() {
         val st = _state.value
         val sel = st.selectedRadio
-        val p0 = st.yaesuConnected
-        val p1 = st.yaesu2Connected
+        val p0 = st.yaesu.yaesuConnected
+        val p1 = st.yaesu.yaesu2Connected
         if (sel != prevYaesuSel || p0 != prevPresent0 || p1 != prevPresent1) {
             val selChanged = sel != prevYaesuSel
             prevYaesuSel = sel
@@ -1345,6 +1682,230 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
             // as manual selectRadio() does.
             if (selChanged) loadAssignedYaesuEqPreset()
         }
+    }
+
+    /** RX1's spectrum view as the panels hold it. */
+    private data class SpectrumLook(
+        val zoom: Float, val pan: Float, val ref: Float, val range: Float, val contrast: Float,
+        val autoRef: Boolean, val allowBelow2x: Boolean,
+    )
+
+    private fun spectrumLook() = SpectrumLook(
+        spectrumZoomState.floatValue, spectrumPanState.floatValue, spectrumRefState.floatValue,
+        spectrumRangeState.floatValue, waterfallContrastState.floatValue, autoRefEnabledState.value,
+        allowZoomBelow2xState.value,
+    )
+
+
+    /** Each value of the view the app changes, to the panels, from the start on. */
+    private fun tellSpectrumLook() {
+        viewModelScope.launch {
+            snapshotFlow { spectrumLook() }.collect { v ->
+                val a = lookAgreed
+                val b = bridge ?: return@collect
+                val told = listOf(
+                    SpectrumValue.ZOOM to v.zoom.takeIf { a == null || it != a.zoom },
+                    SpectrumValue.PAN to v.pan.takeIf { a == null || it != a.pan },
+                    SpectrumValue.REF to v.ref.takeIf { a == null || it != a.ref },
+                    SpectrumValue.RANGE to v.range.takeIf { a == null || it != a.range },
+                    SpectrumValue.CONTRAST to v.contrast.takeIf { a == null || it != a.contrast },
+                )
+                b.setPhoneView(
+                    told[0].second,
+                    told[1].second,
+                    told[2].second,
+                    told[3].second,
+                    told[4].second,
+                    v.autoRef.takeIf { a == null || it != a.autoRef },
+                    v.allowBelow2x.takeIf { a == null || it != a.allowBelow2x },
+                    v.autoRef,
+                )
+                // An automatic reference does not count, as in Rust: it never outdates a panel's.
+                for ((what, value) in told) if (value != null && !(what == SpectrumValue.REF && v.autoRef)) lookTold[what.ordinal]++
+                lookAgreed = v
+            }
+        }
+    }
+
+    /**
+     * One value of RX1's view as a panel set it: shown and kept as the screen's slider keeps it, that
+     * value only; a reference also ends the automatic one, as on the desktop.
+     */
+    private fun panelSpectrumSet(what: SpectrumValue, value: Float, appTold: UInt) {
+        val agreed = lookAgreed ?: spectrumLook()
+        // The app's own value is the newer one: told after the panel set this (Rust had heard it
+        // fewer times), or changed here and not told yet; an automatic reference is neither.
+        val mine = spectrumLook()
+        val changedHere = when (what) {
+            SpectrumValue.ZOOM -> mine.zoom != agreed.zoom
+            SpectrumValue.PAN -> mine.pan != agreed.pan
+            SpectrumValue.REF -> mine.ref != agreed.ref && !mine.autoRef
+            SpectrumValue.RANGE -> mine.range != agreed.range
+            SpectrumValue.CONTRAST -> mine.contrast != agreed.contrast
+        }
+        if (lookTold[what.ordinal].toUInt() != appTold || changedHere) {
+            Log.i(TAG, "Panels: RX1's spectrum $what from a panel, older than the app's, not shown")
+            return
+        }
+        val edit = viewPrefs.edit()
+        lookAgreed = when (what) {
+            SpectrumValue.ZOOM -> {
+                spectrumZoomState.floatValue = value
+                edit.putFloat("spectrum_zoom", value)
+                agreed.copy(zoom = value)
+            }
+            SpectrumValue.PAN -> {
+                spectrumPanState.floatValue = value
+                edit.putFloat("spectrum_pan", value)
+                agreed.copy(pan = value)
+            }
+            SpectrumValue.REF -> {
+                spectrumRefState.floatValue = value
+                autoRefEnabledState.value = false
+                edit.putFloat("spectrum_ref", value).putBoolean("auto_ref_enabled", false)
+                agreed.copy(ref = value, autoRef = false)
+            }
+            SpectrumValue.RANGE -> {
+                spectrumRangeState.floatValue = value
+                edit.putFloat("spectrum_range", value)
+                agreed.copy(range = value)
+            }
+            SpectrumValue.CONTRAST -> {
+                waterfallContrastState.floatValue = value
+                edit.putFloat("waterfall_contrast", value)
+                uniffi.sdr_remote.bandOf(_state.value.frequencyHz.toULong())?.let { edit.putFloat("wf_contrast_$it", value) }
+                agreed.copy(contrast = value)
+            }
+        }
+        edit.apply()
+    }
+
+    /** A tab of the screen: devices or not, the chat over it, the device tab, and the radio chosen. */
+    private data class TabShown(val devices: Boolean, val chat: Boolean, val subTab: Int, val radio: Int)
+
+    private fun tabShown() = TabShown(showDevicesState.value, showChatState.value, deviceSubTabState.intValue, sel())
+
+    /** Whether radio [slot] is there to be chosen. */
+    private fun radioConnected(slot: Int): Boolean =
+        if (slot == 0) _state.value.yaesu.yaesuConnected else _state.value.yaesu.yaesu2Connected
+
+    /** Whether showing [tab] asks for its radio: another radio, or a radio's own (Yaesu) tab. */
+    private fun needsRadio(tab: TabShown): Boolean =
+        tab.radio != sel() || (tab.devices && !tab.chat && tab.subTab == YAESU_DEVICE_TAB)
+
+    /** A tab shown, and its radio chosen as the radio buttons choose it: false when that is refused. */
+    private fun show(tab: TabShown): Boolean {
+        if (needsRadio(tab) && !radioConnected(tab.radio)) return false
+        if (sel() != tab.radio) {
+            selectRadio(tab.radio)
+            if (sel() != tab.radio) return false
+        }
+        showDevicesState.value = tab.devices
+        showChatState.value = tab.chat
+        deviceSubTabState.intValue = tab.subTab
+        return true
+    }
+
+
+    /** The screen as the panels read it: the tab up and the radio of the Yaesu tab, from the start on. */
+    private fun tellScreen() {
+        viewModelScope.launch {
+            snapshotFlow { tabShown() }
+                .combine(_state.map { it.selectedRadio }.distinctUntilChanged()) { _, _ -> }
+                .collect {
+                    // As it is now, not as either flow told it: a key changes the radio and then the
+                    // tab, and the one between (the old tab, the new radio) is no tab by hand.
+                    val tab = tabShown()
+                    val radio = tab.radio
+                    // Any other tab or radio, by hand: the way back is gone.
+                    if (tabBeforeKey?.second != tab) tabBeforeKey = null
+                    val screen = when {
+                        tab.chat -> PhoneScreen.CHAT
+                        !tab.devices -> PhoneScreen.RADIO
+                        tab.subTab == YAESU_DEVICE_TAB -> PhoneScreen.YAESU
+                        else -> PhoneScreen.DEVICES
+                    }
+                    bridge?.setPhoneScreen(screen, radio.toUByte())
+                }
+        }
+    }
+
+    /**
+     * A panel's window key: the tab of RX1 (the radio tab) or of a radio (the Yaesu tab with that
+     * radio), or, when that shows already, the tab and radio the key left. A radio is chosen as the
+     * radio buttons choose it, so not while this client transmits.
+     */
+    private fun panelWindowKey(screen: PhoneScreen, radio: Int) {
+        val now = tabShown()
+        val shows = when (screen) {
+            PhoneScreen.RADIO -> !now.devices && !now.chat
+            PhoneScreen.YAESU -> now.devices && !now.chat && now.subTab == YAESU_DEVICE_TAB && sel() == radio
+            else -> return
+        }
+        val name = if (screen == PhoneScreen.RADIO) "RX1" else "Radio ${radio + 1}"
+        if (shows) {
+            val before = tabBeforeKey
+            // The way back holds only while the screen is as the key left it.
+            if (before != null && before.second != now) {
+                Log.i(TAG, "Panels: the $name window key: the tab before is gone")
+                tabBeforeKey = null
+            }
+            val back = tabBeforeKey?.first
+            if (back == null) {
+                Log.i(TAG, "Panels: the $name window key: shown already, no tab to go back to")
+                return
+            }
+            if (needsRadio(back) && !radioConnected(back.radio)) {
+                Log.i(TAG, "Panels: the $name window key: radio not connected")
+                tabBeforeKey = null
+                return
+            }
+            if (!show(back)) {
+                Log.i(TAG, "Panels: the $name window key: radio not switched back")
+                return
+            }
+            Log.i(TAG, "Panels: the $name window key: back to the tab before")
+            tabBeforeKey = null
+            return
+        }
+        val to = if (screen == PhoneScreen.RADIO) now.copy(devices = false, chat = false) else TabShown(true, false, YAESU_DEVICE_TAB, radio)
+        if (needsRadio(to) && !radioConnected(to.radio)) {
+            Log.i(TAG, "Panels: the $name window key: radio not connected")
+            return
+        }
+        if (!show(to)) {
+            Log.i(TAG, "Panels: the $name window key: radio not switched")
+            return
+        }
+        Log.i(TAG, "Panels: the $name window key: shown")
+        tabBeforeKey = now to to
+    }
+
+    /**
+     * A panel's Yaesu audio key, decided here on the main thread against what the app does now, so
+     * two presses before an answer are on and off: listening to that radio already, back to Thetis;
+     * else that radio chosen and listened to, as the Yaesu switch here. Nothing while this client
+     * transmits: a key on a panel is easily touched, and EQ and volume would change mid-TX.
+     */
+    private fun panelYaesuAudioKey(slot: Int) {
+        if (transmittingNow()) {
+            Log.i(TAG, "Panels: the Radio ${slot + 1} audio key: not while transmitting")
+            return
+        }
+        if (_yaesuMode.value && sel() == slot) {
+            Log.i(TAG, "Panels: the Radio ${slot + 1} audio key: back to Thetis")
+            setYaesuActive(false)
+            return
+        }
+        if (sel() != slot) {
+            selectRadio(slot)
+            if (sel() != slot) {
+                Log.i(TAG, "Panels: the Radio ${slot + 1} audio key: radio not switched")
+                return
+            }
+        }
+        Log.i(TAG, "Panels: the Radio ${slot + 1} audio key: listening to radio ${slot + 1}")
+        if (!_yaesuMode.value) setYaesuActive(true)
     }
 
     /** "Yaesu active": switch between Thetis and the selected Yaesu radio (audio routing). */
@@ -1388,7 +1949,8 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         // is worse than a greyed-out button, because now it looks like it
         // worked. Same rule in two places, one of them missed: the third time
         // this shape has cost something today.
-        if (st.transmitting) {
+        // The PTT asked for now, not the poll's copy of it, which can be a round behind a press.
+        if (transmittingNow()) {
             Log.i(TAG, "Radio switch ignored: this client is transmitting")
             return
         }
@@ -1453,16 +2015,40 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
         return prefs.getInt(key, defaultMs).coerceIn(0, 800)
     }
 
+    /** The names last said missing, so the notice comes once per set of names. */
+    private var txProfileMissingSaid: List<String>? = null
+
+    /**
+     * The TX profile of the microphone in use, chosen as the desktop chooses
+     * it (`sdr_remote_logic::tx_profile_choice`, build 19): the microphone
+     * holds one name per radio software, joined by `|`, and the first profile
+     * of THIS connection's list that is one of them is chosen. The list is
+     * the engine's, forgotten with the session, so a place in another radio
+     * software's list never goes out. None of the names in the list: said
+     * once, and the profile stays as it is.
+     */
     private fun applyPttStartSideEffects() {
         val prefs = getApplication<Application>().getSharedPreferences(LocalAudioPrefs.STORE, android.content.Context.MODE_PRIVATE)
         val key = if (audioRouting.headsetActive) "mic_profile_android_bt" else "mic_profile_android_mic"
-        val profileName = prefs.getString(key, "") ?: ""
-        if (profileName.isNotEmpty()) {
-            val profiles = _state.value.txProfileNames
-            val idx = profiles.indexOf(profileName)
-            if (idx >= 0) {
-                bridge?.setControl(0x03u, idx.toUShort())
+        val stored = prefs.getString(key, "") ?: ""
+        val names = stored.split('|').map { it.trim() }.filter { it.isNotEmpty() }
+        val profiles = _state.value.txProfileNames
+        val idx = profiles.indexOfFirst { it in names }
+        if (idx >= 0) {
+            txProfileMissingSaid = null
+            bridge?.setControl(0x03u, idx.toUShort())
+        } else if (names.isNotEmpty() && profiles.isNotEmpty() && idx < 0) {
+            if (txProfileMissingSaid != names) {
+                val app = getApplication<Application>()
+                android.widget.Toast.makeText(
+                    app,
+                    app.getString(com.sdrremote.R.string.tx_profile_missing, names.joinToString("', '")),
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
             }
+            txProfileMissingSaid = names
+        } else {
+            txProfileMissingSaid = null
         }
     }
 
@@ -1550,8 +2136,34 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
       * the button stayed red.
       */
     fun pttDown(source: PttSource, target: PttTarget = currentPttTarget()) {
+        if (wizardShown) {
+            Log.i(TAG, "PTT press from $source ignored: the wizard is open")
+            return
+        }
         val before = ptt.asking()
         ptt.down(target, source)
+        reconcilePtt(before)
+    }
+
+    /** The setup wizard is on the screen: no press keys anything, from any source. */
+    private var wizardShown = false
+
+    /**
+     * The setup wizard came or went. While it is there nothing transmits: what was on
+     * lets go, the Bluetooth button too, and a press from any source does nothing; a
+     * release still goes through. A button held through it keys nothing afterwards,
+     * because a press is an event and it already came.
+     */
+    fun setWizardShown(shown: Boolean) {
+        if (wizardShown == shown) return
+        wizardShown = shown
+        // The panels keep their own PTT: they let it go and key nothing while it is up, too.
+        bridge?.setPanelScreenWithoutControls(shown)
+        Log.i(TAG, if (shown) "PTT off and kept off: the wizard is open" else "PTT free again: the wizard is closed")
+        if (!shown) return
+        val before = ptt.asking()
+        ptt.screenGone()
+        ptt.bluetoothGone()
         reconcilePtt(before)
     }
 
@@ -1849,6 +2461,8 @@ class SdrViewModel(application: Application) : AndroidViewModel(application) {
     fun serverShutdown() { bridge?.serverShutdown() }
 
     override fun onCleared() {
+        cleared = true
+        panelUsb?.stop()
         pollingJob?.cancel()
         chatPollingJob?.cancel()
         // Before the bridge goes: the button releases through the same gate as

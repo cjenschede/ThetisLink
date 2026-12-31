@@ -25,8 +25,10 @@ pub struct Arrival {
     /// The sender holds this transmitter.
     pub from_holder: bool,
     /// The transmitter is keyed for its holder. A radio is keyed on arrival
-    /// (its flag); Thetis when its buffer plays, so for Thetis this is
-    /// `from_holder`: a holder's packet plays, and the press keys it there.
+    /// (its flag); Thetis when its buffer plays, so for Thetis this is "someone
+    /// holds it": a holder's packet plays, and the press keys it there. For
+    /// `intake` that gives the same outcome as `from_holder` would (a sender who
+    /// does not hold it claims either way); the Tune arm reads it to answer no bystander.
     pub keyed: bool,
     /// Older than the newest this transmitter had from that sender
     /// (`older_than_the_newest`).
@@ -204,6 +206,11 @@ mod tests {
         assert_eq!(thetis(false, true, false), Intake::Play, "the holder's release plays");
         assert_eq!(thetis(false, false, false), Intake::Pass, "nobody's release: nothing");
         assert_eq!(thetis(true, false, true), Intake::Stale, "new in 285: a late press after the release takes nothing");
+        // Thetis held by another: keyed, and to `intake` the same as when no one holds it.
+        let bystander = |ptt, stale| intake(Arrival { ptt, from_holder: false, keyed: true, stale, let_go_by_radio: false });
+        assert_eq!(bystander(true, false), Intake::Claim, "a bystander's press asks, as when no one holds it");
+        assert_eq!(bystander(true, true), Intake::Stale);
+        assert_eq!(bystander(false, false), Intake::Pass);
     }
 
     /// A radio: keyed on arrival, so the holder's press on a radio that is not

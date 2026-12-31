@@ -62,7 +62,7 @@ pub enum BoardKind {
 
 impl BoardKind {
     /// Prefix marker for tuners.
-    pub const TUNER_PREFIX: &'static str = "tun_";
+    pub const TUNER_PREFIX: &'static str = sdr_remote_core::tuner_settings::TUNER_SERIAL_PREFIX;
     /// Prefix marker for rotors.
     pub const ROTOR_PREFIX: &'static str = "rot_";
 

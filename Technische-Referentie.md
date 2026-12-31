@@ -1,10 +1,10 @@
-# ThetisLink v2.14.3: Technische Referentie
+# ThetisLink v2.15.0: Technische Referentie
 
 ## 1. Overzicht
 
-ThetisLink is een systeem voor het op afstand bedienen van een Thetis SDR-ontvanger (welke radio Thetis ook bedient, bereikt via TCI en nooit rechtstreeks aangesproken) en van maximaal twee rechtstreeks op de server aangesloten Yaesu transceivers (FT-991A / FTX-1), via een netwerkverbinding. Wat een radio biedt is wat Thetis daarvoor biedt: RX2 en diversity vragen een tweede ontvanger, en de spectrumbreedte volgt de samplerate die de radio kan leveren. Het biedt bidirectionele real-time audio streaming, PTT-bediening, DDC spectrum/waterfall display, volledige RX2/VFO-B ondersteuning, diversity, Yaesu memory channel management en radio settings editor over één versleutelde QUIC-verbinding met Opus codec.
+ThetisLink is een systeem voor het op afstand bedienen van een SDR via Thetis of hpsdr-rs (elke radio die met een van beide werkt, bereikt via TCI en nooit rechtstreeks aangesproken) en van maximaal twee rechtstreeks op de server aangesloten Yaesu transceivers (FT-991A / FTX-1), via een netwerkverbinding. Wat een radio biedt is wat het SDR-programma daarvoor biedt: RX2 en diversity vragen een tweede ontvanger, en de spectrumbreedte volgt de samplerate die de radio kan leveren. Het biedt bidirectionele real-time audio streaming, PTT-bediening, DDC spectrum/waterfall display, volledige RX2/VFO-B ondersteuning, diversity, Yaesu memory channel management en radio settings editor over één versleutelde QUIC-verbinding met Opus codec.
 
-**Versie:** v2.14.3 (gedeeld versienummer in `sdr-remote-core::VERSION`)
+**Versie:** v2.15.0 (gedeeld versienummer in `sdr-remote-core::VERSION`)
 **Ontwikkeltaal:** Rust + Kotlin (Android UI)
 **Doelplatform:** Windows 10/11 en Android 8+ (arm64); macOS (Intel/Apple Silicon) vanaf broncode, experimenteel; Linux x86_64 en aarch64 (server en desktopclient) als pakket sinds v2.14.1, in ontwikkeling
 **Ontwerpprioriteit:** latency > bandbreedte > features
@@ -23,12 +23,26 @@ Daarnaast is er een **PA3GHM ThetisLink fork** ([cjenschede/Thetis](https://gith
 
 Alle uitbreidingen zitten achter de **"ThetisLink extensions"** checkbox in Setup → Network → IQ Stream. Met deze vink uit blijft het stock TCI-extensiegedrag van v2.10.3.15 behouden, op een paar fixes van fouten in standaard Thetis na, die altijd gelden (TL2-4, TL2-6, TL2-7, TL2-17, TL2-18) (de fork bevat wel een eigen build-tag, release-notes en About-metadata). De huidige ThetisLink fork build tag is **TL2-18**.
 
+**hpsdr-rs** werkt stabiel met ThetisLink vanaf versie **0.19.0**. Niet alles wat ThetisLink met Thetis doet, is er
+met hpsdr-rs: wat hpsdr-rs niet aanneemt, is grijs en stuurt niets.
+
 De standaard IQ sample rate is 384 kHz. Met ThetisLink extensions kan de gebruiker kiezen uit: 48, 96, 192, 384, 768 of **1536 kHz**, selecteerbaar per receiver via de DDC sample rate dropdown in de client.
 
 **Repos:**
-- ThetisLink: [cjenschede/ThetisLink](https://github.com/cjenschede/ThetisLink) (publieke release repo, tag `v2.14.3`)
+- ThetisLink: [cjenschede/ThetisLink](https://github.com/cjenschede/ThetisLink) (publieke release repo, tag `v2.15.0`)
 - Thetis fork: [cjenschede/Thetis](https://github.com/cjenschede/Thetis) (branch `thetislink-tl2`)
 - Origineel Thetis: [ramdor/Thetis](https://github.com/ramdor/Thetis)
+
+### v2.15.0 hoogtepunten
+
+**Bedieningspanelen.** De MasterHub, de Streonor S6 Mini en de Stream Dock N4 Pro via USB HID, in de desktopclient en in
+de app (USB OTG), uit één crate, `sdr-remote-surface`: de 274 radiofuncties die MIDI ook gebruikt, het paneelbestand
+`thetislink-surfaces.conf` (lagen, groepen, carrousels, schermen) en wat de schermen tonen. **Poort B naar een Yaesu**
+(`amplitec_b_radio`), met het eigen tunen van zijn StockCorner door de Yaesu (`amplitec_tune_watts`); waar de Tune-knop
+staat reist als vlaggen in de apparatenstatus. **Twee nieuwe controls**, `Rx2StateEnable` (0xA2) en `TunePower` (0xA3,
+alleen naar een client met capability-bit 8); geen nieuw pakkettype. **Linux**: SIGTERM, SIGINT en SIGHUP sluiten het
+venster van de server zoals zijn sluitknop dat doet (een server met zijn venster). Een programma van 2.15.0 praat met een van 2.14.3, 2.14.2, 2.14.1, 2.14.0, 2.13.1 en
+2.13.2.
 
 ### v2.14.3 hoogtepunten
 
@@ -522,6 +536,16 @@ sdr-remote/
 │       ├── ftx1_ex_chart.rs    # FTX-1 EX-menulabels (gedeeld door desktop en telefoon)
 │       ├── dev_mode.rs         # De ontwikkelstand (verborgen, met code)
 │       ├── source_text.rs      # Rust-bron als tekst lezen, voor de tests
+│       ├── audio_stream.rs     # Een cpal-stroom in het sampleformaat dat het apparaat vraagt
+│       ├── background_fetch.rs # Een trage lijst (de audioapparaten) buiten de UI-draad opgevraagd
+│       ├── band_plan.rs        # De amateurbanden met hun randen, één tabel
+│       ├── device_name.rs      # Namen van geluidsapparaten zoals Windows ze geeft
+│       ├── held_power.rs       # Het vermogen van een versterker, vastgehouden op het hoogste van de laatste seconden
+│       ├── radio_software.rs   # De naam van de radiosoftware achter de server
+│       ├── spectrum_colour.rs  # De kleuren van een spectrum en zijn waterval
+│       ├── tuner_settings.rs   # De vijf instellingen van een StockCorner-tuner
+│       ├── yaesu_rx_gain.rs    # De ontvangstversterking van een Yaesu, in dB
+│       ├── ultrabeam.rs        # De bandknoppen van de UltraBeam, gedeeld door server en client
 │       └── auth.rs             # HMAC-SHA256 authenticatie + TOTP
 ├── sdr-remote-logic/           # Platform-onafhankelijke client engine (geen egui)
 │   └── src/
@@ -553,6 +577,40 @@ sdr-remote/
 │       ├── loss_window.rs      # Hoeveel van het gevraagde echt aankwam
 │       ├── measure.rs          # Meetstand: ruwe registratie van wat aankwam en wanneer
 │       ├── wav_tx.rs           # WAV-opname afspelen naar een zender, met PTT
+│       ├── band_memory.rs      # Het geheugen per band van RX1 en RX2
+│       ├── buffer_view.rs      # De clientkant van de live buffers
+│       ├── full_row.rs         # Of de volle-bandrij van een ontvanger van nu is
+│       ├── held_fields.rs      # Velden die een voorkant even houdt nadat hij ze zelf veranderde
+│       ├── nr_steps.rs         # De ruisonderdrukkingsstappen van de radiosoftware
+│       ├── own_frequency.rs    # Wat hier is ingesteld en de server misschien nog niet zegt
+│       ├── panel_base.rs       # Waar elke MasterHub-module op zijn basis ligt
+│       ├── panel_device.rs     # De modules van de panelen zodra ze gevonden en geopend zijn
+│       ├── panel_follow.rs     # Wat een paneel van de server overneemt zoals het binnenkomt
+│       ├── panel_frame.rs      # Eén frame van de bedieningspanelen, voor elke voorkant
+│       ├── panel_icons.rs      # De plaatjes van de gebruiker voor de toetsen
+│       ├── panel_input.rs      # Wat een druk, een draai of een schuif op een paneel doet
+│       ├── panel_layout.rs     # Waar elke bediening van een module staat, voor de tekening
+│       ├── panel_leds.rs       # De kleuren van de LEDs van schuiven en knoppen
+│       ├── panel_levels.rs     # De audioniveaus zoals een paneel ze toont
+│       ├── panel_look.rs       # Wat de schermen van een paneel tonen
+│       ├── panel_output.rs     # Wat naar de schermen, LEDs en instellingen van een paneel gaat
+│       ├── panel_ptt.rs        # Een PTT op een paneeltoets
+│       ├── panel_shown.rs      # Een druk doet wat het paneel toont
+│       ├── panel_spectrum.rs   # De meter van een ontvanger op een paneelscherm
+│       ├── panel_step.rs       # Een stap van een draaiende bediening
+│       ├── radio_fields.rs     # Elk veld dat een paneel leest, op één plek
+│       ├── radio_function.rs   # Wat een radiofunctie doet, voor elke voorkant
+│       ├── radio_state.rs      # Wat een radiofunctie toont en waar hij staat
+│       ├── radio_names.rs      # Hoe schermen en panelen een frequentie, band en mode noemen
+│       ├── radio_software.rs   # Welke radiosoftware achter de TCI-verbinding van de server zit
+│       ├── server_report.rs    # Het rapport van de server zoals het binnenkomt, in delen
+│       ├── tci_window.rs       # TCI-bedieningen die een voorkant na een wijziging vasthoudt
+│       ├── test_rounds.rs      # Waarden voor de toetsen van gekopieerde servervelden
+│       ├── tune_button.rs      # De TUNE-knop van Thetis met zijn PA-omzeiling
+│       ├── tune_key_at.rs      # Waar de Tune-knop van de StockCorner op een scherm komt
+│       ├── tune_meter.rs       # De meter van Thetis terwijl de radiosoftware tunet
+│       ├── tx_profile_choice.rs # Welk TX-profiel bij een microfoon hoort
+│       ├── tx_tap.rs           # Een kopie van de zendketen van een Yaesu voor zijn spectrum
 │       └── wav.rs              # WAV opname/afspeel-helpers
 │   └── tests/
 │       ├── channel_level_parity.rs # Audiotest zonder hardware: pint de zes niveau-
@@ -562,6 +620,17 @@ sdr-remote/
 │       └── connect_state_machine.rs # Gescripte server op loopback: verbind-/aanmeldstanden
 ├── sdr-remote-theme/           # Gedeeld UI-kleurpalet / theme-constanten
 ├── sdr-remote-layout/          # Gedeelde vensterschikker (client + server-GUI)
+├── sdr-remote-surface/         # De bedieningspanelen: functies, paneelbestand, schermen (geen UI)
+│   └── src/
+│       ├── lib.rs              # De radiofuncties die MIDI en de panelen delen
+│       ├── mapping.rs          # Het paneelbestand thetislink-surfaces.conf
+│       ├── masterhub.rs        # De MasterHub: zijn modules en rapporten
+│       ├── streonor.rs         # De Streonor S6 Mini
+│       ├── n4pro.rs            # De Stream Dock N4 Pro
+│       ├── base_place.rs       # Waar een MasterHub-module op zijn basis zit
+│       ├── antenna.rs          # Welke Amplitec-poort een antenne heeft
+│       ├── screen.rs           # Wat een paneelscherm toont, voordat het getekend wordt
+│       └── render.rs           # De plaatjes op de schermen van een paneel
 ├── sdr-remote-chat/            # Gedeeld chatmodel + meldformulier (desktop egui + Android)
 │   └── src/                    # model.rs (geen UI), worker.rs (HTTP), panel.rs (egui, feature)
 ├── vrx-rs/                     # VRX-engine: FFT-channelizer + per-VRX Opus/runtime
@@ -577,7 +646,7 @@ sdr-remote/
 │   └── src/                    # main.rs (forwarder), admin_api.rs, store.rs (SQLite)
 ├── thetislink-chat/            # Chatdienst + meldingenpostbus (eigen container náást de relay)
 │   └── src/                    # routes.rs, postbox.rs, store.rs, admin_page.rs, ticket.rs
-├── sdr-remote-server/          # Windows server (draait naast Thetis)
+├── sdr-remote-server/          # Server (Windows en Linux; naast Thetis of hpsdr-rs)
 │   └── src/
 │       ├── main.rs             # Opstarten, argumenten, afsluiten
 │       ├── network.rs          # QUIC-server, ontvangen/zenden per client, resampling, playout-timer, routering
@@ -619,7 +688,19 @@ sdr-remote/
 │       │   ├── audio.rs        # Yaesu USB-audiostromen (opname + TX-uitgang)
 │       │   ├── tone_store.rs   # CTCSS/DCS per kanaal, bewaard naast de radio
 │       │   ├── line_ptt.rs     # Zenden via een lijn van de USB-poort (RTS/DTR)
+│       │   ├── tune_carrier.rs     # Het tunen van een Yaesu op zijn eigen draaggolf
 │       │   └── tx_timing.rs    # Zendketen van een Yaesu, getimed zoals die van Thetis
+│       ├── amplitec_b.rs       # Poort B van de Amplitec en de radio erop
+│       ├── antenna_air.rs      # Geen antenne omgeschakeld terwijl de radiosoftware zendt
+│       ├── buffer_view.rs      # Het live beeld van de zendbuffers
+│       ├── exit_signal.rs      # Een stop van buiten het venster (SIGTERM, SIGINT, SIGHUP)
+│       ├── iq_queue.rs         # De TCI-IQ-wachtrij naar de IQ-verwerker
+│       ├── queue_report.rs     # Een begrensde wachtrij die iets verliest zegt dat
+│       ├── serial_link.rs      # Eén serieel apparaat dat vanzelf terugkomt
+│       ├── serial_ports.rs     # De seriële poorten onder namen die blijven
+│       ├── tci_audio_rate.rs   # Hoe snel ontvangstaudio via TCI binnenkomt
+│       ├── usb_identity.rs     # Welk USB-apparaat achter een COM-poort zit (Windows)
+│       ├── yaesu_rx_gain.rs    # De ontvangstversterking van beide Yaesu-radio's
 │       ├── amplitec.rs         # Amplitec antenneschakelaar
 │       ├── rf2k.rs             # RF2K-S PA HTTP-controller
 │       ├── spe_expert.rs       # SPE Expert 1.3K-FA seriële controller
@@ -652,6 +733,9 @@ sdr-remote/
 │       ├── audio.rs            # cpal AudioBackend-implementatie + apparatenlijst
 │       ├── mdns.rs             # mDNS-serverontdekking (lokaal netwerk)
 │       ├── midi.rs             # MIDI-controllerinvoer
+│       ├── surface.rs          # Bedieningspanelen via USB HID (MasterHub, Streonor S6 Mini, N4 Pro)
+│       ├── surface_render.rs   # De plaatjes op de schermen van een bedieningspaneel
+│       ├── surface_look.rs     # Wanneer de USB-bus naar panelen wordt doorzocht
 │       ├── websdr.rs           # Win32-venster + wry WebView (ingebedde WebSDR/KiwiSDR)
 │       ├── catsync.rs          # WebSDR-kanaalcommunicatie, favorieten, ontdenderde freq-sync
 │       ├── ble.rs              # Bluetooth-PTT-knop (YPC21 / PTT-Z01)
@@ -683,7 +767,16 @@ sdr-remote/
 │           ├── paddle_screen.rs # Instellingen en gebeurtenissen van de morsepaddle
 │           ├── developer_mode.rs # De ontwikkelstand op het serverscherm
 │           ├── screens.rs      # Pakkettype-labels + resterende schermhelpers
-│           ├── server_screen.rs / thetis_screen.rs / devices.rs / diversity_screen.rs / midi_screen.rs
+│           ├── server_screen.rs / thetis_screen.rs / devices.rs / diversity_screen.rs / midi_screen.rs / radio_function.rs / radio_state.rs / surface_screen.rs
+│           ├── surface_screen/ # De paneeltekening: window.rs, wizard.rs (carrousels), group_wizard.rs, look.rs
+│           ├── audio_levels.rs     # De audioniveaus van de desktop
+│           ├── buffer_view.rs      # De live buffers op het serverscherm
+│           ├── panel_look_record.rs # Wat een paneel per functie toont, vastgelegd (toetsen)
+│           ├── radio_function_record.rs # Wat elke radiofunctie doet, vastgelegd (toetsen)
+│           ├── radio_state_record.rs # Wat elke radiofunctie toont, vastgelegd (toetsen)
+│           ├── recording.rs        # Opnemen en afspelen, één weg voor elke knop
+│           ├── surface_icons.rs    # De plaatjes van de panelen uit de map icons
+│           ├── tx_spectrum.rs      # Het zendspectrum van een Yaesu
 │           ├── yaesu_panel.rs  # Yaesu-bedieningsvenster (beide slots)
 │           ├── yaesu_memory.rs # Yaesu-geheugenkanaaltabel
 │           └── yaesu_menu.rs   # Yaesu EX-menu-editor (labels uit core/ftx1_ex_chart.rs)
@@ -693,6 +786,7 @@ sdr-remote/
     │   ├── bridge.rs           # UniFFI bridge (Rust ↔ Kotlin), AppState
     │   ├── audio_oboe.rs       # Oboe AudioBackend impl (AAudio)
     │   ├── logging.rs          # Een eigen logbestand op de telefoon
+    │   ├── panels.rs           # De bedieningspanelen op de telefoon
     │   └── sdr_remote.udl      # UniFFI interface definitie
     └── android/                # Android Studio project
         └── app/src/main/java/com/sdrremote/
@@ -704,6 +798,7 @@ sdr-remote/
             ├── prefs/                  # Lokale voorkeuren (audio, Yaesu-zenden, ontwikkelstand)
             ├── nsd/                    # mDNS-serverontdekking
             ├── measure/                # NetworkMeter (meetstand)
+            ├── panels/                 # De bedieningspanelen via USB OTG (PanelUsb)
             └── ui/
                 ├── screens/            # MainScreen, ExternalDevicesScreen, ConnectWizard
                 └── components/         # Compose UI componenten (RadioControls, StatsPanel, …)
@@ -757,13 +852,17 @@ sdr-remote/
 | `windows` | 0.58 | Win32/WinRT-API's (o.a. Bluetooth-PTT-knop, taal van het systeem) |
 | `android_logger` | 0.14 | Logging naar logcat (Android) |
 | `winresource` | 0.1 | Programma-icoon in de exe (build) |
+| `hidapi` | 2.6 | USB HID voor de bedieningspanelen (desktop) |
+| `image` | 0.25 | PNG en JPEG van de plaatjes op de panelen |
+| `ab_glyph` | 0.2 | Tekst op de schermen van de panelen |
+| `epaint_default_fonts` | 0.29 | Het lettertype Hack voor de schermen van de panelen in de app |
 
 Alleen in de relay en de chatdienst op de VPS:
 
 | Crate | Versie | Doel |
 |-------|--------|------|
 | `axum` | 0.7 | HTTP/WebSocket-server (relay) |
-| `rusqlite` | 0.32 (bundled) | SQLite-opslag (stations, apparaten, postbus) |
+| `rusqlite` | 0.44 (bundled) | SQLite-opslag (stations, apparaten, postbus) |
 | `argon2` | 0.5 | Wachtwoord-hash van de beheerder (relay) |
 | `getrandom` | 0.2 | Sessiesleutels voor het beheer (chatdienst) |
 
@@ -1245,6 +1344,8 @@ De tweede-radio-controls zijn een 1:1 spiegel van de slot-0 Yaesu-controls (`0x2
 | 0x74 | VrxSpectrumSpanKhz2 | kHz (u16) | VRX2 high-res spectrum-vensterbreedte |
 | 0xA0 | VrxSpectrumSpanFine | stappen van 25 Hz (u16) | VRX1-vensterbreedte, naast `VrxSpectrumSpanKhz`: in hele kHz stopte de VRX met inzoomen bij de DDC-rate / 1000 (2.13.1) |
 | 0xA1 | VrxSpectrumSpanFine2 | stappen van 25 Hz (u16) | Idem voor VRX2 |
+| 0xA2 | Rx2StateEnable | 0/1 | Abonnement op de toestand van RX2 (frequentie, mode, S-meter, bediening) zonder zijn audio of spectrum, zoals `YaesuStateEnable`; standaard uit. Een oudere server negeert hem (2.15.0) |
+| 0xA3 | TunePower | tienden van een watt | Server → client: het voorwaartse vermogen terwijl de radiosoftware tunet, los van het S-meterpakket. Alleen naar een client met capability-bit 8 (`TUNE_POWER`) (2.15.0) |
 | 0x80 | Yaesu2Enable | 0/1 | Slot-1 stream-enable + **slot-1 subscription-gate**. Spiegel van `YaesuEnable` (0x20). |
 | 0x81..0x8F | Yaesu2Ptt … Yaesu2SetMenu | (per slot-0 spiegel) | 1:1 spiegel van de slot-0 Yaesu-controls `0x21`–`0x2F` (PTT, freq, mic-gain, mode, memory read/recall/write, VFO-select, squelch, RF-gain, radio-mic-gain, RF-power, raw button, read/set EX-menu). |
 
@@ -1794,7 +1895,6 @@ volume=0.20
 tx_gain=0.50
 input_device=Microphone (RODE NT-USB)
 output_device=Speakers (Realtek(R) Audio)
-tx_profiles=21:Normaal,25:Remote
 mem1=3630000,0
 mem2=7073000,0
 mem3=14345000,1
@@ -1811,12 +1911,11 @@ catsync_fav=KiwiSDR|https://kiwisdr.example.com:8073/
 | `tx_gain` | TX gain als factor: 0 (uit), of 0,063-31,6 (-24 tot +30 dB) | `0.5` |
 | `input_device` | Microfoon device naam (exact match) | (systeem default) |
 | `output_device` | Speaker device naam (exact match) | (systeem default) |
-| `tx_profiles` | TX profiel index:naam paren (komma-gescheiden) | `00:Default` |
 | `memN` | Geheugen N: frequentie_hz,mode (N=1-5) | leeg |
 | `spectrum_enabled` | Spectrum display aan/uit | `false` |
 | `catsync_fav` | Een favoriete WebSDR/KiwiSDR als `label\|url`, één regel per favoriet | geen |
 
-**TX Profiles:** De index correspondeert met de positie in Thetis' TX profiel dropdown (0-based). In TCI modus worden profielnamen automatisch via `tx_profiles_ex` ontvangen.
+**TX Profiles:** de profiellijst is die van de radiosoftware zelf, ontvangen via `tx_profiles_ex`; zonder die lijst biedt de client geen profielkeuze. Een regel `tx_profiles=` van een oudere versie blijft in het bestand staan, maar wordt niet meer gelezen.
 
 ### Embedded WebSDR/KiwiSDR WebView
 
@@ -1895,6 +1994,7 @@ Met de PA3GHM fork ingeschakeld en `auto_recenter_ex` aangekondigd in `tci_caps_
 - **Gating**: alleen actief wanneer de fork `auto_recenter_ex` adverteert. De **AllowZoomBelow2x** SetupForm-checkbox (ControlId `0x63`) is de per-client setup-vink die regelt of sub-2× zoom is toegestaan terwijl recenter aan staat (smear trade-off).
 - **Band-switch detectie**: VFO-sprongen groter dan de DDC-bandbreedte forceren CTUN re-enable (Thetis kan CTUN per band intern droppen).
 - **Stock fallback**: zonder `auto_recenter_ex` slaat de server recenter volledig over. De client kan het zichtbare venster nog steeds handmatig scrollen/pannen; er is geen automatische recenter tegen stock v2.10.3.15.
+- **hpsdr-rs** (sinds 2.15.0): dezelfde trigger en burst voor **alleen RX2**, verstuurd als `rx_ctun_ex:1,false;` → 50 ms → `rx_ctun_ex:1,true;` (uit centreert hpsdr-rs de DDC van zijn extra ontvanger op de VFO; weer aan blijft hij daar). De server zet CTUN van RX2 ook aan zodra hpsdr-rs zich meldt (`app_ex`, dat na READY komt), met de logregel `TCI: hpsdr-rs: ThetisLink keeps CTUN on for RX2 ...`. RX1 blijft aan hpsdr-rs: die neemt geen `rx_ctun_ex` voor ontvanger 0. De weg per ontvanger staat in `ctun_recenter::ctun_route`. De DDC-rate van RX2, die bij hpsdr-rs los van RX1 kan staan, komt uit de kop van zijn IQ-berichten (`iq_samplerate` is die van ontvanger 0).
 
 ---
 
@@ -1990,7 +2090,9 @@ De RX Volume (RX1 AF Gain) is bidirectioneel gesynchroniseerd tussen Thetis en a
 
 ---
 
-## 15. Externe Apparaten
+## 15. Externe apparaten aan de server
+
+Dit hoofdstuk gaat over de apparaten die op de **server** zijn aangesloten: de server praat ermee en stuurt hun toestand naar elke client. Wat op een client wordt aangesloten (een bedieningspaneel, MIDI, een morsepaddle, een Bluetooth-PTT-knop) hoort niet bij dit hoofdstuk.
 
 ThetisLink heeft 7 wire-protocol `DeviceType`-waarden (0x01..0x07). Status wordt door de server uitgelezen en doorgestuurd naar alle verbonden clients. Elk apparaat kan individueel worden in-/uitgeschakeld in de server settings. De `Rotor`-waarde (0x06) dekt drie verschillende rotor-backends die mutex-exclusief geselecteerd worden via `rotor_backend` in de server-config.
 
@@ -2050,7 +2152,7 @@ Vanaf v2.0.3 worden StockCorner JC-4s / JC-3s tuners (inmiddels tot zes) paralle
 
 **Native library:** `mcp2221-hal` v0.1.0: vendored als `vendor/mcp2221-hal/`, dual-licensed `MIT OR Apache-2.0`; ThetisLink kiest de MIT-tak (Apache-2.0 ↔ GPL-2.0-only incompatible). Zie `NOTICE.md` en `compliance/THIRD-PARTY-LICENSES.html` voor attributie.
 
-**Tune aan/uit** gaat naar Thetis via TCI `tune:0,true;` / `tune:0,false;` (doorgestuurd via een tokio channel).
+**Tune aan/uit** gaat naar Thetis via TCI `tune:0,true;` / `tune:0,false;` (doorgestuurd via een tokio channel). Met een Yaesu op Amplitec-poort B (v2.15.0) wordt een tuner op de antenne van B in plaats daarvan door die Yaesu getuned, op zijn eigen draaggolf (`amplitec_b`, `yaesu/tune_carrier`).
 
 **Tune-volgorde:** staat de gele draad vóór de druk al onder de actieve rand (de tuner staat uit, bijna 0 V, of is bezig), dan doet de server niets en meldt hij Timeout. Anders gaat de eindtrap naar Standby; GP2 gaat hoog (de startknop) en blijft hoog tot de gele draad zakt (de ACK van de tuner) **én** de druk `min_press_ms` heeft geduurd (direct na het inschakelen wil een JC-Control een druk van ongeveer een kwart seconde); dan gaat de draaggolf aan en wacht de server tot de gele draad weer stijgt. Een stijging eerder dan `min_tune_ms` na de druk telt niet als einde. Na de stijging komt de draad 300 ms tot rust: op of boven `tuned_below_v` heeft de tuner niet getuned en wordt de toestand Timeout, eronder DoneOk. De draaggolf gaat uit en de eindtrap terug naar Operate, in beide gevallen. De serverlog toont per tune het niveau vóór de druk, het moment van loslaten en het niveau in rust.
 
@@ -3315,4 +3417,4 @@ De chat staat achter het compose-profiel `chat`: de dienst bij naam noemen, zoal
 
 9. **Relaymeldingen op de telefoon:** de app toont de relaystatus niet; de desktop toont hem op het verbindscherm, de server als zweeftekst in het statuspaneel.
 
-10. **TUNE op een RX-only-antennepositie:** ThetisLink weigert een TUNE vanaf een client vooraf; hij bereikt de radiosoftware niet. Wat overblijft: een TUNE of MOX aan de radio-pc bij radiosoftware zonder eigen receive-only wordt pas achteraf gestopt, en een Yaesu hangt niet aan de Amplitec.
+10. **TUNE op een RX-only-antennepositie:** ThetisLink weigert een TUNE vanaf een client vooraf; hij bereikt de radiosoftware niet. Wat overblijft: een TUNE of MOX aan de radio-pc bij radiosoftware zonder eigen receive-only wordt pas achteraf gestopt. Een Yaesu op poort B wordt op een receive-only-positie geweigerd.

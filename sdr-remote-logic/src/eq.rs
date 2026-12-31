@@ -333,9 +333,18 @@ impl Equalizer {
         self.sample_rate = sample_rate;
         for i in 0..NUM_BANDS {
             self.coeffs[i] = coeffs(&self.bands[i], sample_rate);
-            self.states[i].reset();
         }
+        self.clear_memory();
         true
+    }
+
+    /// Empty the filters' memory, keeping every setting: at a new rate, when
+    /// switched off, and at the start of each over (the last samples of the
+    /// previous over came out again in the first frame of the next).
+    pub fn clear_memory(&mut self) {
+        for s in &mut self.states {
+            s.reset();
+        }
     }
 
     /// Set only the gain of a channel, in dB (the phone's five sliders).
@@ -349,9 +358,7 @@ impl Equalizer {
     pub fn set_enabled(&mut self, on: bool) {
         self.enabled = on;
         if !on {
-            for s in &mut self.states {
-                s.reset();
-            }
+            self.clear_memory();
         }
     }
 
@@ -380,6 +387,32 @@ impl Equalizer {
 
 #[cfg(test)]
 mod tests {
+
+    /// An over that starts after a loud tone gets the end of it from the
+    /// filters' memory, unless the memory is cleared where the over starts.
+    #[test]
+    fn a_cleared_memory_does_not_carry_the_last_over_into_the_next() {
+        let first_silent_frame = |clear: bool| {
+            let mut eq = Equalizer::new(48_000.0);
+            eq.set_enabled(true);
+            for b in 0..NUM_BANDS {
+                eq.set_band_gain(b, 6.0);
+            }
+            let tone: Vec<f32> = (0..960).map(|i| 0.8 * (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / 48_000.0).sin()).collect();
+            for _ in 0..50 {
+                let mut t = tone.clone();
+                eq.process(&mut t);
+            }
+            if clear {
+                eq.clear_memory();
+            }
+            let mut s = vec![0.0f32; 960];
+            eq.process(&mut s);
+            s.iter().fold(0.0f32, |m, v| m.max(v.abs()))
+        };
+        assert!(first_silent_frame(false) > 0.2, "the filters ring on with the tone");
+        assert_eq!(first_silent_frame(true), 0.0, "cleared, the first frame is silent");
+    }
     use super::*;
 
     const SR: f32 = 48000.0;

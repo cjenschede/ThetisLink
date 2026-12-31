@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#![deny(unused_must_use)] // a result that must be used and is not: a loss nobody sees (waarborg 11)
 
 //! Outbound relay transport monitor for ThetisLink.
 //!
@@ -1785,6 +1786,57 @@ fn spread_now() -> f64 {
     (nanos % 1_000) as f64 / 1_000.0
 }
 
+/// QUIC packets a TCP line dropped in one direction (waarborg 11): the first
+/// said at once, then at most every ten seconds with the count since the last
+/// line and the reason of the last one; what is left unsaid when the session
+/// ends is said then (the drop).
+struct LineLoss {
+    what: &'static str,
+    lost: u64,
+    why: &'static str,
+    said_at: Option<Instant>,
+}
+
+impl LineLoss {
+    fn new(what: &'static str) -> Self {
+        Self { what, lost: 0, why: "", said_at: None }
+    }
+
+    /// Count one; the line to say, if any.
+    #[must_use = "the line is the point: say it"]
+    fn note(&mut self, why: &'static str, now: Instant) -> Option<String> {
+        self.lost += 1;
+        self.why = why;
+        let due = self.said_at.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(10));
+        due.then(|| {
+            self.said_at = Some(now);
+            self.take_line()
+        })
+    }
+
+    /// The rest, if any, as a line; counts from zero again.
+    fn take_line(&mut self) -> String {
+        let line = format!("Relay: {} {} dropped; {}", self.lost, self.what, self.why);
+        self.lost = 0;
+        line
+    }
+}
+
+impl LineLoss {
+    /// What is left unsaid, as the session's last line.
+    fn rest(&mut self) -> Option<String> {
+        (self.lost > 0).then(|| format!("{} (at the end of the session)", self.take_line()))
+    }
+}
+
+impl Drop for LineLoss {
+    fn drop(&mut self) {
+        if let Some(line) = self.rest() {
+            log::info!("{line}");
+        }
+    }
+}
+
 async fn run_connection(
     config: &RelayConfig,
     status: &RelayStatusHandle,
@@ -2193,8 +2245,11 @@ async fn run_connection(
     // push arm was dropped on a free line - 160 of 200 in a burst, 480 to 3170
     // per 10 s on the station with two clients on TCP (field test of build 146).
     let mut tcp_frame_out = false;
-    let mut tcp_dropped = 0u64;
-    let mut tcp_dropped_said: Option<Instant> = None;
+    // QUIC packets the TCP line had no room for, both ways (waarborg 11):
+    // QUIC sends again what it needs, but a loss is said, and what is left at
+    // the end of the session too (`LineLoss`'s drop).
+    let mut tcp_out_lost = LineLoss::new("QUIC packets for the TCP line");
+    let mut tcp_in_lost = LineLoss::new("QUIC packets from the TCP line");
     loop {
         tokio::select! {
             _ = config_rx.changed() => return Ok(()),
@@ -2382,8 +2437,17 @@ async fn run_connection(
                         if config.quic {
                             if let Some((cid, payload)) = parse_tlt1(&data) {
                                 if let Some(line) = tcp.as_ref() {
-                                    // A full line drops: QUIC sends again what it needs.
-                                    let _ = line.from_relay.try_send((cid, payload.to_vec()));
+                                    // A full line drops: QUIC sends again what it needs,
+                                    // and the loss is counted and said.
+                                    if let Err(e) = line.from_relay.try_send((cid, payload.to_vec())) {
+                                        let why = match e {
+                                            mpsc::error::TrySendError::Full(_) => "the line was full",
+                                            mpsc::error::TrySendError::Closed(_) => "the route layer is gone",
+                                        };
+                                        if let Some(said) = tcp_in_lost.note(why, Instant::now()) {
+                                            log::info!("{said}");
+                                        }
+                                    }
                                 }
                                 continue;
                             }
@@ -2603,14 +2667,11 @@ async fn run_connection(
                     write.start_send_unpin(Message::Binary(frame.into())).map_err(|e| e.to_string())?;
                     tcp_frame_out = true;
                 } else {
-                    tcp_dropped += 1;
                     if let Some(line) = tcp.as_ref() {
                         line.dropped_out.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
-                    if tcp_dropped_said.map_or(true, |t| t.elapsed() >= Duration::from_secs(10)) {
-                        log::info!("Relay: {tcp_dropped} QUIC packets for the TCP line dropped; the line to the relay was busy");
-                        tcp_dropped = 0;
-                        tcp_dropped_said = Some(Instant::now());
+                    if let Some(said) = tcp_out_lost.note("the line to the relay was busy", Instant::now()) {
+                        log::info!("{said}");
                     }
                 }
             }
@@ -5722,5 +5783,49 @@ mod quic_mode {
         let c = parse_peer_frame(&peer_frame("status", RelayRole::Client, false)).unwrap();
         assert!(!c.quic);
         assert!(!parse_peer_frame("TLR2 kind=hello role=station").unwrap().quic, "a peer from before 3b");
+    }
+}
+
+#[cfg(test)]
+mod line_loss_tests {
+    use super::LineLoss;
+    use std::time::{Duration, Instant};
+
+    /// The first loss is said at once, then at most every ten seconds with the
+    /// count since the last line and the last reason; the rest is left for the
+    /// end of the session.
+    #[test]
+    fn a_line_loss_is_said_first_then_every_ten_seconds() {
+        let t0 = Instant::now();
+        let mut l = LineLoss::new("QUIC packets from the TCP line");
+        assert_eq!(l.note("the line was full", t0).as_deref(), Some("Relay: 1 QUIC packets from the TCP line dropped; the line was full"));
+        assert_eq!(l.note("the line was full", t0 + Duration::from_secs(1)), None);
+        assert_eq!(l.note("the route layer is gone", t0 + Duration::from_secs(2)), None);
+        assert_eq!(
+            l.note("the route layer is gone", t0 + Duration::from_secs(10)).as_deref(),
+            Some("Relay: 3 QUIC packets from the TCP line dropped; the route layer is gone")
+        );
+        assert_eq!(l.note("the line was full", t0 + Duration::from_secs(11)), None, "within ten seconds: counted");
+        assert_eq!(
+            l.rest().as_deref(),
+            Some("Relay: 1 QUIC packets from the TCP line dropped; the line was full (at the end of the session)"),
+            "the rest, said at the end"
+        );
+        assert_eq!(l.lost, 0);
+        assert_eq!(l.rest(), None, "nothing left, nothing said");
+        let src = include_str!("lib.rs");
+        let drop_body = ["fn drop(&mut self) {
+        if let Some(line) = self.", "rest() {"].concat();
+        assert_eq!(src.matches(drop_body.as_str()).count(), 1, "the drop says the rest");
+    }
+
+    /// Both directions of the session's loop note through a `LineLoss`.
+    #[test]
+    fn both_directions_note_their_losses() {
+        let src = include_str!("lib.rs");
+        let out = ["tcp_out_lost", ".note("].concat();
+        let inn = ["tcp_in_lost", ".note("].concat();
+        assert_eq!(src.matches(out.as_str()).count(), 1);
+        assert_eq!(src.matches(inn.as_str()).count(), 1);
     }
 }

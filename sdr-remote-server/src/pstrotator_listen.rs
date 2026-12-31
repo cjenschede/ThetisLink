@@ -119,12 +119,52 @@ pub struct ListenConfig {
     pub port: u16,
 }
 
-/// Spawn the listener thread. Returns a shutdown handle that can be set
-/// to `true` to let the thread exit cleanly on
-/// server stop. The thread binds the UDP port itself; bind errors are
-/// logged and return `Err` so the caller can decide whether
+/// How long a `Listening` waits for its threads: dropped without `stop_and_wait`, and at the server's
+/// end, which stops them by it.
+pub(crate) const DROP_WAIT: Duration = Duration::from_secs(2);
+
+/// The two listener threads, to stop at server stop (`stop_and_wait`). Dropped without it - a way out
+/// of the server before its end - it stops and waits for them all the same (`DROP_WAIT`): the server's
+/// thread polls the future that drops it, so that thread ends only after the port is free too.
+pub struct Listening {
+    shutdown: Arc<AtomicBool>,
+    threads: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl Listening {
+    /// Tells both threads to stop and waits until they have, at most `wait`: they let go of the port
+    /// within `READ_TIMEOUT`, and the server's thread ends only after it, so the start button (which
+    /// waits for that thread) never starts a server whose bind on the port would fail. False if a
+    /// thread was still there after `wait`.
+    pub fn stop_and_wait(mut self, wait: Duration) -> bool {
+        self.stop(wait)
+    }
+
+    /// Once: the threads are taken, so the drop that follows has nothing left to wait for.
+    fn stop(&mut self, wait: Duration) -> bool {
+        let threads = std::mem::take(&mut self.threads);
+        self.shutdown.store(true, std::sync::atomic::Ordering::Relaxed);
+        let until = Instant::now() + wait;
+        while threads.iter().any(|t| !t.is_finished()) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        threads.iter().all(|t| t.is_finished())
+    }
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        if !self.threads.is_empty() && !self.stop(DROP_WAIT) {
+            warn!("PstRotator listener: its threads did not stop within {} ms", DROP_WAIT.as_millis());
+        }
+    }
+}
+
+/// Spawn the listener threads. Returns the handle that stops them on
+/// server stop (`Listening::stop_and_wait`). The port is bound here;
+/// bind errors return `Err` so the caller can decide whether
 /// or not to continue without a listener.
-pub fn spawn(config: ListenConfig, rotor: Rotor) -> Result<Arc<AtomicBool>, std::io::Error> {
+pub fn spawn(config: ListenConfig, rotor: Rotor) -> Result<Listening, std::io::Error> {
     let bind_addr: SocketAddr = format!("0.0.0.0:{}", config.port)
         .parse()
         .map_err(|e: std::net::AddrParseError| {
@@ -142,7 +182,7 @@ pub fn spawn(config: ListenConfig, rotor: Rotor) -> Result<Arc<AtomicBool>, std:
     let udp_shutdown = shutdown.clone();
     let udp_rotor = rotor.clone();
     let udp_port = config.port;
-    std::thread::Builder::new()
+    let udp = std::thread::Builder::new()
         .name("pstrotator-listen-udp".to_string())
         .spawn(move || {
             run_udp(udp_sock, udp_rotor, udp_shutdown, udp_port);
@@ -151,11 +191,17 @@ pub fn spawn(config: ListenConfig, rotor: Rotor) -> Result<Arc<AtomicBool>, std:
     let tcp_shutdown = shutdown.clone();
     let tcp_rotor = rotor.clone();
     let tcp_port = config.port;
-    std::thread::Builder::new()
+    let tcp = match std::thread::Builder::new()
         .name("pstrotator-listen-tcp".to_string())
         .spawn(move || {
             run_tcp(tcp_listener, tcp_rotor, tcp_shutdown, tcp_port);
-        })?;
+        }) {
+        Ok(t) => t,
+        Err(e) => {
+            drop(Listening { shutdown, threads: vec![udp] });
+            return Err(e);
+        }
+    };
 
     info!(
         "PstRotator listener listening on UDP+TCP {} (accepts Yaesu GS-232A `M<nnn>`/`C`, \
@@ -163,7 +209,7 @@ pub fn spawn(config: ListenConfig, rotor: Rotor) -> Result<Arc<AtomicBool>, std:
          an AG-goto as a simulator broadcast)",
         config.port
     );
-    Ok(shutdown)
+    Ok(Listening { shutdown, threads: vec![udp, tcp] })
 }
 
 fn run_udp(sock: UdpSocket, rotor: Rotor, shutdown: Arc<AtomicBool>, port: u16) {
@@ -935,6 +981,53 @@ fn strip_prefix_ci<'a>(haystack: &'a str, prefix: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stopped, both threads are gone and the port is free at once: bound again on the same port
+    /// right after, twice. The same when it is dropped without a stop (a way out of the server before
+    /// its end). Each after the threads are inside their wait for a packet. A thread that does not stop
+    /// ends the wait at its limit, once.
+    #[test]
+    fn stopped_the_port_is_free_when_it_returns() {
+        let (cmd_tx, _cmd_rx) = std::sync::mpsc::channel();
+        let rotor = Rotor::from_handles(cmd_tx, Arc::new(std::sync::Mutex::new(crate::rotor::RotorStatus::default())));
+        // A port free for both UDP and TCP: Windows refuses TCP on ranges it keeps, also where UDP is
+        // free. Below the dynamic range, and per process, for a suite that runs twice at once.
+        let base = 20_000 + (std::process::id() % 500) as u16 * 4;
+        let (port, first) = (base..base + 2_000)
+            .find_map(|p| spawn(ListenConfig { port: p }, rotor.clone()).ok().map(|l| (p, l)))
+            .expect("a port free for both");
+        let mut listening = Some(first);
+        for pass in 0..2 {
+            for dropped in [false, true] {
+                let l = listening.take().unwrap_or_else(|| spawn(ListenConfig { port }, rotor.clone()).expect("bound again"));
+                std::thread::sleep(Duration::from_millis(50));
+                if dropped {
+                    drop(l);
+                } else {
+                    assert!(l.stop_and_wait(Duration::from_secs(2)), "pass {pass}: both threads gone");
+                }
+                UdpSocket::bind(("0.0.0.0", port)).unwrap_or_else(|e| panic!("pass {pass}, dropped {dropped}: the UDP port free at once: {e}"));
+                TcpListener::bind(("0.0.0.0", port)).unwrap_or_else(|e| panic!("pass {pass}, dropped {dropped}: the TCP port free at once: {e}"));
+            }
+            let stuck = Arc::new(AtomicBool::new(false));
+            let held = stuck.clone();
+            let thread = std::thread::spawn(move || while !held.load(Ordering::Relaxed) { std::thread::sleep(Duration::from_millis(5)) });
+            let at = Instant::now();
+            let gone = Listening { shutdown: Arc::new(AtomicBool::new(false)), threads: vec![thread] }.stop_and_wait(Duration::from_millis(100));
+            let took = at.elapsed();
+            stuck.store(true, Ordering::Relaxed);
+            assert!(!gone && took >= Duration::from_millis(100) && took < Duration::from_millis(900), "pass {pass}: a thread that does not stop: false at the limit, and once ({took:?})");
+        }
+        // The server stops them before its thread ends: the start button waits for that thread.
+        let main = sdr_remote_core::source_text::without_line_comments(&sdr_remote_core::source_text::production_code(include_str!("main.rs")));
+        let body = &main[main.find(&["async fn ", "run_server_async("].concat()).expect("run_server_async")..];
+        // To its end: the next item, or the end of the file (it is the last item today).
+        let body = body.find("\n}\n").map_or(body, |end| &body[..end]);
+        let call = "let gone = tokio::task::spawn_blocking(move || l.stop_and_wait(pstrotator_listen::DROP_WAIT)).await.unwrap_or(false);";
+        assert_eq!(main.matches("l.stop_and_wait(").count(), 1, "the server waits for them");
+        assert_eq!(body.matches(call).count(), 1, "in the server, by DROP_WAIT, awaited");
+        assert!(body.find(call) < body.rfind("Ok(())"), "before the server's thread returns");
+    }
 
     #[test]
     fn parses_text_format() {

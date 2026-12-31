@@ -7,35 +7,7 @@
 
 use super::*;
 
-/// How far a spectrum view may be panned, as a fraction of the full span.
-///
-/// One rule for RX1, RX2 and both VRX windows, because a pan slider that means
-/// something different per window is four sliders to learn. Two limits, and the
-/// tighter one wins:
-///
-/// * **Never more than the window you are looking at.** The pan range is the
-///   visible span itself - half a screen either way - so the slider always
-///   means the same thing in screens, and more zoom is less pan in Hz. That is
-///   what makes it usable at 50x, where the old range walked the view clean off
-///   the display.
-/// * **Never past the edge of the spectrum there is.** The view has to stay
-///   inside the data, so at low zoom - where the window nearly fills the span -
-///   there is barely any room to pan, and at 1x none at all. Below about 2x
-///   this is the limit that binds, and the pan then cannot reach a whole
-///   window's worth. That is not a defect: there is nothing beyond the edge to
-///   pan to.
-///
-/// Replaces a flat `* 0.05` factor that had no relation to either the span or
-/// the zoom: at 8x it allowed a fifth of what fits, at 32x it allowed more than
-/// the window was wide.
-pub(super) fn max_pan_fraction(zoom: f32) -> f32 {
-    if !(zoom > 1.01) {
-        return 0.0;
-    }
-    let one_screen = 0.5 / zoom;
-    let to_the_edge = 0.5 - 0.5 / zoom;
-    one_screen.min(to_the_edge)
-}
+pub(super) use sdr_remote_logic::radio_state::max_pan_fraction;
 
 impl SdrRemoteApp {
     /// Where the middle of the view belongs: the VFO, shifted by the pan.
@@ -335,13 +307,9 @@ impl SdrRemoteApp {
         state_freq: u64,
     ) {
         if let Some(target) = *pending {
-            let age_ms = pending_at.map_or(u128::MAX, |t| t.elapsed().as_millis());
-            if age_ms >= 120 {
-                let delta = (state_freq as i64 - target as i64).unsigned_abs();
-                if delta == 0 || age_ms > 1000 {
-                    *pending = None;
-                    *pending_at = None;
-                }
+            if sdr_remote_logic::held_fields::yaesu_pending_freq_ends(target, *pending_at, state_freq, Instant::now()) {
+                *pending = None;
+                *pending_at = None;
             }
         }
         if pending.is_none() {
@@ -350,45 +318,15 @@ impl SdrRemoteApp {
     }
 }
 
-/// How long a full-band row stays of now after its last packet. The server
-/// sends it on a 50 ms tick, so 2 s is many packets missed.
-const ROW_FRESH: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// Whether a receiver's full-band row is of now.
-/// Switched on is not enough: the server sends a receiver's row only while
-/// that receiver's spectrum or VRX window is open as well, and the client
-/// keeps the last row it got. A row that no longer comes kept its old centre,
-/// on another band perhaps, and after a lost session that centre passed for
-/// a measurement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct RowLive {
-    /// The full-band spectrum is switched on.
-    pub switched_on: bool,
-    /// How long ago the last row of this receiver came (None: none yet).
-    pub age: Option<std::time::Duration>,
-}
-
-impl RowLive {
-    pub(super) fn live(self) -> bool {
-        self.switched_on && matches!(self.age, Some(a) if a < ROW_FRESH)
-    }
-}
+/// Whether a receiver's full-band row is of now: the rule is the logic's, for the panels too.
+pub(super) use sdr_remote_logic::full_row::RowLive;
 
 #[cfg(test)]
 mod row_live_tests {
-    use super::RowLive;
-    use std::time::Duration;
-
-    /// A row counts while it comes and is switched on (build 234; in build
-    /// 233 the RX2 row stopped when its windows closed).
+    /// Where the client asks whether a row still comes (build 234; in build 233 the RX2 row
+    /// stopped when its windows closed). The rule itself is tested in the logic.
     #[test]
     fn a_row_counts_only_while_it_still_comes() {
-        let l = |switched_on, age: Option<u64>| RowLive { switched_on, age: age.map(Duration::from_millis) }.live();
-        assert!(l(true, Some(100)), "a row of now");
-        assert!(!l(true, Some(5_000)), "a row that stopped coming");
-        assert!(!l(true, None), "no row yet");
-        assert!(!l(false, Some(100)), "switched off");
-        assert!(!l(true, Some(2_000)), "the edge is not of now");
         // Taken over with each new row, forgotten with the session.
         let src = include_str!("sync_state.rs");
         assert_eq!(src.matches("self.full_row_at = Some(Instant::now());").count(), 1);

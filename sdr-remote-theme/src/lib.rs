@@ -14,6 +14,8 @@
 
 use egui::Color32;
 
+pub mod antenna;
+
 /// Selectable UI theme. Classic reproduces the original light look.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ThemeVariant {

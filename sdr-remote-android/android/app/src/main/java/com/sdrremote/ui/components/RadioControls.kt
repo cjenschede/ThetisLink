@@ -85,6 +85,8 @@ fun RadioControls(
     thetisNotRunning: Boolean,
     connected: Boolean,
     nrLevel: Int,
+    nrText: String,
+    nrNext: Int,
     anfOn: Boolean,
     nbLevel: Int,  // 0=off, 1=NB1, 2=NB2
     diversityEnabled: Boolean,
@@ -95,7 +97,6 @@ fun RadioControls(
     diversityAutonullResult: Int,
     agcEnabled: Boolean,
     txProfile: Int,
-    txProfiles: List<Pair<Int, String>>,
     serverTxProfileNames: List<String>,
     driveLevel: Int,
     onControl: (Int, Int) -> Unit,
@@ -208,20 +209,16 @@ fun RadioControls(
                 )
             }
 
-            // NR cycle: OFF -> NR1 -> NR2 -> NR3 -> NR4 -> OFF
-            val nrLabel = if (nrLevel == 0) "NR" else "NR$nrLevel"
+            // NR cycle: the steps of the radio software
             Button(
-                onClick = {
-                    val newVal = if (nrLevel >= 4) 0 else nrLevel + 1
-                    onControl(CONTROL_NR, newVal)
-                },
+                onClick = { onControl(CONTROL_NR, nrNext) },
                 colors = if (nrLevel > 0) {
                     ButtonDefaults.buttonColors(containerColor = Color(0xFF5078B4))
                 } else {
                     ButtonDefaults.buttonColors(containerColor = Color(0xFF404040))
                 },
             ) {
-                Text(nrLabel, color = Color.White, fontWeight = if (nrLevel > 0) FontWeight.Bold else FontWeight.Normal)
+                Text(nrText, color = Color.White, fontWeight = if (nrLevel > 0) FontWeight.Bold else FontWeight.Normal)
             }
 
             // ANF toggle
@@ -328,12 +325,9 @@ fun RadioControls(
 
         Spacer(Modifier.height(8.dp))
 
-        // TX Profile dropdown: uses server names (TCI) or manual config (CAT)
-        val effectiveProfiles = if (serverTxProfileNames.isNotEmpty()) {
-            serverTxProfileNames.mapIndexed { i, name -> i to name }
-        } else {
-            txProfiles
-        }
+        // TX profile dropdown: only with the radio software's list of this
+        // connection; a place in a hand-written list means another profile.
+        val effectiveProfiles = serverTxProfileNames.mapIndexed { i, name -> i to name }
         if (effectiveProfiles.isNotEmpty()) {
             var profileExpanded by remember { mutableStateOf(false) }
             val profileNames = effectiveProfiles.toMap()

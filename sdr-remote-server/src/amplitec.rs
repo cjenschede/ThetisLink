@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use log::{info, warn};
 
+use crate::antenna_air::AntennaAir;
+
 /// Amplitec 6/2 antenna switch USB serial controller.
 /// Communicates via 19200 baud, 12-byte binary commands.
 pub struct AmplitecSwitch {
@@ -19,12 +21,15 @@ pub struct AmplitecSwitch {
     /// A Switch A position clicked on the server screen, for the broadcast
     /// loop to ask `request_switch_a` with what it knows; 0 = none.
     screen_request: AtomicU8,
+    /// Whether something transmits: neither port moves then.
+    air: Arc<AntennaAir>,
 }
 
 /// What a request for a Switch A position does, from a client or from the
-/// server screen (`AmplitecSwitch::request_switch_a`). A position marked
-/// RX-only is never switched to while anything is on the air, and only after
-/// transmitting is blocked, so no carrier ever reaches that antenna.
+/// server screen (`AmplitecSwitch::request_switch_a`). Nothing is switched
+/// while anything is on the air: the contacts would open under power. A
+/// position marked RX-only is switched to only after transmitting is blocked,
+/// so no carrier ever reaches that antenna.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwitchARequest {
     /// Not RX-only: switch at once.
@@ -32,14 +37,14 @@ pub enum SwitchARequest {
     /// RX-only, nothing on the air: block transmitting first, then switch
     /// (`pending_switch_step`).
     AfterTheBlock,
-    /// RX-only while something is on the air: not switched.
+    /// Something is on the air: not switched.
     Refused,
 }
 
 pub fn switch_a_request(target_rx_only: bool, on_the_air: bool) -> SwitchARequest {
     match (target_rx_only, on_the_air) {
-        (false, _) => SwitchARequest::Now,
-        (true, true) => SwitchARequest::Refused,
+        (_, true) => SwitchARequest::Refused,
+        (false, false) => SwitchARequest::Now,
         (true, false) => SwitchARequest::AfterTheBlock,
     }
 }
@@ -154,16 +159,23 @@ impl AmplitecSwitch {
         let status = Arc::new(Mutex::new(AmplitecStatus::default()));
 
         let status_for_thread = status.clone();
+        let air = Arc::new(AntennaAir::default());
+        let air_for_thread = air.clone();
         let port_name_owned = port_name.to_string();
 
         std::thread::Builder::new()
             .name("amplitec-serial".to_string())
             .spawn(move || {
-                amplitec_thread(cmd_rx, status_for_thread, port_name_owned);
+                amplitec_thread(cmd_rx, status_for_thread, air_for_thread, port_name_owned);
             })
             .expect("Failed to spawn amplitec thread");
 
-        Self { cmd_tx, status, rx_only_target: AtomicU8::new(0), screen_request: AtomicU8::new(0) }
+        Self { cmd_tx, status, rx_only_target: AtomicU8::new(0), screen_request: AtomicU8::new(0), air }
+    }
+
+    /// Whether something transmits, as the network loop and the client commands read it.
+    pub fn air(&self) -> &AntennaAir {
+        &self.air
     }
 
     pub fn send_command(&self, cmd: AmplitecCmd) {
@@ -192,10 +204,22 @@ impl AmplitecSwitch {
                 info!("Amplitec: Switch A -> {} ({}) is RX-only; switching once transmitting is blocked", pos, from);
             }
             SwitchARequest::Refused => {
-                warn!("Amplitec: Switch A -> {} ({}) refused: it is RX-only and something is on the air", pos, from);
+                warn!("Amplitec: Switch A -> {} ({}) refused: something is on the air", pos, from);
             }
         }
         request
+    }
+
+    /// A request for a Switch B position, from a client or the server screen: refused while
+    /// anything transmits. Returns whether it is on its way.
+    pub fn request_switch_b(&self, pos: u8, on_the_air: bool, from: &str) -> bool {
+        if on_the_air {
+            warn!("Amplitec: Switch B -> {pos} ({from}) refused: something is on the air");
+            return false;
+        }
+        info!("Amplitec: Switch B -> {pos} ({from})");
+        self.send_command(AmplitecCmd::SetSwitchB(pos));
+        true
     }
 
     /// A click on the server screen: the broadcast loop asks
@@ -238,6 +262,7 @@ const AMPLITEC_POLL_INTERVAL: Duration = Duration::from_secs(2);
 fn amplitec_thread(
     cmd_rx: mpsc::Receiver<AmplitecCmd>,
     status: Arc<Mutex<AmplitecStatus>>,
+    air: Arc<AntennaAir>,
     port_name: String,
 ) {
     let spec = crate::serial_link::PortSpec {
@@ -252,7 +277,7 @@ fn amplitec_thread(
             return crate::serial_link::SessionEnd::Reconnect(format!("initial scan failed: {}", e));
         }
         link.up();
-        match run_amplitec_session(&mut port, &cmd_rx, &status) {
+        match run_amplitec_session(&mut port, &cmd_rx, &status, &air) {
             SessionOutcome::Reconnect => crate::serial_link::SessionEnd::Reconnect("a switch or poll command failed".to_string()),
             SessionOutcome::Shutdown => crate::serial_link::SessionEnd::Shutdown,
         }
@@ -270,9 +295,17 @@ fn run_amplitec_session(
     port: &mut Box<dyn serialport::SerialPort>,
     cmd_rx: &mpsc::Receiver<AmplitecCmd>,
     status: &Arc<Mutex<AmplitecStatus>>,
+    air: &AntennaAir,
 ) -> SessionOutcome {
     loop {
         match cmd_rx.recv_timeout(AMPLITEC_POLL_INTERVAL) {
+            // The last look, right before the bytes go out.
+            Ok(AmplitecCmd::SetSwitchA(_)) if !air.free_now() => {
+                warn!("Amplitec: switch refused right before it was sent: something transmits, or that is not known");
+            }
+            Ok(AmplitecCmd::SetSwitchB(_)) if !air.free_now_for_b() => {
+                warn!("Amplitec: switch B refused right before it was sent: something transmits, the radio on B too, or that is not known");
+            }
             Ok(AmplitecCmd::SetSwitchA(pos)) => {
                 if (1..=6).contains(&pos) {
                     let cmd = CMD_SWITCH_A[(pos - 1) as usize];
@@ -543,12 +576,12 @@ mod tests {
         assert!(!s.connected, "and it never became connected");
     }
 
-    /// A position marked RX-only is not switched to while anything is on
-    /// the air, and otherwise only after the block; any other position at once.
+    /// Nothing is switched to while anything is on the air; otherwise a
+    /// position marked RX-only only after the block, any other at once.
     #[test]
     fn an_rx_only_position_waits_for_the_block() {
         assert_eq!(switch_a_request(false, false), SwitchARequest::Now);
-        assert_eq!(switch_a_request(false, true), SwitchARequest::Now);
+        assert_eq!(switch_a_request(false, true), SwitchARequest::Refused);
         assert_eq!(switch_a_request(true, true), SwitchARequest::Refused);
         assert_eq!(switch_a_request(true, false), SwitchARequest::AfterTheBlock);
         let (s, w) = (Duration::ZERO, RX_ONLY_SWITCH_WAIT);
@@ -585,6 +618,7 @@ mod tests {
             status: Arc::new(Mutex::new(AmplitecStatus::default())),
             rx_only_target: AtomicU8::new(0),
             screen_request: AtomicU8::new(0),
+            air: Arc::default(),
         };
         (amp, cmd_rx)
     }
@@ -622,7 +656,11 @@ mod tests {
         let mut rx_only = [false; 6];
         rx_only[3] = true; // position 4
         for pass in 0..2 {
-            assert_eq!(amp.request_switch_a(3, &rx_only, true, &gate, "test"), SwitchARequest::Now, "pass {pass}");
+            assert_eq!(amp.request_switch_a(3, &rx_only, true, &gate, "test"), SwitchARequest::Refused, "pass {pass}: no antenna moves under power");
+            assert!(!amp.request_switch_b(2, true, "test") && cmd_rx.try_recv().is_err(), "pass {pass}: nor B");
+            assert!(amp.request_switch_b(2, false, "test"));
+            assert!(matches!(cmd_rx.try_recv(), Ok(AmplitecCmd::SetSwitchB(2))));
+            assert_eq!(amp.request_switch_a(3, &rx_only, false, &gate, "test"), SwitchARequest::Now, "pass {pass}");
             assert!(matches!(cmd_rx.try_recv(), Ok(AmplitecCmd::SetSwitchA(3))));
             assert!(!gate.load(Ordering::Relaxed));
             assert_eq!(amp.request_switch_a(4, &rx_only, true, &gate, "test"), SwitchARequest::Refused, "pass {pass}");
@@ -634,6 +672,30 @@ mod tests {
             gate.store(false, Ordering::Relaxed);
         }
         assert_eq!(amp.request_switch_a(0, &[true; 6], false, &gate, "test"), SwitchARequest::Now, "no position, nothing to guard");
+    }
+
+    /// The session itself: a switch that waited while transmitting began does not reach the port,
+    /// A nor B, the scan does, and in receive both go out: by the air at that moment, whatever was
+    /// noted of it. Twice on one device.
+    #[test]
+    fn a_waiting_switch_is_looked_at_again_before_it_is_sent() {
+        let air = AntennaAir::default();
+        let ptt = Arc::new(tokio::sync::Mutex::new(crate::ptt::PttController::new_tci(None, None)));
+        air.read_from(Arc::downgrade(&ptt));
+        for on_the_air in [true, false, true, false] {
+            ptt.blocking_lock().transmit_for_test(on_the_air);
+            air.note(!on_the_air);
+            let fake = FakeSerial::answering_each_command(&[ANSWER_A3_B5; 4]);
+            let mut port = fake.boxed();
+            let (tx, rx) = mpsc::channel();
+            for cmd in [AmplitecCmd::SetSwitchA(2), AmplitecCmd::Query, AmplitecCmd::SetSwitchB(4), AmplitecCmd::Query] {
+                tx.send(cmd).unwrap();
+            }
+            drop(tx);
+            assert!(matches!(run_amplitec_session(&mut port, &rx, &status(), &air), SessionOutcome::Shutdown));
+            let want = if on_the_air { [CMD_SCAN, CMD_SCAN].concat() } else { [CMD_SWITCH_A[1], CMD_SCAN, CMD_SWITCH_B[3], CMD_SCAN].concat() };
+            assert_eq!(fake.log().written.clone(), want, "on the air {on_the_air}");
+        }
     }
 
     /// The wiring, as text over the whole crate: Switch A is switched in two
@@ -686,9 +748,19 @@ mod tests {
         assert_eq!((count(screen), count(client)), (1, 1));
         assert_eq!(network.matches("let rx_only = crate::config::load().amplitec_tx_blocked;").count(), 1);
         assert_eq!(network.matches("let on_the_air = p.tx_now().on_the_air();").count(), 1);
+        // Switch B has one way as well, and its callers give it the air.
+        assert_eq!(count("AmplitecCmd::SetSwitchB("), 3, "the request, the last look, the thread that sends it");
+        // B's air is the radio software's and the Yaesu's on B (`AntennaAir::yaesu_on_b_on_the_air`).
+        let b_client = "let on_the_air = self.ptt.lock().await.tx_now().on_the_air() || amp.air().yaesu_on_b_on_the_air();\n                                                    amp.request_switch_b(pos, on_the_air, \"client\");";
+        assert_eq!((count(b_client), count("amplitec.request_switch_b(pos, amplitec.air().noted_for_b(), \"server screen\");")), (1, 1));
+        assert_eq!(count("Ok(AmplitecCmd::SetSwitchB(_)) if !air.free_now_for_b() => {"), 1, "the last look of B");
+        assert_eq!(count("amp.air().b_radios_from("), 1, "B is told where its Yaesu is read");
+        // Both devices that switch an antenna are told where to read the air, and shown it.
+        let both = "for air in [rf2k.as_ref().map(|r| r.air()), amplitec.as_ref().map(|a| a.air())].into_iter().flatten() {";
+        assert_eq!((count(both), count("air.read_from(Arc::downgrade(&self.ptt));"), count("air.note(tx_now.on_the_air());")), (2, 1, 1));
         // Every spelling of the command, not only a direct send: the guard in
-        // `send_command`, the decision, the thread that reads it, the loop.
-        assert_eq!(count("AmplitecCmd::SetSwitchA("), 4, "{switches:?}");
+        // `send_command`, the decision, the thread's last look and its sending, the loop.
+        assert_eq!(count("AmplitecCmd::SetSwitchA("), 5, "{switches:?}");
         let step = network.find("crate::amplitec::pending_switch_step(target, sent, radio_closed, tx_now.on_the_air(), &switch, since.elapsed())").unwrap();
         // All three feed the decision the one answer (`TxNow::on_the_air`), our
         // TUNE while TCI is down included.

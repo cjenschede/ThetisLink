@@ -2268,6 +2268,168 @@ async fn a_second_authentication_restores_the_subscriptions() {
     let _ = shutdown_tx.send(true);
 }
 
+/// What the server says of the frequencies in a new session counts at once, also when one was turned
+/// here right before it: the hold on our own frequency is of the session that is gone. And RX2 is heard
+/// with its frequency and its mode, which come in packets of their own, in either order. So does what it
+/// says of the power, right after a power command from here. Three sessions on one link, as after a
+/// network switch, and two more in which a frequency is turned before the server said one.
+#[tokio::test]
+async fn a_new_session_takes_what_the_server_says() {
+    use sdr_remote_core::protocol::{ControlId, ControlPacket, Flags, FrequencyPacket, ModePacket, Packet, SmeterPacket};
+    let fake_server = FakeServer::start().await;
+    let server_addr = fake_server.local_addr().unwrap();
+    let (mut state_rx, cmd_tx, shutdown_tx, _handle) = spawn_engine();
+    let (say, mut to_say) = mpsc::unbounded_channel::<Vec<u8>>();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 1500];
+        let Ok((_n, client)) = fake_server.recv_from(&mut buf).await else { return };
+        let _ = fake_server.send_to(&build_auth_challenge(), client).await;
+        loop {
+            let n = tokio::select! {
+                packet = to_say.recv() => {
+                    let Some(packet) = packet else { return };
+                    let _ = fake_server.send_to(&packet, client).await;
+                    continue;
+                }
+                got = fake_server.recv_from(&mut buf) => match got { Ok((n, _)) => n, Err(_) => return },
+            };
+            let answer = match Packet::deserialize(&buf[..n]) {
+                Ok(Packet::AuthResponse { .. }) => build_proving_auth_result(sdr_remote_core::protocol::AUTH_ACCEPTED, &buf[..n], "pw"),
+                Ok(Packet::Heartbeat(hb)) => build_heartbeat_ack_full(hb.sequence, hb.local_time, 0, 0),
+                _ => continue,
+            };
+            let _ = fake_server.send_to(&answer, client).await;
+        }
+    });
+    let frequency = |hz: u64, kind: PacketType| {
+        let mut buf = [0u8; FrequencyPacket::SIZE];
+        FrequencyPacket { frequency_hz: hz }.serialize_as_type(&mut buf, kind);
+        buf.to_vec()
+    };
+    let mode = |mode: u8| {
+        let mut buf = [0u8; ModePacket::SIZE];
+        ModePacket { mode }.serialize_as_type(&mut buf, PacketType::ModeRx2);
+        buf.to_vec()
+    };
+    let control = |control_id, value: u16| {
+        let mut buf = [0u8; ControlPacket::SIZE];
+        ControlPacket { control_id, value }.serialize(&mut buf);
+        buf.to_vec()
+    };
+    let power_on = || control(ControlId::PowerOnOff, 1);
+    let smeter = |dbm: i16, kind: PacketType| {
+        let mut buf = [0u8; SmeterPacket::SIZE];
+        SmeterPacket { level: dbm * 10, flags: Flags::NONE }.serialize_as_type(&mut buf, kind);
+        buf.to_vec()
+    };
+    async fn until(state_rx: &mut watch::Receiver<RadioState>, what: &str, is: impl Fn(&RadioState) -> bool) {
+        let start = Instant::now();
+        while !is(&state_rx.borrow()) {
+            assert!(start.elapsed() < Duration::from_millis(2_000), "{what}");
+            let _ = tokio::time::timeout(Duration::from_millis(20), state_rx.changed()).await;
+        }
+    }
+    cmd_tx.send(Command::Connect(server_addr.to_string(), Some("pw".to_string()))).unwrap();
+    wait_for_status(&mut state_rx, 4_000, |s| matches!(s, ConnectStatus::Connected)).await;
+    wait_for_connected_flag(&mut state_rx).await;
+    let first = state_rx.borrow().session_generation;
+    let mut began_before = None;
+    for session in 0..3u64 {
+        until(&mut state_rx, "the new session", |s| s.session_generation == first + session).await;
+        // When each session began, later each time: what was set here since is kept (`held_fields`).
+        let began = state_rx.borrow().session_started_at.expect("the engine says when the session began");
+        assert!(began_before.is_none_or(|b| began > b), "session {session}: a new beginning");
+        began_before = Some(began);
+        assert!(!state_rx.borrow().rx2_heard, "session {session}: nothing said yet");
+        assert!(!state_rx.borrow().smeter_tx, "session {session}: the Tune of the session before");
+        let (a, b, m) = (14_100_000 + session, 7_100_000 + session, 1 + session as u8);
+        say.send(frequency(a, PacketType::Frequency)).unwrap();
+        let halves = [frequency(b, PacketType::FrequencyRx2), mode(m)];
+        let (one, two) = if session == 1 { (1, 0) } else { (0, 1) };
+        say.send(halves[one].clone()).unwrap();
+        until(&mut state_rx, "the frequency of the server, not the one turned before", |s| {
+            s.frequency_hz == a && if one == 0 { s.frequency_rx2_hz == b } else { s.mode_rx2 == m }
+        })
+        .await;
+        assert!(!state_rx.borrow().rx2_heard, "session {session}: half of it");
+        say.send(halves[two].clone()).unwrap();
+        until(&mut state_rx, "RX2 heard", |s| s.rx2_heard).await;
+        assert_eq!((state_rx.borrow().frequency_rx2_hz, state_rx.borrow().mode_rx2), (b, m));
+        // RX1's filter too is heard with both its edges, in either order.
+        assert!(!state_rx.borrow().rx1_filter_heard, "session {session}: no edge said yet");
+        let edges = [(ControlId::FilterLow, 100 + session as i32), (ControlId::FilterHigh, 2_700 + session as i32)];
+        say.send(control(edges[one].0, edges[one].1 as u16)).unwrap();
+        until(&mut state_rx, "one edge", |s| [s.filter_low_hz, s.filter_high_hz][one] == edges[one].1).await;
+        assert!(!state_rx.borrow().rx1_filter_heard, "session {session}: one edge of two");
+        say.send(control(edges[two].0, edges[two].1 as u16)).unwrap();
+        until(&mut state_rx, "both edges", |s| s.rx1_filter_heard).await;
+        // NR and NB of both receivers as the step, up and down, in every session.
+        for step in [2u8, 1, 2, 0, 2] {
+            for id in [ControlId::NoiseBlanker, ControlId::Rx2NoiseBlanker, ControlId::NoiseReduction, ControlId::Rx2NoiseReduction] {
+                say.send(control(id, step as u16)).unwrap();
+            }
+            until(&mut state_rx, "the steps", |s| (s.nb_level, s.rx2_nb_level, s.nr_level, s.rx2_nr_level) == (step, step, step, step)).await;
+        }
+        // A Tune: the meter in watts while it lasts, whichever S-meter this client gets, and the
+        // signal after it.
+        for (round, kind) in [PacketType::Smeter, PacketType::SmeterSig, PacketType::SmeterMaxBin].into_iter().enumerate() {
+            let dbm = -70 - round as i16;
+            say.send(smeter(dbm, kind)).unwrap();
+            until(&mut state_rx, "the signal", |s| s.smeter == dbm as f32 && !s.smeter_tx).await;
+            say.send(control(ControlId::ThetisTune, 1)).unwrap();
+            say.send(control(ControlId::TunePower, 516)).unwrap();
+            until(&mut state_rx, "the power", |s| s.smeter_tx && s.smeter == 51.6 && s.tune_meter.watts() == Some(51.6)).await;
+            say.send(smeter(dbm - 40, kind)).unwrap();
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            assert_eq!((state_rx.borrow().smeter_tx, state_rx.borrow().smeter), (true, 51.6), "session {session}: {kind:?}");
+            say.send(control(ControlId::ThetisTune, 0)).unwrap();
+            until(&mut state_rx, "the signal again", |s| !s.smeter_tx && s.smeter == (dbm - 40) as f32).await;
+            say.send(control(ControlId::TunePower, 500)).unwrap();
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            assert_eq!((state_rx.borrow().smeter_tx, state_rx.borrow().smeter), (false, (dbm - 40) as f32), "session {session}: {kind:?}, a late power");
+        }
+        say.send(power_on()).unwrap();
+        until(&mut state_rx, "the power of the server, not the command before", |s| s.power_on).await;
+        // Set here: what the server still says of before is not taken.
+        cmd_tx.send(Command::SetControl(ControlId::PowerOnOff, 0)).unwrap();
+        until(&mut state_rx, "switched off", |s| !s.power_on).await;
+        say.send(power_on()).unwrap();
+        cmd_tx.send(Command::SetFrequency(14_200_000)).unwrap();
+        cmd_tx.send(Command::SetFrequencyRx2(7_200_000)).unwrap();
+        until(&mut state_rx, "turned", |s| (s.frequency_hz, s.frequency_rx2_hz) == (14_200_000, 7_200_000)).await;
+        say.send(frequency(a, PacketType::Frequency)).unwrap();
+        say.send(frequency(b, PacketType::FrequencyRx2)).unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!((state_rx.borrow().frequency_hz, state_rx.borrow().frequency_rx2_hz), (14_200_000, 7_200_000), "session {session}: ours stands");
+        assert!(!state_rx.borrow().power_on, "session {session}: off stands");
+        say.send(control(ControlId::ThetisTune, 1)).unwrap();
+        say.send(control(ControlId::TunePower, 400)).unwrap();
+        until(&mut state_rx, "a Tune at the end of a session", |s| s.smeter_tx).await;
+        say.send(build_auth_challenge()).unwrap();
+    }
+    // Turned before the server said one: another than ours is not taken, so RX2 is not heard yet.
+    for session in 3..5u64 {
+        until(&mut state_rx, "the new session", |s| s.session_generation == first + session).await;
+        let (ours, m) = (7_300_000 + session, 1 + session as u8);
+        cmd_tx.send(Command::SetFrequencyRx2(ours)).unwrap();
+        until(&mut state_rx, "turned", |s| s.frequency_rx2_hz == ours).await;
+        say.send(frequency(7_100_000, PacketType::FrequencyRx2)).unwrap();
+        say.send(mode(m)).unwrap();
+        until(&mut state_rx, "the mode", |s| s.mode_rx2 == m).await;
+        assert!(!state_rx.borrow().rx2_heard, "session {session}: its frequency was not taken");
+        say.send(frequency(ours, PacketType::FrequencyRx2)).unwrap();
+        until(&mut state_rx, "RX2 heard", |s| s.rx2_heard).await;
+        // A session that ends with one edge of RX1's filter said: the other edge in the next one
+        // does not make it whole.
+        let (low, edge) = if session == 3 { (true, 150) } else { (false, 2_850) };
+        say.send(control(if low { ControlId::FilterLow } else { ControlId::FilterHigh }, edge as u16)).unwrap();
+        until(&mut state_rx, "one edge", |s| (if low { s.filter_low_hz } else { s.filter_high_hz }) == edge).await;
+        assert!(!state_rx.borrow().rx1_filter_heard, "session {session}: one edge, the other of the session before");
+        say.send(build_auth_challenge()).unwrap();
+    }
+    let _ = shutdown_tx.send(true);
+}
+
 /// A press does not run into a new session (field 2026-10-18 13:37, wifi to
 /// 5G during a press). The server counts a client as signed in once the answer
 /// to its challenge is in, and a PTT packet from a signed-in client keys the
@@ -3954,5 +4116,106 @@ async fn over_quic_a_proof_without_the_binding_is_refused() {
     let status = wait_for_status(&mut state_rx, 5_000, |s| matches!(s, ConnectStatus::Failed(_))).await;
     assert_eq!(status, ConnectStatus::Failed(ConnectError::ServerUnverified), "refused because the proof does not verify");
     assert!(!state_rx.borrow().connected);
+    let _ = shutdown_tx.send(true);
+}
+
+/// Each field of the TCI window takes what the server says with its own control (both fields of
+/// a control that sets two) as that value, and no other field of the window moves with it: two values each, the second back to 0,
+/// so a field that keeps a constant, scales the value or ignores its control does not pass. Over two sessions on one link.
+#[tokio::test]
+async fn each_field_of_the_window_takes_its_own_control() {
+    use sdr_remote_core::protocol::{ControlId, ControlPacket, Packet};
+    let fake_server = FakeServer::start().await;
+    let server_addr = fake_server.local_addr().unwrap();
+    let (mut state_rx, cmd_tx, shutdown_tx, _handle) = spawn_engine();
+    let (say, mut to_say) = mpsc::unbounded_channel::<Vec<u8>>();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 1500];
+        let Ok((_n, client)) = fake_server.recv_from(&mut buf).await else { return };
+        let _ = fake_server.send_to(&build_auth_challenge(), client).await;
+        loop {
+            let n = tokio::select! {
+                packet = to_say.recv() => {
+                    let Some(packet) = packet else { return };
+                    let _ = fake_server.send_to(&packet, client).await;
+                    continue;
+                }
+                got = fake_server.recv_from(&mut buf) => match got { Ok((n, _)) => n, Err(_) => return },
+            };
+            let answer = match Packet::deserialize(&buf[..n]) {
+                Ok(Packet::AuthResponse { .. }) => build_proving_auth_result(sdr_remote_core::protocol::AUTH_ACCEPTED, &buf[..n], "pw"),
+                Ok(Packet::Heartbeat(hb)) => build_heartbeat_ack_full(hb.sequence, hb.local_time, 0, 0),
+                _ => continue,
+            };
+            let _ = fake_server.send_to(&answer, client).await;
+        }
+    });
+    let control = |control_id, value: u16| {
+        let mut buf = [0u8; ControlPacket::SIZE];
+        ControlPacket { control_id, value }.serialize(&mut buf);
+        buf.to_vec()
+    };
+    // What a field holds once the server said `v`: a switch is on for anything but 0, a number is `v`.
+    trait Said {
+        fn said(v: u16) -> Self;
+    }
+    impl Said for bool {
+        fn said(v: u16) -> Self {
+            v != 0
+        }
+    }
+    macro_rules! said_as_number {
+        ($($t:ty),*) => { $(impl Said for $t { fn said(v: u16) -> Self { v as $t } })* };
+    }
+    said_as_number!(u8, i8, i16);
+    type Field = (&'static str, ControlId, fn(&RadioState) -> String, fn(u16) -> String);
+    macro_rules! fields {
+        ($(($f:ident, $id:ident): $t:ty $(=> $conv:path)?),* $(,)?) => {
+            vec![$((
+                stringify!($f),
+                ControlId::$id,
+                (|s: &RadioState| format!("{:?}", s.$f)) as fn(&RadioState) -> String,
+                (|v: u16| format!("{:?}", <$t as Said>::said(v))) as fn(u16) -> String,
+            )),*]
+        };
+    }
+    let fields: Vec<Field> = sdr_remote_logic::with_tci_window_fields!(fields);
+    let all = |s: &RadioState| fields.iter().map(|(_, _, read, _)| read(s)).collect::<Vec<_>>();
+    let mut ids: Vec<ControlId> = fields.iter().map(|f| f.1).collect();
+    ids.dedup();
+    cmd_tx.send(Command::Connect(server_addr.to_string(), Some("pw".to_string()))).unwrap();
+    wait_for_status(&mut state_rx, 4_000, |s| matches!(s, ConnectStatus::Connected)).await;
+    wait_for_connected_flag(&mut state_rx).await;
+    let first = state_rx.borrow().session_generation;
+    for session in 0..2u64 {
+        let start = Instant::now();
+        while state_rx.borrow().session_generation != first + session {
+            assert!(start.elapsed() < Duration::from_millis(2_000), "session {session}");
+            let _ = tokio::time::timeout(Duration::from_millis(20), state_rx.changed()).await;
+        }
+        for id in &ids {
+            // 2 and then 0: every field of the window can hold 2 as it is (the RX2 noise blanker's step goes no higher).
+            for value in [2u16, 0] {
+                let before = all(&state_rx.borrow());
+                say.send(control(*id, value)).unwrap();
+                let start = Instant::now();
+                let after = loop {
+                    let now = all(&state_rx.borrow());
+                    let moved = fields.iter().zip(now.iter()).filter(|((_, i, _, _), _)| i == id).all(|((_, _, _, said), n)| *n == said(value));
+                    if moved {
+                        break now;
+                    }
+                    assert!(start.elapsed() < Duration::from_millis(2_000), "session {session}: {id:?} = {value} did not set its fields to it");
+                    let _ = tokio::time::timeout(Duration::from_millis(20), state_rx.changed()).await;
+                };
+                for ((name, of, _, _), (b, a)) in fields.iter().zip(before.iter().zip(&after)) {
+                    if of != id {
+                        assert_eq!(b, a, "session {session}: {id:?} = {value} moved {name}");
+                    }
+                }
+            }
+        }
+        say.send(build_auth_challenge()).unwrap();
+    }
     let _ = shutdown_tx.send(true);
 }

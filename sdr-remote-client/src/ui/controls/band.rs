@@ -7,7 +7,7 @@
 //!
 //! A band switch is conceptually one logical user action (`UiIntent::SelectBand`)
 //! but results in multiple commands (SetMode, SetFrequency, filters, NR)
-//! via the existing `ThetisLinkApp::restore_band` method. The helper signals
+//! via `band_memory::switch_to`. The helper signals
 //! the click; the caller performs the multi-command action and closes the
 //! observability chain via `dispatch()` for the effective band switch.
 
@@ -17,24 +17,9 @@ use super::coverage;
 use super::{ControlContext, UiEvent};
 use crate::ui::helpers::band_label;
 
-/// Bands that are available on every RX channel. A single source of truth -
-/// previously two copies (`render_rx1_controls_inner` + `render_rx2_controls_inner`).
-pub(crate) const BANDS: &[(&str, u64)] = &[
-    ("160m", 1_900_000),
-    ("80m", 3_700_000),
-    // 5.354 MHz: inside the WRC-15 allocation (5351.5-5366.5) and on its
-    // all-modes part, matching the phone-segment spot every other band uses.
-    // The old 5.351 sat 500 Hz below the band.
-    ("60m", 5_354_000),
-    ("40m", 7_100_000),
-    ("30m", 10_120_000),
-    ("20m", 14_200_000),
-    ("17m", 18_100_000),
-    ("15m", 21_200_000),
-    ("12m", 24_930_000),
-    ("10m", 28_500_000),
-    ("6m", 50_200_000),
-];
+/// Bands that are available on every RX channel: the one list of the buttons and the band keys,
+/// on the desktop and the phone (`band_memory`).
+pub(crate) use sdr_remote_logic::band_memory::BANDS;
 
 /// Information about a clicked band button.
 pub(crate) struct BandClick {

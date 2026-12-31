@@ -30,12 +30,26 @@ use tokio::sync::{watch, Mutex};
 use tokio::time::{interval, Duration};
 
 use sdr_remote_core::jitter::{BufferedFrame, JitterBuffer, TX_MAX_DEPTH, TX_MIN_DEPTH};
-use sdr_remote_core::resample::{resampler, UpFilter};
 use sdr_remote_core::protocol::*;
-use sdr_remote_core::{FRAME_SAMPLES_WIDEBAND, FULL_SPECTRUM_BINS, MAX_PACKET_SIZE, NETWORK_SAMPLE_RATE_WIDEBAND};
+use sdr_remote_core::{FULL_SPECTRUM_BINS, MAX_PACKET_SIZE, NETWORK_SAMPLE_RATE_WIDEBAND};
 
 use crate::amplitec::AmplitecSwitch;
 use crate::config::ServerConfig;
+
+/// The queue of a client's TX packets to a radio's decode task: a packet that
+/// finds no room is counted and said. Until build 10 of 2.14.4 it fell away
+/// with only the statistics tick missing, a hole in the transmitted audio.
+fn yaesu_tx_packets(
+    tx: tokio::sync::mpsc::Sender<crate::tx_recover::TxPacket>,
+    radio: &str,
+) -> crate::queue_report::CountedTx<crate::tx_recover::TxPacket> {
+    crate::queue_report::CountedTx::new(
+        tx,
+        format!("{} TX packet", radio),
+        "the radio's TX task is gone",
+        "the transmitted audio has a hole where they fall",
+    )
+}
 
 /// Next (up) or previous (down) memory channel, SKIPPING empty channels. Uses
 /// the filled-channel list when available (wrapping to the first/last filled
@@ -135,6 +149,11 @@ fn write_bind_diag(entry: &str) {
 /// served from what the server already holds - and only a few dozen bytes on the
 /// network, so it may be generous. Only the DX-spot stream had one before.
 const STATE_RESEND_SECS: u64 = 10;
+
+/// Whether `now` has a client that was not in `before`.
+fn someone_new(before: &[std::net::SocketAddr], now: &[std::net::SocketAddr]) -> bool {
+    now.iter().any(|a| !before.contains(a))
+}
 
 /// The same net for the BIG blobs - the memory list and the EX settings.
 ///
@@ -519,6 +538,13 @@ pub struct NetworkService {
     /// Dual-radio slot 1. Own
     /// independent broadcast/audio/control chain; None = slot 1 off.
     yaesu2: Option<Arc<crate::yaesu::YaesuRadio>>,
+    /// Tune with a Yaesu on Amplitec port B (`crate::amplitec_b`): a press waits for the PTT that
+    /// decides the port.
+    tune_arm: Arc<crate::amplitec_b::TuneArm>,
+    /// The Tune key's asks from the server's screen and its macros (`tune_key`), and the handle
+    /// that sends them.
+    tune_asks: Option<tokio::sync::mpsc::UnboundedReceiver<crate::amplitec_b::TuneAsk>>,
+    tune_key_handle: crate::amplitec_b::TuneKey,
     /// The CW playout (cw_playout.rs): edges in from the clients, key
     /// commands out at exact moments on their own thread.
     cw: crate::cw_playout::Handle,
@@ -587,6 +613,9 @@ impl NetworkService {
         // When the relay is on: its grants, for the QUIC endpoint's route layer.
         quic_relay: Option<sdr_remote_quic::RelayRoute>,
     ) -> Result<Self> {
+        let tune_arm: Arc<crate::amplitec_b::TuneArm> = Arc::default();
+        let (tune_ask_tx, tune_asks) = tokio::sync::mpsc::unbounded_channel();
+        let tune_key_handle = crate::amplitec_b::TuneKey::new(tune_ask_tx, tune_arm.clone(), tuners.clone());
         // The CW playout: a thread that hands due edges to a task that sends
         // them to Thetis. The thread keeps the moments; the task holds the PTT
         // lock only for the send, and says so when that took longer than a
@@ -792,6 +821,9 @@ impl NetworkService {
             yaesu2_ptt_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             yaesu,
             yaesu2,
+            tune_arm,
+            tune_asks: Some(tune_asks),
+            tune_key_handle,
             cw,
             cw_lines,
             cw_due: cw_due.expect("the playout channel is made just above"),
@@ -890,6 +922,204 @@ impl NetworkService {
         }
     }
 
+    /// The StockCorner on port B's antenna, when the Yaesu of `target` hangs on B
+    /// (`crate::amplitec_b`); none for the SDR, for a slot without a radio, or before B's
+    /// position is known.
+    fn b_tuner_for(&self, target: crate::session::TxTarget) -> Option<Arc<crate::tuner::TunerInstance>> {
+        let amp = self.amplitec.as_ref()?;
+        let slot = crate::amplitec_b::slot_of_target(target)?;
+        self.radio_and_flag(target)?;
+        if crate::amplitec_b::yaesu_slot_on_b(amp.air().b_radio()) != Some(slot) {
+            return None;
+        }
+        crate::amplitec_b::tuner_on_b(amp, &self.tuners)
+    }
+
+    /// The StockCorner on port B's antenna, when a Yaesu hangs on B: a press on Tune then waits for
+    /// the PTT that decides (`TuneArm::press`).
+    fn b_tuner(&self) -> Option<Arc<crate::tuner::TunerInstance>> {
+        let slot = crate::amplitec_b::yaesu_slot_on_b(self.amplitec.as_ref()?.air().b_radio())?;
+        self.b_tuner_for(crate::amplitec_b::target_of_slot(slot))
+    }
+
+    /// The StockCorner of a tune on A (`crate::amplitec_b::tuner_for_a_tune`).
+    fn a_tuner(&self) -> Option<Arc<crate::tuner::TunerInstance>> {
+        crate::amplitec_b::tuner_for_a_tune(self.amplitec.as_ref().map(|a| a.status().switch_a), &self.tuners)
+    }
+
+    /// The Tune key, pressed by a client (`by`), or by the server's screen or a macro (`None`; then
+    /// any client's PTT decides). With a Yaesu on port B and a StockCorner on its antenna a press
+    /// waits for the PTT that decides the port (`crate::amplitec_b::TuneArm`), and a press while
+    /// it waits lets it go; otherwise it is the tune of today on the StockCorner of A's antenna,
+    /// else the first one. An abort ends the wait, that tune, B's, and any StockCorner that tunes.
+    fn tune_key(&self, by: Option<SocketAddr>, ask: crate::amplitec_b::TuneAsk) {
+        // None when A's antenna has no StockCorner: then A tunes nothing, and Tune still waits for
+        // a Yaesu on B and still aborts.
+        let a = self.a_tuner();
+        let who = by.map(|a| a.to_string()).unwrap_or_else(|| "the server".to_string());
+        match ask {
+            crate::amplitec_b::TuneAsk::Press if self.tune_arm.cancel() => {
+                info!("Tuner: Tune no longer waits for a PTT (pressed again by {})", who);
+                if let Some(b) = self.b_tuner() {
+                    b.send_command(crate::tuner::TunerCmd::AbortTune);
+                }
+            }
+            crate::amplitec_b::TuneAsk::Press => match self.tune_arm.press(by, Instant::now(), self.b_tuner().is_some()) {
+                crate::amplitec_b::Press::Armed => info!(
+                    "Tuner: Tune waits {} s for a PTT of {}: the radio keyed decides the port",
+                    crate::amplitec_b::ARMED_FOR.as_secs(),
+                    by.map(|a| a.to_string()).unwrap_or_else(|| "any client".to_string())
+                ),
+                crate::amplitec_b::Press::Now => match a.as_ref() {
+                    Some(a) => {
+                        info!("Tuner: tune requested by {} ({})", who, a.label());
+                        self.tune_arm.tune_sent(Instant::now());
+                        a.send_command(crate::tuner::TunerCmd::StartTune);
+                    }
+                    None => info!("Tuner: tune requested by {}: no StockCorner on port A's antenna, nothing tuned", who),
+                },
+            },
+            crate::amplitec_b::TuneAsk::Abort => {
+                info!("Tuner: abort requested by {}", who);
+                if self.tune_arm.cancel() {
+                    info!("Tuner: Tune no longer waits for a PTT (abort)");
+                }
+                // A's, B's (which may be the one that tunes), and any that tunes: A turned to another
+                // antenna meanwhile leaves its tune on the StockCorner it started on. Each once.
+                let tuning = self.tuners.instances().iter().filter(|t| t.status().state == crate::tuner::TUNER_TUNING).cloned();
+                let mut to_abort: Vec<Arc<crate::tuner::TunerInstance>> = Vec::new();
+                for t in a.into_iter().chain(self.b_tuner()).chain(tuning) {
+                    if !to_abort.iter().any(|x| Arc::ptr_eq(x, &t)) {
+                        to_abort.push(t);
+                    }
+                }
+                for t in &to_abort {
+                    t.send_command(crate::tuner::TunerCmd::AbortTune);
+                }
+            }
+        }
+    }
+
+    /// A new PTT while a StockCorner tunes (`crate::amplitec_b::TuneArm::tuning_claim`): refused, and
+    /// refused until it lets go, so nothing keys over a tune's carrier. The client is told as when
+    /// the server lets go, so its key comes up. `own`: the press the tune is of. Whether it was.
+    fn refused_while_tuning(&self, target: crate::session::TxTarget, addr: SocketAddr, arrival: crate::tx_intake::Arrival, own: bool) -> bool {
+        if crate::tx_intake::intake(arrival) != crate::tx_intake::Intake::Claim {
+            return false;
+        }
+        match self.tune_arm.tuning_claim(addr, target, Instant::now(), own) {
+            crate::amplitec_b::OnTuning::Pass => false,
+            crate::amplitec_b::OnTuning::Refuse => true,
+            crate::amplitec_b::OnTuning::RefuseFirst => {
+                info!("Tuner: PTT of {} on {} refused: a StockCorner tunes; it does not transmit until it lets go", addr, target.radio_name());
+                self.tell_let_go(target, addr);
+                true
+            }
+        }
+    }
+
+    /// Tell `addr` the server let its PTT on `target` go: its key comes up and waits for a fresh press.
+    fn tell_let_go(&self, target: crate::session::TxTarget, addr: SocketAddr) {
+        tell_let_go_by(&self.socket, target, addr);
+    }
+
+    /// While Tune waits (`crate::amplitec_b`): whether this packet of a Yaesu waits too, unclaimed
+    /// and not played. The PTT that comes decides the port: with a StockCorner on B's antenna it is
+    /// pressed first, and the radio keyed once it answered; a release meanwhile ends the wait
+    /// unkeyed; another client's packet ends nothing. A new PTT while a StockCorner tunes is refused
+    /// first, before the radio's own refusal is asked (`refused_while_tuning`); the rest only for a
+    /// claim the radio itself would allow.
+    fn tune_arm_holds_radio_packet(&self, target: crate::session::TxTarget, addr: SocketAddr, radio: &crate::yaesu::YaesuRadio, ptt: bool, arrival: crate::tx_intake::Arrival) -> bool {
+        if !ptt {
+            if self.tune_arm.radio_let_go(target, addr) {
+                info!("Tuner: {:?} let go before the StockCorner answered: not keyed, its tune let go", target);
+                if let Some(t) = self.b_tuner_for(target) {
+                    t.send_command(crate::tuner::TunerCmd::AbortTune);
+                }
+            }
+            self.tune_arm.tuning_let_go(addr, target);
+            return false;
+        }
+        if self.refused_while_tuning(target, addr, arrival, self.tune_arm.waits_for_its_tune(target, addr)) {
+            return true;
+        }
+        if !crate::amplitec_b::the_arm_may_answer(arrival) || crate::amplitec_b::the_radio_keeps_the_arm_off(&radio.status_arc().lock().unwrap()) {
+            return false;
+        }
+        let tuner = self.b_tuner_for(target);
+        // The StockCorner's word on its numbered starts: the arm reads its own start in it.
+        let seen = tuner.as_ref().map(|t| t.status().seen()).unwrap_or_default();
+        match self.tune_arm.radio_claim(target, addr, Instant::now(), tuner.is_some(), seen) {
+            crate::amplitec_b::OnClaim::Key => false,
+            crate::amplitec_b::OnClaim::PressAndWait => {
+                info!("Tuner: {:?} PTT on port B: its StockCorner is pressed, the radio keys once it answers", target);
+                // FM and the tune power first: the radio's own queue sends them before its key.
+                radio.send_command(crate::yaesu::YaesuCmd::TuneCarrierSet(self.tune_arm.tune_watts()));
+                if let Some(t) = tuner.as_ref() {
+                    self.tune_arm.tune_sent(Instant::now());
+                    self.tune_arm.tune_started(target, t.start_own_carrier(), t.slot_index());
+                }
+                true
+            }
+            crate::amplitec_b::OnClaim::Wait => true,
+            crate::amplitec_b::OnClaim::KeyAnswered => {
+                info!("Tuner: the StockCorner answered: {:?} keyed for its tune, {} ms after its PTT", target, self.tune_arm.last_wait().as_millis());
+                false
+            }
+            crate::amplitec_b::OnClaim::KeyUnanswered => {
+                warn!(
+                    "Tuner: the StockCorner did not answer in {} ms: {:?} keyed all the same",
+                    crate::amplitec_b::HOLD_AT_MOST.as_millis(),
+                    target
+                );
+                false
+            }
+            crate::amplitec_b::OnClaim::LetGoFailed => {
+                warn!("Tuner: the StockCorner's tune is over without an answer: {:?} not keyed, its PTT let go", target);
+                self.tell_let_go(target, addr);
+                true
+            }
+            crate::amplitec_b::OnClaim::KeyNoTuner => {
+                info!("Tuner: {:?} PTT finds no StockCorner on its antenna: keyed as always", target);
+                false
+            }
+        }
+    }
+
+    /// While Tune waits (`crate::amplitec_b`): whether this packet of the SDR's PTT waits too. With
+    /// a StockCorner on port A's antenna it starts the tune of today (amplifiers to standby, the
+    /// radio software's carrier), and this press does not transmit until it is let go.
+    fn tune_arm_holds_sdr_packet(&self, addr: SocketAddr, ptt: bool, arrival: crate::tx_intake::Arrival) -> bool {
+        if !ptt {
+            self.tune_arm.sdr_let_go(addr);
+            self.tune_arm.tuning_let_go(addr, crate::session::TxTarget::Thetis);
+            return false;
+        }
+        if self.refused_while_tuning(crate::session::TxTarget::Thetis, addr, arrival, self.tune_arm.sdr_press_held(addr)) {
+            return true;
+        }
+        if !crate::amplitec_b::the_sdr_arm_may_answer(arrival, self.tune_arm.sdr_press_held(addr)) {
+            return false;
+        }
+        let a_tuner = self.a_tuner();
+        match self.tune_arm.sdr_claim(addr, Instant::now(), a_tuner.as_ref().map(|t| t.slot_index())) {
+            crate::amplitec_b::OnSdrClaim::Claim => false,
+            crate::amplitec_b::OnSdrClaim::TuneAndRefuse => {
+                info!("Tuner: SDR PTT from {} while Tune waits: the tune of port A starts; this PTT does not transmit", addr);
+                if let Some(t) = a_tuner.as_ref() {
+                    self.tune_arm.tune_sent(Instant::now());
+                    t.send_command(crate::tuner::TunerCmd::StartTune);
+                }
+                true
+            }
+            crate::amplitec_b::OnSdrClaim::Refuse => true,
+            crate::amplitec_b::OnSdrClaim::ClaimNoTuner => {
+                info!("Tuner: SDR PTT from {} finds no StockCorner on port A's antenna: it transmits as always", addr);
+                false
+            }
+        }
+    }
+
     /// Key a radio for `addr`, which holds it now: its first packet with the
     /// flag came in (`radio_audio!`, build 282). The mirror of
     /// `release_played`. Auto-DFM (FM <-> DATA-FM) and the memory-mode skip
@@ -902,8 +1132,10 @@ impl NetworkService {
             st.tx_timing.request(true);
             st.tx_timing.label()
         };
-        y.send_command(crate::yaesu::YaesuCmd::SetPtt(true));
+        // The flag first: a tick in between would read the radio as free and queue a put-back
+        // behind its key.
         flag.store(true, Ordering::Relaxed);
+        y.send_command(crate::yaesu::YaesuCmd::SetPtt(true));
         info!("{} PTT: keyed by the first PTT frame from {}", label, addr);
     }
 
@@ -1398,6 +1630,7 @@ impl NetworkService {
                                         tuner_state: ys.tuner_state,
                                         hi_swr: if ys.connected { ys.hi_swr } else { false },
                                         tx_power_max: ys.tx_power_max(), loading: if ys.connected { ys.loading } else { 0 },
+                                        po: if ys.connected { ys.po } else { 0 },
                                     };
                                     let mut buf = [0u8; YaesuStatePacket::SIZE];
                                     pkt.serialize(&mut buf);
@@ -1602,6 +1835,7 @@ impl NetworkService {
                                         tuner_state: ys.tuner_state,
                                         hi_swr: if ys.connected { ys.hi_swr } else { false },
                                         tx_power_max: ys.tx_power_max(), loading: if ys.connected { ys.loading } else { 0 },
+                                        po: if ys.connected { ys.po } else { 0 },
                                     };
                                     let mut buf = [0u8; YaesuStatePacket::SIZE];
                                     pkt.serialize_as_type(&mut buf, PacketType::YaesuState2);
@@ -1871,8 +2105,22 @@ impl NetworkService {
             let tuners = self.tuners.clone();
             let spe = self.spe.clone();
             let rf2k = self.rf2k.clone();
+            for air in [rf2k.as_ref().map(|r| r.air()), amplitec.as_ref().map(|a| a.air())].into_iter().flatten() {
+                air.read_from(Arc::downgrade(&self.ptt));
+            }
+            // Port B can be a Yaesu's: the Amplitec reads that radio too.
+            if let Some(amp) = amplitec.as_ref() {
+                let slot = |radio: &Option<Arc<crate::yaesu::YaesuRadio>>, flag: &Arc<std::sync::atomic::AtomicBool>| {
+                    radio.as_ref().map(|r| (Arc::downgrade(&r.status_arc()), Arc::downgrade(flag)))
+                };
+                amp.air().b_radios_from(
+                    [slot(&self.yaesu, &self.yaesu_ptt_flag), slot(&self.yaesu2, &self.yaesu2_ptt_flag)],
+                    Arc::downgrade(&self.tune_arm),
+                );
+            }
             let ultrabeam = self.ultrabeam.clone();
             let rotor = self.rotor.clone();
+            let tune_arm = self.tune_arm.clone();
             let cw_ticks = self.cw.clone();
             let cw_due_ticks = self.cw_due.clone();
             let dxcluster = self.dxcluster.clone();
@@ -1930,9 +2178,8 @@ impl NetworkService {
                 let mut rx2_frame_count: u32 = 0;
                 // Per-tuner VFO-at-tune-complete tracking - each tuner has its
                 // own physical memory, so the "stale" check (VFO moved >25 kHz
-                // from the last tune) must be evaluated independently per slot.
-                // Index by `TunerInstance::slot_index()`.
-                let mut tuner_done_freqs: [u64; 2] = [0, 0];
+                // from the last tune) is evaluated per slot (`TuneDoneFreqs`).
+                let mut tuner_done_freqs = crate::tuner::TuneDoneFreqs::default();
                 let mut last_vfo_freq: u64 = 0; // cached VFO A for tuner stale check
                 let mut last_vfo_b_freq: u64 = 0; // cached VFO B for DX cluster band filter
                 let mut tci_spots_sent: std::collections::HashSet<(String, u64)> = std::collections::HashSet::new();
@@ -1972,8 +2219,9 @@ impl NetworkService {
                 let mut prev_freq: u64 = 0;
                 let mut prev_mode: u8 = 255;
                 let mut prev_vfo_b_freq: u64 = 0;
+                let mut prev_rx2_display_addrs: Vec<std::net::SocketAddr> = Vec::new();
                 let mut prev_vfo_b_mode: u8 = 255;
-                let mut prev_tx_profile_names: Vec<String> = Vec::new();
+                let mut prev_tx_profile_names: Option<Vec<String>> = None;
                 let mut prev_tx_filter: Option<(i32, i32)> = None;
                 // Per device: the last payload sent, and WHO already has it. It used to
                 // be the payload plus a client COUNT, which cannot see one client
@@ -2344,7 +2592,7 @@ impl NetworkService {
                             let active_amplitec_pos = amplitec
                                 .as_ref()
                                 .map(|a| a.status().switch_a)
-                                .filter(|p| (1..=6).contains(p));
+                                .and_then(crate::amplitec_b::antenna);
                             // Generic RF-power cap per Amplitec-A position -
                             // reactive drive reduction when the active
                             // antenna position has a max_w in
@@ -2389,6 +2637,9 @@ impl NetworkService {
                                 // By name.
                                 let tx_now = ptt.lock().await.tx_now();
                                 let crate::ptt::TxNow { mode: mode_u8, ours: tx_active, thetis: thetis_tx, .. } = tx_now;
+                                for air in [rf2k.as_ref().map(|r| r.air()), amplitec.as_ref().map(|a| a.air())].into_iter().flatten() {
+                                    air.note(tx_now.on_the_air());
+                                }
                                 // Preventive TX-gate: push the current
                                 // "is the current Amplitec position RX-only?"
                                 // status into the Ptt gate so that no
@@ -2403,6 +2654,32 @@ impl NetworkService {
                                             .unwrap_or(false)
                                     })
                                     .unwrap_or(false);
+                                // Port B's radio (`crate::amplitec_b`): the Amplitec's last look
+                                // reads it, and a Yaesu on a receive-only antenna of B starts no
+                                // transmission (`YaesuState::tx_start_refusal`). An unknown
+                                // position refuses nothing, as on A.
+                                tune_arm.set_tune_watts(live_config.amplitec_tune_watts);
+                                if let Some(amp) = amplitec.as_ref() {
+                                    let b_radio = live_config.amplitec_b_radio;
+                                    amp.air().set_b_radio(b_radio);
+                                    let switch_b = amp.status().switch_b;
+                                    for (slot, radio) in [&_yaesu, &_yaesu2].into_iter().enumerate() {
+                                        // A slot without a radio has nothing to refuse.
+                                        if let Some(radio) = radio.as_ref() {
+                                            let rx_only = crate::amplitec_b::yaesu_on_rx_only(b_radio, slot, switch_b, &live_config.amplitec_tx_blocked);
+                                            let state = radio.status_arc();
+                                            let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                                            if st.on_rx_only_antenna != rx_only {
+                                                st.on_rx_only_antenna = rx_only;
+                                                if rx_only {
+                                                    info!("Amplitec B: Yaesu {} on receive-only antenna B{}: its PTT is refused", slot + 1, switch_b);
+                                                } else {
+                                                    info!("Amplitec B: Yaesu {} no longer on a receive-only antenna: its PTT is free", slot + 1);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 // A click on the server screen goes through the same
                                 // request as a client's (`request_switch_a`).
                                 if let Some(amp) = amplitec.as_ref() {
@@ -2640,7 +2917,7 @@ impl NetworkService {
                                                 "Amplitec: Switch A -> {} (RX-only) given up after {:?}: {}",
                                                 target,
                                                 since.elapsed(),
-                                                if sent.is_some() { "the switch answered at another position" } else { "transmitting was not blocked in time" }
+                                                if sent.is_some() { "the switch is still at another position (it answered so, or the switch was refused right before it was sent)" } else { "transmitting was not blocked in time" }
                                             );
                                         }
                                     }
@@ -2823,30 +3100,104 @@ impl NetworkService {
                             // the panel still works without an Amplitec mapping configured.
                             // Before the no-client skip since build 220: the server window shows "Tune OK" from `stale` too,
                             // and the tuned frequency is taken when the tune ends.
-                            let active_tuner = active_amplitec_pos
-                                .and_then(|p| tuners.for_amplitec_pos(p))
-                                .or_else(|| tuners.primary());
+                            // With a Yaesu on port B (`crate::amplitec_b`): B's StockCorner,
+                            // the Tune that waits for a PTT, and the tune a PTT decided.
+                            // Whether a StockCorner tunes: a new PTT meanwhile is refused (`TuneArm::tuning_claim`).
+                            let tuners_now = tuners.instances();
+                            // Each by its slot: an SDR press waits for the one its start went to, also
+                            // when A turned to another antenna meanwhile.
+                            tune_arm.set_tuning(tuners.tuning_slots(), std::time::Instant::now());
+                            // A's own now, for the tuner packet below: the one a tune of A would go to.
+                            let a_tuner = crate::amplitec_b::tuner_for_a_tune(active_amplitec_pos, &tuners);
+                            let a_tunes_now = a_tuner.as_ref().is_some_and(|t| t.status().state == crate::tuner::TUNER_TUNING);
+                            // An SDR press that started the tune of A never transmits: once that tune
+                            // is over, done or failed, its key is let go at the client.
+                            for by in tune_arm.sdr_tunes_over(std::time::Instant::now()) {
+                                info!("Tuner: the tune of port A is over: the SDR PTT of {} let go, telling the client", by);
+                                tell_let_go_by(&socket, crate::session::TxTarget::Thetis, by);
+                            }
+                            let tune_shown = tune_arm.shown(std::time::Instant::now());
+                            if tune_shown.expired {
+                                info!("Tuner: Tune waited {} s for a PTT: no longer", crate::amplitec_b::ARMED_FOR.as_secs());
+                            }
+                            let b_slot = amplitec.as_ref().and_then(|a| crate::amplitec_b::yaesu_slot_on_b(a.air().b_radio()));
+                            let b_yaesu = b_slot.and_then(|slot| [&_yaesu, &_yaesu2][slot].clone());
+                            let b_tuner = b_yaesu.as_ref().and(amplitec.as_ref()).and_then(|a| crate::amplitec_b::tuner_on_b(a, &tuners));
+                            if let Some(target) = tune_shown.dropped {
+                                warn!("Tuner: {:?} PTT waited for the StockCorner and no packet came: its tune let go", target);
+                                if let Some(t) = b_tuner.as_ref() {
+                                    t.send_command(crate::tuner::TunerCmd::AbortTune);
+                                }
+                            }
+                            // A Yaesu set to FM and the tune power: its StockCorner let go when its
+                            // PTT went while it tunes, let go once its tune is over, and the radio put
+                            // back once it is not keyed.
+                            let carrier_steps = tune_arm.carrier_steps(
+                                std::time::Instant::now(),
+                                // Keyed by this server, or on the air by any account the radio has (a
+                                // CW run keys it on its own line).
+                                |target| match target {
+                                    crate::session::TxTarget::Yaesu1 => yaesu_ptt_flag.load(Ordering::Relaxed) || _yaesu.as_ref().is_some_and(|y| y.status_arc().lock().unwrap_or_else(|e| e.into_inner()).on_the_air()),
+                                    crate::session::TxTarget::Yaesu2 => yaesu2_ptt_flag.load(Ordering::Relaxed) || _yaesu2.as_ref().is_some_and(|y| y.status_arc().lock().unwrap_or_else(|e| e.into_inner()).on_the_air()),
+                                    crate::session::TxTarget::Thetis => false,
+                                },
+                                |slot| tuners_now.iter().find(|t| t.slot_index() == slot).map(|t| t.status().seen()).unwrap_or_default(),
+                            );
+                            for step in carrier_steps {
+                                match crate::amplitec_b::carrier_order(step) {
+                                    Some(crate::amplitec_b::CarrierOrder::LetTuneGo { tuner_slot }) => {
+                                        info!("Tuner: {:?} let go while its StockCorner tunes: its tune let go", step);
+                                        if let Some(t) = tuners_now.iter().find(|t| t.slot_index() == tuner_slot) {
+                                            t.send_command(crate::tuner::TunerCmd::AbortTune);
+                                        }
+                                    }
+                                    Some(crate::amplitec_b::CarrierOrder::LetGo { yaesu_slot }) => {
+                                        info!("Tuner: {:?}: its tune is over and its PTT keys it still: let-go asked", step);
+                                        if let Some(y) = [&_yaesu, &_yaesu2][yaesu_slot].as_ref() {
+                                            y.send_command(crate::yaesu::YaesuCmd::TuneOverRelease);
+                                        }
+                                    }
+                                    Some(crate::amplitec_b::CarrierOrder::PutBack { yaesu_slot }) => {
+                                        info!("Tuner: {:?}: tune over and not keyed: mode and power put back", step);
+                                        if let Some(y) = [&_yaesu, &_yaesu2][yaesu_slot].as_ref() {
+                                            y.send_command(crate::yaesu::YaesuCmd::TuneCarrierRestore);
+                                        }
+                                    }
+                                    None => {}
+                                }
+                            }
+                            let shows_b = tune_shown.port_b && b_tuner.is_some();
+                            // Shown when A's antenna has none: the first one's state, with `can_tune`
+                            // false below, so the clients are told and do not keep an older packet.
+                            let active_tuner = if shows_b { b_tuner.clone() } else { a_tuner.clone().or_else(|| tuners.primary()) };
+                            // The key grey when A's antenna has none and no tune of B's is shown; and
+                            // whose PTT shows "Tune": the Yaesu whose tune is not over, else Thetis while
+                            // A's StockCorner tunes (its carrier is the radio software's). And where the key
+                            // goes: by the SDR for A's, by the Yaesu on B for B's.
+                            let tuner_shows = crate::amplitec_b::tuner_shows(a_tuner.is_some(), shows_b, tune_shown.yaesu_tune, a_tunes_now, b_tuner.as_ref().and(b_slot));
                             let tuner_broadcast = if let Some(tuner_ref) = active_tuner.as_ref() {
                                 let ts = tuner_ref.status();
-                                let current_freq = last_vfo_freq;
+                                // The frequency of the radio that tuned: B's Yaesu, or the SDR.
+                                let current_freq = match b_yaesu.as_ref().filter(|_| shows_b) {
+                                    Some(y) => y.status_arc().lock().unwrap_or_else(|e| e.into_inner()).vfo_a_freq,
+                                    None => last_vfo_freq,
+                                };
                                 let tuner_done = ts.state == crate::tuner::TUNER_DONE_OK;
                                 // Per-tuner stale-check: the slot's last-tune VFO is
                                 // remembered across Amplitec switches, so a second tuner
                                 // does not see the first tuner's tune freq.
-                                let done_slot = tuner_ref.slot_index().min(tuner_done_freqs.len() - 1);
-                                let tuner_done_freq = if tuner_done {
-                                    if tuner_done_freqs[done_slot] == 0 {
-                                        tuner_done_freqs[done_slot] = current_freq;
-                                    }
-                                    tuner_done_freqs[done_slot]
-                                } else {
-                                    tuner_done_freqs[done_slot] = 0;
-                                    0
-                                };
+                                let tuner_done_freq = tuner_done_freqs.seen(tuner_ref.slot_index(), tuner_done, current_freq);
                                 let is_stale = tuner_done
                                     && tuner_done_freq > 0 && current_freq > 0
                                     && (current_freq as i64 - tuner_done_freq as i64).unsigned_abs() > 25_000;
-                                let broadcast_state = if is_stale { crate::tuner::TUNER_IDLE } else { ts.state };
+                                let broadcast_state = if tune_shown.waiting {
+                                    // Waiting for a PTT, or for the StockCorner's answer: as tuning.
+                                    crate::tuner::TUNER_TUNING
+                                } else if is_stale {
+                                    crate::tuner::TUNER_IDLE
+                                } else {
+                                    ts.state
+                                };
                                 tuner_ref.set_stale(is_stale);
                                 let ts_for_broadcast = crate::tuner::TunerStatus {
                                     state: broadcast_state,
@@ -2915,6 +3266,9 @@ impl NetworkService {
                                     switch_b: status.switch_b,
                                     connected: status.connected,
                                     labels,
+                                    // Port B does not switch while the Yaesu on it transmits: the clients grey its keys.
+                                    b_on_air: amp.air().yaesu_on_b_on_the_air(),
+                                    tuner_shows: Default::default(),
                                 };
                                 send_if_changed!(DeviceType::Amplitec6x2, pkt, &eq_addrs);
                             }
@@ -2967,6 +3321,8 @@ impl NetworkService {
                                     switch_b: ss.band,
                                     connected: ss.connected,
                                     labels,
+                                    b_on_air: false,
+                                    tuner_shows: Default::default(),
                                 };
                                 send_if_changed!(DeviceType::SpeExpert, pkt, &eq_addrs);
                             }
@@ -2984,29 +3340,31 @@ impl NetworkService {
                                     switch_b: rs.band,
                                     connected: rs.connected,
                                     labels,
+                                    b_on_air: false,
+                                    tuner_shows: Default::default(),
                                 };
                                 send_if_changed!(DeviceType::Rf2k, pkt, &eq_addrs);
                             }
                             // The tuner packet to the clients (its state computed above).
-                            if let Some(ts_for_broadcast) = tuner_broadcast {
-                                // can_tune: a tuner is available for the active antenna iff
-                                // a tuner-config slot is bound to that position. Without an
-                                // Amplitec mapping at all, the primary tuner is always usable.
-                                let can_tune = match active_amplitec_pos {
-                                    Some(p) => tuners.for_amplitec_pos(p).is_some(),
-                                    None => true,
-                                };
+                            if let (Some(in_use), Some(ts_for_broadcast)) = (active_tuner.as_ref(), tuner_broadcast) {
+                                // can_tune: A's tune has a StockCorner (the one choice, `a_tuner`),
+                                // or B's counts when a Yaesu hangs on B; a PTT that just found none
+                                // shows "no tuner" for a while.
+                                let can_tune = !tune_shown.no_tuner && (b_tuner.is_some() || a_tuner.is_some());
                                 let pkt = EquipmentStatusPacket {
                                     device_type: DeviceType::Tuner,
-                                    switch_a: ts_for_broadcast.state,
+                                    // No tune of anyone's when A has no StockCorner: idle, not the state of
+                                    // a StockCorner on another antenna; but a wait for a PTT shows as
+                                    // tuning, also before a first tune of B said the port.
+                                    switch_a: if tuner_shows.a_no_tuner && !tune_shown.waiting { crate::tuner::TUNER_IDLE } else { ts_for_broadcast.state },
                                     switch_b: can_tune as u8,
                                     connected: ts_for_broadcast.connected,
                                     // Every tuner's live yellow wire and five
                                     // settings, as the server screen shows them
                                     // (an older client leaves this unread).
-                                    labels: Some(sdr_remote_core::tuner_settings::encode_tuners(
-                                        &tuners.instances().iter().map(|t| t.live()).collect::<Vec<_>>(),
-                                    )),
+                                    labels: Some(sdr_remote_core::tuner_settings::encode_tuners(&tuners.live_with(in_use, &ts_for_broadcast))),
+                                    b_on_air: false,
+                                    tuner_shows,
                                 };
                                 send_if_changed!(DeviceType::Tuner, pkt, &eq_addrs);
                             }
@@ -3021,6 +3379,8 @@ impl NetworkService {
                                     switch_b: us.band,
                                     connected: us.connected,
                                     labels,
+                                    b_on_air: false,
+                                    tuner_shows: Default::default(),
                                 };
                                 send_if_changed!(DeviceType::UltraBeam, pkt, &eq_addrs);
                             }
@@ -3034,6 +3394,8 @@ impl NetworkService {
                                     switch_b: 0,
                                     connected: rs.connected,
                                     labels,
+                                    b_on_air: false,
+                                    tuner_shows: Default::default(),
                                 };
                                 send_if_changed!(DeviceType::Rotor, pkt, &eq_addrs);
                             }
@@ -3461,7 +3823,7 @@ impl NetworkService {
                             let rx2_agc_gain = ptt_guard.rx2_agc_gain();
                             let rx2_sql_enable = ptt_guard.rx2_sql_enable();
                             let rx2_sql_level = ptt_guard.rx2_sql_level();
-                            let rx2_nb_enable = ptt_guard.rx2_nb_enable();
+                            let rx2_nb_level = ptt_guard.rx2_nb_level();
                             let rx2_binaural = ptt_guard.rx2_binaural();
                             let rx2_apf_enable = ptt_guard.rx2_apf_enable();
                             let rx2_vfo_lock = ptt_guard.rx2_vfo_lock();
@@ -3495,6 +3857,8 @@ impl NetworkService {
                             let rx_balance = ptt_guard.rx_balance();
                             let tune_drive = ptt_guard.tune_drive();
                             let thetis_tune = ptt_guard.thetis_tune_on();
+                            // With a PTT of ours the S-meter packet carries the power.
+                            let tune_power = (thetis_tune && !is_tx).then(|| (ptt_guard.fwd_power_raw(), ptt_guard.swr_x100()));
                             let mon_volume = ptt_guard.mon_volume();
                             let tx_profile_names: Vec<String> = ptt_guard.tx_profile_names().to_vec();
                             let tx_profile_name = ptt_guard.tx_profile_name().to_string();
@@ -3597,20 +3961,9 @@ impl NetworkService {
 
                             // smeter_addrs: clients that should receive S-meter (not Yaesu-only)
                             // all_addrs: all clients (receive freq, mode, controls, equipment)
-                            let (smeter_addrs, rx2_addrs, rx2_spectrum_addrs, all_addrs, conn_gen) = {
+                            let (smeter_addrs, rx2_display_addrs, all_addrs, conn_gen) = {
                                 let sess = session.lock().await;
-                                (sess.smeter_addrs(), sess.rx2_addrs(), sess.rx2_spectrum_addrs(), sess.active_addrs(), sess.connect_generation())
-                            };
-                            // RX2 freq/mode/smeter/controls are DISPLAY data that both the
-                            // RX2-audio and the RX2-spectrum subscribers need. Otherwise a
-                            // spectrum-without-audio client gets no RX2 freq and
-                            // renders the spectrum wrongly centred.
-                            let rx2_display_addrs: Vec<std::net::SocketAddr> = {
-                                let mut v = rx2_addrs.clone();
-                                for a in &rx2_spectrum_addrs {
-                                    if !v.contains(a) { v.push(*a); }
-                                }
-                                v
+                                (sess.smeter_addrs(), sess.rx2_state_addrs(), sess.active_addrs(), sess.connect_generation())
                             };
                             if all_addrs.is_empty() {
                                 prev_client_count = 0;
@@ -3636,7 +3989,7 @@ impl NetworkService {
                                 prev_vfo_b_freq = 0;
                                 prev_vfo_b_mode = 255;
                                 prev_controls.clear();
-                                prev_tx_profile_names.clear();
+                                prev_tx_profile_names = None;
                                 // The TX filter band was the one push in this family
                                 // that this block did not forget, so a client that
                                 // arrived later - or lost its session and came back -
@@ -3678,8 +4031,12 @@ impl NetworkService {
                             // packet with FWD-power so the existing TX-meter rendering
                             // path on the client keeps working unchanged; the Sig and
                             // MaxBin packets are zero-valued and effectively unused.
+                            // One PTT flag for the S-meter packets of RX1 and of RX2 alike: a client
+                            // must not take a reading of RX2 from a transmission because the packet of
+                            // RX1 that says so was lost or came later.
+                            let smeter_ptt = if is_tx || yaesu_ptt_flag.load(Ordering::Relaxed) { Flags::PTT } else { Flags::NONE };
                             if !smeter_addrs.is_empty() {
-                                let flags = if is_tx || yaesu_ptt_flag.load(Ordering::Relaxed) { Flags::PTT } else { Flags::NONE };
+                                let flags = smeter_ptt;
                                 // The radio software on the air, whoever keyed it
                                 // (a local over, a TUNE): what the loss figure of
                                 // the client needs, apart from our own PTT.
@@ -3750,12 +4107,20 @@ impl NetworkService {
                             }
 
                             // Broadcast SWR during TX
-                            if is_tx && swr_x100 > 100 && !smeter_addrs.is_empty() {
+                            if is_tx && !smeter_addrs.is_empty() {
                                 let pkt = ControlPacket { control_id: ControlId::ThetisSwr, value: swr_x100 };
                                 let mut buf = [0u8; ControlPacket::SIZE];
                                 pkt.serialize(&mut buf);
                                 for addr in &smeter_addrs {
                                     let _ = socket.try_send_to(&buf, *addr);
+                                }
+                            }
+
+                            // The power and the SWR of a Tune.
+                            if let Some((power, swr)) = tune_power {
+                                let packets = session.lock().await.tune_packets(power, swr);
+                                for (addr, packet) in &packets {
+                                    let _ = socket.try_send_to(packet, *addr);
                                 }
                             }
 
@@ -3856,9 +4221,10 @@ impl NetworkService {
                                 }
                             }
 
-                            // TX profile names - only on change
-                            if !tx_profile_names.is_empty() && tx_profile_names != prev_tx_profile_names {
-                                prev_tx_profile_names = tx_profile_names.clone();
+                            // TX profile names - only on change, an empty list too:
+                            // a client that stays connected while the radio software
+                            // changes to one without a list drops the old one.
+                            if tx_profiles_to_send(&mut prev_tx_profile_names, &tx_profile_names) {
                                 let active = tx_profile_names.iter()
                                     .position(|n| n == &tx_profile_name)
                                     .unwrap_or(0) as u8;
@@ -3883,7 +4249,15 @@ impl NetworkService {
                                 if dds_rx2 != 0 { rx2_sp.set_ddc_center(dds_rx2); }
                             }
 
-                            // RX2 display broadcasts to audio AND spectrum subscribers.
+                            // The frequency and mode of RX2 go out when they change, so who asks for
+                            // them now has not heard them: said again to everyone.
+                            if someone_new(&prev_rx2_display_addrs, &rx2_display_addrs) {
+                                prev_vfo_b_freq = 0;
+                                prev_vfo_b_mode = 255;
+                            }
+                            prev_rx2_display_addrs.clone_from(&rx2_display_addrs);
+
+                            // The state of RX2, to its audio, spectrum and state subscribers.
                             if !rx2_display_addrs.is_empty() {
                                 if vfo_b_freq != 0 && vfo_b_freq != prev_vfo_b_freq {
                                     prev_vfo_b_freq = vfo_b_freq;
@@ -3910,11 +4284,11 @@ impl NetworkService {
                                 // types are emitted. Default mask 0x22 -> bit 5 (Avg) only.
                                 {
                                     let mut buf_avg = [0u8; SmeterPacket::SIZE];
-                                    SmeterPacket { level: smeter_rx2, flags: Flags::NONE }.serialize_as_type(&mut buf_avg, PacketType::SmeterRx2);
+                                    SmeterPacket { level: smeter_rx2, flags: smeter_ptt }.serialize_as_type(&mut buf_avg, PacketType::SmeterRx2);
                                     let mut buf_sig = [0u8; SmeterPacket::SIZE];
-                                    SmeterPacket { level: smeter_rx2_sig, flags: Flags::NONE }.serialize_as_type(&mut buf_sig, PacketType::SmeterRx2Sig);
+                                    SmeterPacket { level: smeter_rx2_sig, flags: smeter_ptt }.serialize_as_type(&mut buf_sig, PacketType::SmeterRx2Sig);
                                     let mut buf_pkb = [0u8; SmeterPacket::SIZE];
-                                    SmeterPacket { level: smeter_rx2_peakbin, flags: Flags::NONE }.serialize_as_type(&mut buf_pkb, PacketType::SmeterRx2MaxBin);
+                                    SmeterPacket { level: smeter_rx2_peakbin, flags: smeter_ptt }.serialize_as_type(&mut buf_pkb, PacketType::SmeterRx2MaxBin);
                                     let sess = session.lock().await;
                                     for addr in &rx2_display_addrs {
                                         let mask = sess.smeter_sources(*addr);
@@ -3935,7 +4309,7 @@ impl NetworkService {
                                     (ControlId::Rx2AgcGain, rx2_agc_gain as u16),
                                     (ControlId::Rx2SqlEnable, rx2_sql_enable as u16),
                                     (ControlId::Rx2SqlLevel, rx2_sql_level as u16),
-                                    (ControlId::Rx2NoiseBlanker, rx2_nb_enable as u16),
+                                    (ControlId::Rx2NoiseBlanker, rx2_nb_level as u16),
                                     (ControlId::Rx2Binaural, rx2_binaural as u16),
                                     (ControlId::Rx2ApfEnable, rx2_apf_enable as u16),
                                     (ControlId::Rx2VfoLock, rx2_vfo_lock as u16),
@@ -3958,7 +4332,7 @@ impl NetworkService {
         };
 
         // TX resampler: 16kHz wideband -> TCI rate (for mic audio from client)
-        let mut tx_resampler_out = resampler(NETWORK_SAMPLE_RATE_WIDEBAND, playback_rate, FRAME_SAMPLES_WIDEBAND, UpFilter::Long)
+        let mut tx_resampler_out = crate::tx_recover::to_card(playback_rate)
             .context("create 16k->device TX resampler")?;
         info!(
             "Thetis TX resampler: {} Hz to {} Hz, {}",
@@ -3996,6 +4370,7 @@ impl NetworkService {
         // It catches up in the pauses of speech instead (`pause_trim.rs`, build
         // 258): the tick lets a quiet frame go. The fast trim and the cap stay.
         let mut pause_trim = crate::pause_trim::PauseTrim::new(Instant::now());
+        let mut tune_asks = self.tune_asks.take().expect("run takes the Tune key's asks once");
         // One text with the
         // radios' since build 263.
         dev_info!("{}", crate::tx_recover::buffer_line("Thetis", Some(crate::tci::TX_HOLD_MAX)));
@@ -4045,7 +4420,7 @@ impl NetworkService {
                 // One task for both radios, with the jitter buffer and the gap
                 // rule Thetis's transmit audio has (build 166).
                 tokio::spawn(crate::tx_recover::radio_tx_task("Radio 1", crate::session::TxTarget::Yaesu1, pkt_rx, tx_audio, yaesu_mic_gain.clone(), timing, tx_rate, released_tx.clone(), buffer_views.clone()));
-                Some(pkt_tx)
+                Some(yaesu_tx_packets(pkt_tx, "Radio 1"))
             } else {
                 None
             }
@@ -4062,7 +4437,7 @@ impl NetworkService {
                 // One task for both radios, with the jitter buffer and the gap
                 // rule Thetis's transmit audio has (build 166).
                 tokio::spawn(crate::tx_recover::radio_tx_task("Radio 2", crate::session::TxTarget::Yaesu2, pkt_rx, tx_audio, yaesu2_mic_gain.clone(), timing, tx_rate, released_tx.clone(), buffer_views.clone()));
-                Some(pkt_tx)
+                Some(yaesu_tx_packets(pkt_tx, "Radio 2"))
             } else {
                 None
             }
@@ -4189,6 +4564,11 @@ impl NetworkService {
                     stale,
                     let_go_by_radio,
                 };
+                // Tune with a Yaesu on port B (`crate::amplitec_b`): the PTT that comes
+                // decides the port, and its packets may wait for the StockCorner here.
+                if self.tune_arm.busy() && self.tune_arm_holds_radio_packet(target, addr, radio, ptt, arrival) {
+                    continue;
+                }
                 // The radio's own refusal, asked of its state in place:
                 // `status()` copies the whole state.
                 let claimed = intake_gate!(
@@ -4223,8 +4603,8 @@ impl NetworkService {
                 if let Some(ref tx) = $packet_tx {
                     let audio = !pkt.opus_data.is_empty();
                     // Only tick on successful enqueue - dropped frames
-                    // (channel full) didn't reach the radio.
-                    if tx.try_send(crate::tx_recover::TxPacket { from: addr, sequence: pkt.sequence, timestamp: pkt.timestamp, opus: pkt.opus_data, ptt }).is_ok() && audio {
+                    // didn't reach the radio (counted and said by the sender).
+                    if tx.try_send(crate::tx_recover::TxPacket { from: addr, sequence: pkt.sequence, timestamp: pkt.timestamp, opus: pkt.opus_data, ptt }) && audio {
                         self.audio_stats.yaesu_tx[slot].tick(self.server_start);
                     }
                 }
@@ -4535,14 +4915,19 @@ impl NetworkService {
                             drop(session);
 
                             let stale = senders.stale(target, addr, audio_pkt.sequence, Instant::now());
-                            // Thetis keys when its buffer plays: its holder's packets play.
+                            // Thetis keys when its buffer plays: its holder's packets play. It counts
+                            // as keyed while anyone holds it, so the Tune arm answers no bystander.
                             let arrival = crate::tx_intake::Arrival {
                                 ptt: ptt_requested,
                                 from_holder: holder == Some(addr),
-                                keyed: holder == Some(addr),
+                                keyed: holder.is_some(),
                                 stale,
                                 let_go_by_radio,
                             };
+                            // The SDR's PTT while Tune waits (`crate::amplitec_b`).
+                            if self.tune_arm.busy() && self.tune_arm_holds_sdr_packet(addr, ptt_requested, arrival) {
+                                continue;
+                            }
                             if intake_gate!(target, addr, audio_pkt.sequence, arrival, "Thetis", None) {
                                 senders.taken(target);
                             }
@@ -4560,6 +4945,12 @@ impl NetworkService {
                                     line_learned_from = Some(addr);
                                 }
                                 opus_decoder = sdr_remote_core::stream::StreamDecoder::new().unwrap();
+                                // And a fresh resampler: it held the end of the
+                                // last over and gave it out in this one's first
+                                // frame (`tx_recover::to_card`).
+                                if let Ok(r) = crate::tx_recover::to_card(playback_rate) {
+                                    tx_resampler_out = r;
+                                }
                                 tx_holder_addr = Some(addr);
                             }
 
@@ -4619,6 +5010,7 @@ impl NetworkService {
                             self.tci_probe.update(tci_connected, self.server_start);
                             {
                                 let mut session = self.session.lock().await;
+                                session.note_capabilities(addr, hb.capabilities);
                                 session.update_heartbeat(
                                     addr,
                                     hb.sequence,
@@ -4780,8 +5172,9 @@ impl NetworkService {
                                         EquipmentCommandPacket::CMD_SET_SWITCH_B => {
                                             if let Some(ref amp) = self.amplitec {
                                                 if let Some(&pos) = eq_cmd.data.first() {
-                                                    info!("Amplitec: requesting Switch B -> {}", pos);
-                                                    amp.send_command(crate::amplitec::AmplitecCmd::SetSwitchB(pos));
+                                                    // The radio software, and the Yaesu on B if one hangs there.
+                                                    let on_the_air = self.ptt.lock().await.tx_now().on_the_air() || amp.air().yaesu_on_b_on_the_air();
+                                                    amp.request_switch_b(pos, on_the_air, "client");
                                                 }
                                             }
                                         }
@@ -4823,32 +5216,12 @@ impl NetworkService {
                                     }
                                 }
                                 DeviceType::Tuner => {
-                                    // Multi-tuner routing: pick the tuner bound to the
-                                    // active Amplitec-A position; fall back to the primary
-                                    // (first enabled) when no Amplitec mapping matches.
-                                    let active_pos = self.amplitec
-                                        .as_ref()
-                                        .map(|a| a.status().switch_a)
-                                        .filter(|p| (1..=6).contains(p));
-                                    let target = active_pos
-                                        .and_then(|p| self.tuners.for_amplitec_pos(p))
-                                        .or_else(|| self.tuners.primary());
-                                    if let Some(tuner_ref) = target {
+                                    // Only with a tuner, as before.
+                                    if !self.tuners.is_empty() {
                                         match eq_cmd.command_id {
-                                            CMD_TUNE_START => {
-                                                info!(
-                                                    "Tuner: tune requested by client ({}{})",
-                                                    tuner_ref.label(),
-                                                    active_pos
-                                                        .map(|p| format!(", amplitec_pos={}", p))
-                                                        .unwrap_or_default()
-                                                );
-                                                tuner_ref.send_command(crate::tuner::TunerCmd::StartTune);
-                                            }
-                                            CMD_TUNE_ABORT => {
-                                                info!("Tuner: abort requested by client");
-                                                tuner_ref.send_command(crate::tuner::TunerCmd::AbortTune);
-                                            }
+                                            // The one Tune key of every caller (`tune_key`).
+                                            CMD_TUNE_START => self.tune_key(Some(addr), crate::amplitec_b::TuneAsk::Press),
+                                            CMD_TUNE_ABORT => self.tune_key(Some(addr), crate::amplitec_b::TuneAsk::Abort),
                                             // A setting names its own tuner (slot),
                                             // not the one on the active antenna.
                                             CMD_TUNE_SET => match sdr_remote_core::tuner_settings::decode_set(&eq_cmd.data) {
@@ -4945,11 +5318,20 @@ impl NetworkService {
                                                 }
                                             }
                                             CMD_RF2K_TUNE => Some(crate::rf2k::Rf2kCmd::Tune),
-                                            CMD_RF2K_ANT1 => Some(crate::rf2k::Rf2kCmd::SetAntenna { antenna_type: 0, number: 1 }),
-                                            CMD_RF2K_ANT2 => Some(crate::rf2k::Rf2kCmd::SetAntenna { antenna_type: 0, number: 2 }),
-                                            CMD_RF2K_ANT3 => Some(crate::rf2k::Rf2kCmd::SetAntenna { antenna_type: 0, number: 3 }),
-                                            CMD_RF2K_ANT4 => Some(crate::rf2k::Rf2kCmd::SetAntenna { antenna_type: 0, number: 4 }),
-                                            CMD_RF2K_ANT_EXT => Some(crate::rf2k::Rf2kCmd::SetAntenna { antenna_type: 1, number: 1 }),
+                                            CMD_RF2K_ANT1 | CMD_RF2K_ANT2 | CMD_RF2K_ANT3 | CMD_RF2K_ANT4 | CMD_RF2K_ANT_EXT => {
+                                                // The air as it is now, not as the last tick saw it.
+                                                let on_the_air = self.ptt.lock().await.tx_now().on_the_air();
+                                                rf2k_ref.air().note(on_the_air);
+                                                let (antenna_type, number) = match eq_cmd.command_id {
+                                                    CMD_RF2K_ANT1 => (0, 1),
+                                                    CMD_RF2K_ANT2 => (0, 2),
+                                                    CMD_RF2K_ANT3 => (0, 3),
+                                                    CMD_RF2K_ANT4 => (0, 4),
+                                                    _ => (1, 1),
+                                                };
+                                                rf2k_ref.request_antenna(antenna_type, number, "client");
+                                                None
+                                            }
                                             CMD_RF2K_ERROR_RESET => Some(crate::rf2k::Rf2kCmd::ErrorReset),
                                             CMD_RF2K_CLOSE => Some(crate::rf2k::Rf2kCmd::Close),
                                             CMD_RF2K_TUNER_MODE => {
@@ -5288,8 +5670,9 @@ impl NetworkService {
                             // remaining-client-zoom-change will trigger eval.
                         }
                         Packet::CwEdges(pkt) => {
-                            // Keying is transmitting: the same gates as the PTT,
-                            // before anything reaches the playout.
+                            // Keying is transmitting: the same gates as the PTT, the
+                            // refusal while a StockCorner tunes included, before anything
+                            // reaches the playout.
                             let now_ms = self.server_start.elapsed().as_millis() as u64;
                             // Old news first, before anything is asked or taken for it:
                             // a repeat of a run that is over must not take the lock or
@@ -5308,6 +5691,18 @@ impl NetworkService {
                                 if crate::cw_playout::lock(&self.cw).busy_for(addr, pkt.target) {
                                     if self.cw_denied.should_send(addr, now_ms) {
                                         warn!("Client {} keys CW while a run of another client or on another radio is playing: refused", addr);
+                                        let mut buf = [0u8; PttDeniedPacket::SIZE];
+                                        PttDeniedPacket::serialize(&mut buf, match pkt.target { 1 => DeniedTarget::Radio1, 2 => DeniedTarget::Radio2, _ => DeniedTarget::Thetis }, Denial::Refused);
+                                        let _ = self.socket.send_to(&buf, addr).await;
+                                    }
+                                    break 'gate None;
+                                }
+                                // Not over a StockCorner's tune: its carrier is on, and a run keyed now
+                                // would key over it. The PTT is refused there as well
+                                // (`refused_while_tuning`); a run has no press a tune can be of.
+                                if self.tune_arm.tunes() {
+                                    if self.cw_denied.should_send(addr, now_ms) {
+                                        warn!("Client {} keys CW while a StockCorner tunes: refused", addr);
                                         let mut buf = [0u8; PttDeniedPacket::SIZE];
                                         PttDeniedPacket::serialize(&mut buf, match pkt.target { 1 => DeniedTarget::Radio1, 2 => DeniedTarget::Radio2, _ => DeniedTarget::Thetis }, Denial::Refused);
                                         let _ = self.socket.send_to(&buf, addr).await;
@@ -5953,6 +6348,11 @@ impl NetworkService {
                                     self.session.lock().await.set_yaesu_enabled(addr, enabled);
                                     ctrl_log!(opening, "Client {} Yaesu audio: {}", addr, if enabled { "ON" } else { "OFF" });
                                 }
+                                ControlId::Rx2StateEnable => {
+                                    let enabled = ctrl.value != 0;
+                                    self.session.lock().await.set_rx2_state_enabled(addr, enabled);
+                                    ctrl_log!(opening, "Client {} RX2 state: {}", addr, if enabled { "ON" } else { "OFF" });
+                                }
                                 ControlId::YaesuStateEnable => {
                                     let enabled = ctrl.value != 0;
                                     self.session.lock().await.set_yaesu_state_enabled(addr, enabled);
@@ -6537,7 +6937,7 @@ impl NetworkService {
                                 // out with the TX meters, never sent in by a client.
                                 // Explicit rather than absent, so this match stays
                                 // exhaustive and the compiler keeps guarding it.
-                                ControlId::ThetisSwr => {}
+                                ControlId::ThetisSwr | ControlId::TunePower => {}
                             }
                         }
                     }
@@ -6666,6 +7066,11 @@ impl NetworkService {
                 // A radio's release frame played (build 282).
                 Some(played) = released_rx.recv() => {
                     self.release_played(played).await;
+                }
+
+                // The Tune key on the server's screen, or a macro's tune step.
+                Some(ask) = tune_asks.recv() => {
+                    self.tune_key(None, ask);
                 }
 
                 // The safety task ended. On a shutdown that is its normal way
@@ -6915,6 +7320,63 @@ impl YaesuCwAdmission for ServiceAdmission<'_> {
     }
 }
 
+/// Whether the radio software's TX profile list goes out: when it differs from
+/// the last one sent, an empty list included; `None` = nothing sent since the
+/// last full resend, so the list goes out then whatever it is.
+fn tx_profiles_to_send(prev: &mut Option<Vec<String>>, now: &[String]) -> bool {
+    if prev.as_deref() == Some(now) {
+        return false;
+    }
+    *prev = Some(now.to_vec());
+    true
+}
+
+#[cfg(test)]
+mod tx_profiles_send_tests {
+    use super::tx_profiles_to_send;
+
+    /// A list goes out once; a change to empty goes out too, so a client that
+    /// stays connected drops the list of the radio software before; after a
+    /// full resend (`None`) it goes out again, empty or not.
+    #[test]
+    fn an_empty_list_reaches_a_client_that_stays() {
+        let hpsdr = vec!["nieuw1".to_string(), "rode usb".to_string()];
+        let mut prev = None;
+        assert!(tx_profiles_to_send(&mut prev, &hpsdr), "the first list");
+        assert!(!tx_profiles_to_send(&mut prev, &hpsdr), "the same again: nothing");
+        assert!(tx_profiles_to_send(&mut prev, &[]), "the radio software is gone: the empty list goes");
+        assert!(!tx_profiles_to_send(&mut prev, &[]), "empty again: nothing");
+        prev = None;
+        assert!(tx_profiles_to_send(&mut prev, &[]), "a full resend: the empty list goes once");
+        assert!(!tx_profiles_to_send(&mut prev, &[]));
+        assert!(tx_profiles_to_send(&mut prev, &hpsdr), "a list after none");
+    }
+
+    /// The broadcast asks it, and a full resend forgets what was sent.
+    #[test]
+    fn the_broadcast_asks_it() {
+        let network = include_str!("network.rs");
+        let network = &sdr_remote_core::source_text::production_code(network);
+        assert_eq!(network.matches("if tx_profiles_to_send(&mut prev_tx_profile_names, &tx_profile_names) {").count(), 1);
+        assert_eq!(network.matches("prev_tx_profile_names = None;").count(), 1, "the full resend");
+        assert_eq!(network.matches("prev_tx_profile_names").count(), 3, "declared, forgotten, asked: nothing else decides");
+        // What it decides goes out, the list as it is, to every client.
+        assert_eq!(
+            network
+                .matches(
+                    "                                let pkt = TxProfilesPacket { names: tx_profile_names, active };
+                                let mut buf = Vec::new();
+                                pkt.serialize(&mut buf);
+                                for addr in &all_addrs {
+                                    let _ = socket.try_send_to(&buf, *addr);
+                                }"
+                )
+                .count(),
+            1
+        );
+    }
+}
+
 #[cfg(test)]
 mod tx_line_tests {
     /// The decision on an arriving transmit packet and its four ways out are
@@ -6923,8 +7385,10 @@ mod tx_line_tests {
     /// that played on all stayed green). The gate: each way out ends the
     /// packet. Its users: exactly the two arms, once each, and Thetis's arm
     /// has no way out of its own - so nothing it reads after the gate can be
-    /// skipped or reached around it. And Thetis's `keyed` is its holder
-    /// (`false` would log every relay duplicate as late). A text
+    /// skipped or reached around it. And Thetis's `keyed` is "someone holds
+    /// it", from the session's own holder (`false` would log every relay
+    /// duplicate as late; its holder alone lets the Tune arm answer a
+    /// bystander). A text
     /// guard: the receive loop runs no test; the decision is tested in
     /// `tx_intake`.
     #[test]
@@ -6951,8 +7415,10 @@ mod tx_line_tests {
         let thetis = &code[code.find("Packet::Audio(audio_pkt) => {").unwrap()..];
         let thetis = &thetis[..thetis.find("Packet::Heartbeat(hb) => {").unwrap()];
         assert_eq!(thetis.matches("intake_gate!(target, addr, audio_pkt.sequence, arrival, \"Thetis\", None)").count(), 1);
-        assert_eq!(thetis.matches("continue").count(), 0, "no way out of its own");
-        assert_eq!(thetis.matches("keyed: holder == Some(addr),").count(), 1, "Thetis keys when its holder's audio plays");
+        assert_eq!(thetis.matches("continue").count(), 1, "one way out of its own: a press that waits for Tune (`crate::amplitec_b`)");
+        assert_eq!(thetis.matches("if self.tune_arm.busy() && self.tune_arm_holds_sdr_packet(addr, ptt_requested, arrival) {\n                                continue;").count(), 1);
+        assert_eq!(thetis.matches("keyed: holder.is_some(),").count(), 1, "Thetis is keyed while anyone holds it");
+        assert_eq!(thetis.matches("let holder = session.tx_holder(target);\n").count(), 1, "the session's holder, as it is");
         let at = code.find("        macro_rules! radio_audio {").unwrap();
         let radios = &code[at..at + code[at..].find("\n        }\n").unwrap()];
         assert_eq!(radios.matches("let claimed = intake_gate!(").count(), 1);
@@ -6967,6 +7433,21 @@ mod tx_line_tests {
             assert_eq!(arm.matches(&format!("senders.played(target, addr, {seq}, Instant::now());")).count(), 1, "{seq}: the newest kept");
         }
     }
+    /// Each over to Thetis or hpsdr-rs starts with a fresh resampler beside its
+    /// fresh decoder, for a new sender and for the same one pressing again,
+    /// built in one place (`tx_recover::to_card`). A text guard: the receive
+    /// loop runs no test.
+    #[test]
+    fn each_thetis_over_starts_with_a_fresh_resampler() {
+        let network = include_str!("network.rs");
+        let network = &network[..network.find("#[cfg(test)]").expect("the tests")];
+        let at = network.find("opus_decoder = sdr_remote_core::stream::StreamDecoder::new().unwrap();").expect("the fresh decoder");
+        let after = &network[at..at + 600];
+        assert!(after.contains("if let Ok(r) = crate::tx_recover::to_card(playback_rate) {\n                                    tx_resampler_out = r;"));
+        assert_eq!(network.matches("tx_resampler_out = r;").count(), 1, "renewed in one place");
+        assert_eq!(network.matches("crate::tx_recover::to_card(playback_rate)").count(), 2, "built and renewed by to_card");
+    }
+
     /// Thetis's transmit buffer keeps what it learned for the same sender
     /// pressing again, and forgets it for another sender, a goodbye or a lost
     /// guard task - as a Yaesu's. A
@@ -7027,6 +7508,18 @@ mod tx_line_tests {
         ), "the safety tick hands the ownership back when it released");
         assert_eq!(network.matches("check_safety().await").count(), 1, "one caller");
         assert_eq!(network.matches("release_after_safety()").count(), 1, "one place");
+    }
+
+    /// What the clients hear of NR and NB is the step, for both receivers: an on or off would
+    /// show NB2 as NB1. A text guard: the status tick runs no test.
+    #[test]
+    fn the_clients_hear_the_step_of_nr_and_nb() {
+        let network = include_str!("network.rs");
+        let network = &sdr_remote_core::source_text::production_code(network);
+        for (control, level) in [("NoiseReduction", "nr_level"), ("Rx2NoiseReduction", "rx2_nr_level"), ("NoiseBlanker", "nb_level"), ("Rx2NoiseBlanker", "rx2_nb_level")] {
+            assert_eq!(network.matches(&format!("let {level} = ptt_guard.{level}();")).count(), 1, "{level}");
+            assert_eq!(network.matches(&format!("(ControlId::{control}, {level} as u16)")).count(), 1, "{control}");
+        }
     }
 
     /// A release frame played while nothing is transmitted - after a safety
@@ -7355,6 +7848,18 @@ fn watched(handle: Option<tokio::task::JoinHandle<()>>) -> tokio::task::JoinHand
     handle.unwrap_or_else(|| tokio::spawn(std::future::pending::<()>()))
 }
 
+/// Tell `addr` the server let its PTT on `target` go (`Denial::ServerReleased`): its key comes up and
+/// waits for a fresh press. Whether it went out is logged, not only tried: a refusal from the socket
+/// would otherwise look like a delivery.
+fn tell_let_go_by(socket: &crate::tracked_socket::TrackedSocket, target: crate::session::TxTarget, addr: SocketAddr) {
+    let mut buf = [0u8; PttDeniedPacket::SIZE];
+    PttDeniedPacket::serialize(&mut buf, denied_target_of(target), Denial::ServerReleased);
+    match socket.try_send_to(&buf, addr) {
+        Ok(n) => info!("Tuner: {} told its PTT on {} is let go ({n} bytes sent)", addr, target.radio_name()),
+        Err(e) => warn!("Tuner: {} told its PTT on {} is let go: SEND FAILED: {e}", addr, target.radio_name()),
+    }
+}
+
 /// The transmitter a refusal names, for a transmitter of the session.
 fn denied_target_of(target: crate::session::TxTarget) -> DeniedTarget {
     match target {
@@ -7424,7 +7929,7 @@ impl RadioSafety {
                     // discarded, so a refusal from the socket looked exactly
                     // like a delivery.
                     info!(
-                        "Yaesu radio {} released by the server (time-out timer or the radio stopping): told {} ({})",
+                        "Yaesu radio {} released by the server (time-out timer, the radio stopping, or the end of its tune): told {} ({})",
                         index,
                         holder,
                         match sent {
@@ -7570,7 +8075,8 @@ mod silent_radio_holder_tests {
             assert!(here >= last, "in order: {what}");
             last = here;
         }
-        assert_eq!(arm.matches("continue").count(), 1, "no radio; the other four ways out are the gate's (build 286)");
+        assert_eq!(arm.matches("continue").count(), 2, "no radio, a press that waits for Tune; the other four ways out are the gate's (build 286)");
+        assert_eq!(arm.matches("if self.tune_arm.busy() && self.tune_arm_holds_radio_packet(target, addr, radio, ptt, arrival) {\n                    continue;").count(), 1);
         // The claim, Thetis's and the radios': the radio's refusal first, then
         // the session's, a refusal told with its transmitter, a grant ends the
         // attempt (build 285).
@@ -7715,6 +8221,23 @@ mod ddc_centre_send_tests {
         ] {
             assert_eq!(net.matches(line).count(), 1, "{line}");
         }
+    }
+}
+
+#[cfg(test)]
+mod someone_new_tests {
+    use super::someone_new;
+
+    /// Only an address that was not there counts, also when another left at the same moment.
+    #[test]
+    fn only_who_comes_in_is_new() {
+        let a = |n: u16| -> std::net::SocketAddr { format!("127.0.0.1:{n}").parse().unwrap() };
+        assert!(someone_new(&[], &[a(1)]));
+        assert!(someone_new(&[a(1)], &[a(1), a(2)]));
+        assert!(someone_new(&[a(1)], &[a(2)]), "one for one");
+        assert!(!someone_new(&[a(1), a(2)], &[a(2), a(1)]), "the order does not count");
+        assert!(!someone_new(&[a(1), a(2)], &[a(2)]), "one left");
+        assert!(!someone_new(&[a(1)], &[]));
     }
 }
 
@@ -8070,6 +8593,11 @@ impl NetworkService {
         self.cw_lines.clone()
     }
 
+    /// The Tune key for the server's screen and its macros: their press takes the client's route.
+    pub fn tune_key_handle(&self) -> crate::amplitec_b::TuneKey {
+        self.tune_key_handle.clone()
+    }
+
     /// May this client's CW run key this Yaesu, and is the radio ready for it?
     /// The steps and their order are `admit_yaesu_cw_steps`: the radio's own
     /// status, the transmitter lock, at the first run its key line and menu
@@ -8100,14 +8628,8 @@ impl NetworkService {
             .ok_or_else(|| format!("no key port found next to its CAT port {}", cat))?;
         let line = crate::cw_key_line::KeyLine::open(&key_port).map_err(|e| format!("opening its key port {} failed: {}", key_port, e))?;
         let r = radio.clone();
-        // Long enough to sit behind a menu batch of the FTX-1 scan. Measured
-        // from the code: settle 250 ms + batch 150 + one read_ftx1_ex_value of
-        // 3x715+60 = 2205, so ~2.6 s. At 1000 a first CW stroke in the first
-        // minute after connecting was refused, with a reason naming the wrong
-        // cause (found still un-applied in 2120A2). Since build
-        // 284 a batch gives way between items and between attempts, so the
-        // wait is one attempt (~0.7 s); 3000 is kept as the margin.
-        tokio::task::spawn_blocking(move || r.prepare_cw_keying(std::time::Duration::from_millis(3000)))
+        // It waits long enough to sit behind a menu batch of the FTX-1 scan (MENU_BATCH_WAIT).
+        tokio::task::spawn_blocking(move || r.prepare_cw_keying())
             .await
             .map_err(|e| format!("preparing the radio failed: {}", e))??;
         info!("cw: Yaesu slot {} keys on RTS of {} (CAT on {})", slot, line.name(), cat);
@@ -8202,14 +8724,28 @@ mod radio_on_air_flag_tests {
         let src = &sdr_remote_core::source_text::production_code(include_str!("network.rs"));
         let taken = src.find("let on_the_air = ptt_guard.tx_now().on_the_air();").expect("taken");
         let ptt = src
-            .find("let flags = if is_tx || yaesu_ptt_flag.load(Ordering::Relaxed) { Flags::PTT } else { Flags::NONE };")
+            .find("let smeter_ptt = if is_tx || yaesu_ptt_flag.load(Ordering::Relaxed) { Flags::PTT } else { Flags::NONE };")
             .expect("the PTT flag");
+        assert!(ptt < src.find("let flags = smeter_ptt;").expect("taken by RX1"));
         let bit = src
             .find("let flags = if on_the_air { Flags(flags.0 | Flags::RADIO_ON_AIR.0) } else { flags };")
             .expect("the on-the-air bit");
         let built = src.find("SmeterPacket { level: smeter, flags }.serialize(&mut buf_avg);").expect("the packets");
         assert!(taken < ptt && ptt < bit && bit < built);
         assert_eq!(src.matches("Flags::RADIO_ON_AIR").count(), 1);
+    }
+
+    /// The S-meter packets of RX2 carry the same PTT flag as those of RX1, all three kinds, so a
+    /// client does not take a reading of a transmission when the packet of RX1 is lost or late.
+    #[test]
+    fn rx2_says_it_is_from_a_transmission() {
+        let network = &sdr_remote_core::source_text::production_code(include_str!("network.rs"));
+        assert_eq!(network.matches("let smeter_ptt = if is_tx || yaesu_ptt_flag.load(Ordering::Relaxed) { Flags::PTT } else { Flags::NONE };").count(), 1);
+        assert_eq!(network.matches("let flags = smeter_ptt;").count(), 1, "RX1");
+        for kind in ["smeter_rx2, flags: smeter_ptt }", "smeter_rx2_sig, flags: smeter_ptt }", "smeter_rx2_peakbin, flags: smeter_ptt }"] {
+            assert_eq!(network.matches(kind).count(), 1, "{kind}");
+        }
+        assert_eq!(network.matches("smeter_ptt").count(), 5, "declared, RX1, the three of RX2: nothing else");
     }
 }
 

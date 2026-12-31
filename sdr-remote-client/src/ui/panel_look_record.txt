@@ -1,0 +1,839 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# What the screens of a panel show, written by panel_look_record.rs.
+Ptt live: "SDR PTT"/"14.200.000" [55, 55, 60] | knob: "SDR PTT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Ptt pictures: "SDR PTT"/"14.200.000" [55, 55, 60] picture=ptt | knob: "SDR PTT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ptt off overlay=mute
+Ptt partial: "SDR PTT"/"14.200.000" [55, 55, 60] | knob: "SDR PTT"/"14.200.000" [55, 55, 60] frame=[255, 140, 0]
+VfoATune live: "RX1 Frequency"/"14.200.000" [30, 70, 140] | knob: "RX1 Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off | dial: "RX1 Frequency"/"S9" [30, 70, 140] bar=0.474 red=0.474
+VfoATune pictures: "RX1 Frequency"/"14.200.000" [30, 70, 140] picture=vfo_a_tune | knob: "RX1 Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vfo_a_tune off overlay=mute | dial: "RX1 Frequency"/"S9" [30, 70, 140] bar=0.474 red=0.474 picture=vfo_a_tune
+VfoATune partial: "RX1 Frequency"/"14.200.000" [30, 70, 140] | knob: "RX1 Frequency"/"14.200.000" [30, 70, 140] frame=[255, 140, 0] | dial: "RX1 Frequency"/"S9" [30, 70, 140] bar=0.474 red=0.474
+VfoBTune live: "RX2 Frequency"/"7.100.000" [30, 70, 140] | knob: "RX2 Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off | dial: "RX2 Frequency"/"S5" [30, 70, 140] bar=0.263 red=0.474
+VfoBTune pictures: "RX2 Frequency"/"7.100.000" [30, 70, 140] picture=vfo_b_tune | knob: "RX2 Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vfo_b_tune off overlay=mute | dial: "RX2 Frequency"/"S5" [30, 70, 140] bar=0.263 red=0.474 picture=vfo_b_tune
+VfoBTune partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx1Tune live: "VRX1 Frequency"/"14.100.000" [30, 70, 140] | knob: "VRX1 Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1Tune pictures: "VRX1 Frequency"/"14.100.000" [30, 70, 140] picture=vrx1_frequency | knob: "VRX1 Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_frequency off overlay=mute
+Vrx1Tune partial: "VRX1 Frequency"/"14.100.000" [30, 70, 140] | knob: "VRX1 Frequency"/"14.100.000" [30, 70, 140] frame=[255, 140, 0]
+Vrx2Tune live: "VRX2 Frequency"/"7.050.000" [30, 70, 140] | knob: "VRX2 Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2Tune pictures: "VRX2 Frequency"/"7.050.000" [30, 70, 140] picture=vrx2_frequency | knob: "VRX2 Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_frequency off overlay=mute
+Vrx2Tune partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio1Tune live: "Radio1 Frequency"/"14.074.000" [30, 70, 140] | knob: "Radio1 Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off | dial: "Radio1 Frequency"/"S9+6dB" [30, 70, 140] bar=0.526 red=0.474
+Radio1Tune pictures: "Radio1 Frequency"/"14.074.000" [30, 70, 140] picture=radio1_frequency | knob: "Radio1 Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_frequency off overlay=mute | dial: "Radio1 Frequency"/"S9+6dB" [30, 70, 140] bar=0.526 red=0.474 picture=radio1_frequency
+Radio1Tune partial: "Radio1 Frequency"/"14.074.000" [30, 70, 140] | knob: "Radio1 Frequency"/"14.074.000" [30, 70, 140] frame=[255, 140, 0] | dial: "Radio1 Frequency"/"S9+6dB" [30, 70, 140] bar=0.526 red=0.474
+Radio2Tune live: "Radio2 Frequency"/"145.500.000" [30, 70, 140] | knob: "Radio2 Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off | dial: "Radio2 Frequency"/"S5" [30, 70, 140] bar=0.263 red=0.474
+Radio2Tune pictures: "Radio2 Frequency"/"145.500.000" [30, 70, 140] picture=radio2_frequency | knob: "Radio2 Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_frequency off overlay=mute | dial: "Radio2 Frequency"/"S5" [30, 70, 140] bar=0.263 red=0.474 picture=radio2_frequency
+Radio2Tune partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+MasterVolume live: "RX1 Master Volume"/"20%" [30, 70, 140] bar=0.200 | knob: "RX1 Master Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+MasterVolume pictures: "RX1 Master Volume"/"20%" [30, 70, 140] bar=0.200 picture=master_volume | knob: "RX1 Master Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=master_volume off overlay=mute
+MasterVolume partial: "RX1 Master Volume"/"20%" [30, 70, 140] bar=0.200 | knob: "RX1 Master Volume"/"20%" [30, 70, 140] bar=0.200 frame=[255, 140, 0]
+VfoAVolume live: "RX1 Volume"/"90%" [30, 70, 140] bar=0.900 | knob: "RX1 Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+VfoAVolume pictures: "RX1 Volume"/"90%" [30, 70, 140] bar=0.900 picture=vfo_a_volume | knob: "RX1 Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vfo_a_volume off overlay=mute
+VfoAVolume partial: "RX1 Volume"/"90%" [30, 70, 140] bar=0.900 | knob: "RX1 Volume"/"90%" [30, 70, 140] bar=0.900 frame=[255, 140, 0]
+VfoBVolume live: "RX2 Volume"/"80%" [30, 70, 140] bar=0.799 | knob: "RX2 Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+VfoBVolume pictures: "RX2 Volume"/"80%" [30, 70, 140] bar=0.799 picture=vfo_b_volume | knob: "RX2 Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vfo_b_volume off overlay=mute
+VfoBVolume partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx1Volume live: "VRX1 Volume"/"83%" [30, 70, 140] bar=0.826 | knob: "VRX1 Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1Volume pictures: "VRX1 Volume"/"83%" [30, 70, 140] bar=0.826 picture=vrx1_volume | knob: "VRX1 Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_volume off overlay=mute
+Vrx1Volume partial: "VRX1 Volume"/"83%" [30, 70, 140] bar=0.826 | knob: "VRX1 Volume"/"83%" [30, 70, 140] bar=0.826 frame=[255, 140, 0]
+Vrx2Volume live: "VRX2 Volume"/"95%" [30, 70, 140] bar=0.948 | knob: "VRX2 Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2Volume pictures: "VRX2 Volume"/"95%" [30, 70, 140] bar=0.948 picture=vrx2_volume | knob: "VRX2 Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_volume off overlay=mute
+Vrx2Volume partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+YaesuVolume live: "Radio1 Volume"/"87%" [30, 70, 140] bar=0.867 | knob: "Radio1 Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+YaesuVolume pictures: "Radio1 Volume"/"87%" [30, 70, 140] bar=0.867 picture=yaesu_volume | knob: "Radio1 Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=yaesu_volume off overlay=mute
+YaesuVolume partial: "Radio1 Volume"/"87%" [30, 70, 140] bar=0.867 | knob: "Radio1 Volume"/"87%" [30, 70, 140] bar=0.867 frame=[255, 140, 0]
+Radio2Volume live: "Radio2 Volume"/"93%" [30, 70, 140] bar=0.926 | knob: "Radio2 Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Volume pictures: "Radio2 Volume"/"93%" [30, 70, 140] bar=0.926 picture=radio2_volume | knob: "Radio2 Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_volume off overlay=mute
+Radio2Volume partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+TxGain live: "TX Gain"/"33%" [30, 70, 140] bar=0.333 | knob: "TX Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+TxGain pictures: "TX Gain"/"33%" [30, 70, 140] bar=0.333 picture=tx_gain | knob: "TX Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=tx_gain off overlay=mute
+TxGain partial: "TX Gain"/"33%" [30, 70, 140] bar=0.333 | knob: "TX Gain"/"33%" [30, 70, 140] bar=0.333 frame=[255, 140, 0]
+Drive live: "Drive"/"0%" [30, 70, 140] bar=0.000 | knob: "Drive"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Drive pictures: "Drive"/"0%" [30, 70, 140] bar=0.000 picture=drive | knob: "Drive"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=drive off overlay=mute
+Drive partial: "Drive"/"0%" [30, 70, 140] bar=0.000 | knob: "Drive"/"0%" [30, 70, 140] bar=0.000 frame=[255, 140, 0]
+ModeCycle live: "Mode Cycle"/"USB" [30, 70, 140] | knob: "Mode Cycle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+ModeCycle pictures: "Mode Cycle"/"USB" [30, 70, 140] picture=mode_cycle | knob: "Mode Cycle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mode_cycle off overlay=mute
+ModeCycle partial: "Mode Cycle"/"USB" [30, 70, 140] | knob: "Mode Cycle"/"USB" [30, 70, 140] frame=[255, 140, 0]
+BandUp live: "RX1 Band Up"/"20m" [30, 70, 140] | knob: "RX1 Band Up"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+BandUp pictures: "RX1 Band Up"/"20m" [30, 70, 140] picture=band_up | knob: "RX1 Band Up"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=band_up off overlay=mute
+BandUp partial: "RX1 Band Up"/"20m" [30, 70, 140] | knob: "RX1 Band Up"/"20m" [30, 70, 140] frame=[255, 140, 0]
+BandDown live: "RX1 Band Down"/"20m" [30, 70, 140] | knob: "RX1 Band Down"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+BandDown pictures: "RX1 Band Down"/"20m" [30, 70, 140] picture=band_down | knob: "RX1 Band Down"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=band_down off overlay=mute
+BandDown partial: "RX1 Band Down"/"20m" [30, 70, 140] | knob: "RX1 Band Down"/"20m" [30, 70, 140] frame=[255, 140, 0]
+Rx2BandUp live: "RX2 Band Up"/"40m" [30, 70, 140] | knob: "RX2 Band Up"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2BandUp pictures: "RX2 Band Up"/"40m" [30, 70, 140] picture=rx2_band_up | knob: "RX2 Band Up"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_band_up off overlay=mute
+Rx2BandUp partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2BandDown live: "RX2 Band Down"/"40m" [30, 70, 140] | knob: "RX2 Band Down"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2BandDown pictures: "RX2 Band Down"/"40m" [30, 70, 140] picture=rx2_band_down | knob: "RX2 Band Down"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_band_down off overlay=mute
+Rx2BandDown partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio1BandUp live: "Radio1 Band Up"/"20m" [30, 70, 140] | knob: "Radio1 Band Up"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1BandUp pictures: "Radio1 Band Up"/"20m" [30, 70, 140] picture=radio1_band_up | knob: "Radio1 Band Up"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_band_up off overlay=mute
+Radio1BandUp partial: "Radio1 Band Up"/"20m" [30, 70, 140] | knob: "Radio1 Band Up"/"20m" [30, 70, 140] frame=[255, 140, 0]
+Radio1BandDown live: "Radio1 Band Down"/"20m" [30, 70, 140] | knob: "Radio1 Band Down"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1BandDown pictures: "Radio1 Band Down"/"20m" [30, 70, 140] picture=radio1_band_down | knob: "Radio1 Band Down"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_band_down off overlay=mute
+Radio1BandDown partial: "Radio1 Band Down"/"20m" [30, 70, 140] | knob: "Radio1 Band Down"/"20m" [30, 70, 140] frame=[255, 140, 0]
+Radio2BandUp live: "Radio2 Band Up"/"2m" [30, 70, 140] | knob: "Radio2 Band Up"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2BandUp pictures: "Radio2 Band Up"/"2m" [30, 70, 140] picture=radio2_band_up | knob: "Radio2 Band Up"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_band_up off overlay=mute
+Radio2BandUp partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2BandDown live: "Radio2 Band Down"/"2m" [30, 70, 140] | knob: "Radio2 Band Down"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2BandDown pictures: "Radio2 Band Down"/"2m" [30, 70, 140] picture=radio2_band_down | knob: "Radio2 Band Down"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_band_down off overlay=mute
+Radio2BandDown partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+NrToggle live: "NR Toggle"/"NR 2" [30, 140, 60] | knob: "NR Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+NrToggle pictures: "NR Toggle"/"NR 2" [30, 140, 60] picture=nr_toggle | knob: "NR Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=nr_toggle off overlay=mute
+NrToggle partial: "NR Toggle"/"NR 2" [30, 140, 60] | knob: "NR Toggle"/"NR 2" [30, 140, 60] frame=[255, 140, 0]
+AnfToggle live: "ANF Toggle"/"" [30, 140, 60] | knob: "ANF Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AnfToggle pictures: "ANF Toggle"/"" [30, 140, 60] picture=anf_toggle | knob: "ANF Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=anf_toggle off overlay=mute
+AnfToggle partial: "ANF Toggle"/"" [30, 140, 60] | knob: "ANF Toggle"/"" [30, 140, 60] frame=[255, 140, 0]
+Rx2Toggle live: "RX2 Audio"/"" [55, 55, 60] | inverse: "RX2 Audio"/"OFF" [55, 55, 60] off | knob: "RX2 Audio"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2Toggle pictures: "RX2 Audio"/"" [55, 55, 60] picture=rx2_toggle | inverse: "RX2 Audio"/"OFF" [55, 55, 60] picture=rx2_toggle off overlay=off | knob: "RX2 Audio"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_toggle off overlay=mute
+Rx2Toggle partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+VfoSwap live: "A ⇔ B Swap"/"" [30, 70, 140] | knob: "A ⇔ B Swap"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+VfoSwap pictures: "A ⇔ B Swap"/"" [30, 70, 140] picture=vfo_swap | knob: "A ⇔ B Swap"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vfo_swap off overlay=mute
+VfoSwap partial: "A ⇔ B Swap"/"" [30, 70, 140] | knob: "A ⇔ B Swap"/"" [30, 70, 140] frame=[255, 140, 0]
+PowerToggle live: "Power Toggle"/"" [30, 140, 60] | knob: "Power Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+PowerToggle pictures: "Power Toggle"/"" [30, 140, 60] picture=power_toggle | knob: "Power Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=power_toggle off overlay=mute
+PowerToggle partial: "Power Toggle"/"" [30, 140, 60] | knob: "Power Toggle"/"" [30, 140, 60] frame=[255, 140, 0]
+MicAgcToggle live: "Mic AGC Toggle"/"" [55, 55, 60] | inverse: "Mic AGC Toggle"/"OFF" [55, 55, 60] off | knob: "Mic AGC Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+MicAgcToggle pictures: "Mic AGC Toggle"/"" [55, 55, 60] picture=mic_agc_toggle | inverse: "Mic AGC Toggle"/"OFF" [55, 55, 60] picture=mic_agc_toggle off overlay=off | knob: "Mic AGC Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mic_agc_toggle off overlay=mute
+MicAgcToggle partial: "Mic AGC Toggle"/"" [55, 55, 60] | inverse: "Mic AGC Toggle"/"OFF" [55, 55, 60] off | knob: "Mic AGC Toggle"/"" [55, 55, 60] frame=[255, 140, 0]
+FreqStepUp live: "Freq Step Up"/"" [30, 70, 140] | knob: "Freq Step Up"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+FreqStepUp pictures: "Freq Step Up"/"" [30, 70, 140] picture=freq_step_up | knob: "Freq Step Up"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=freq_step_up off overlay=mute
+FreqStepUp partial: "Freq Step Up"/"" [30, 70, 140] | knob: "Freq Step Up"/"" [30, 70, 140] frame=[255, 140, 0]
+FreqStepDown live: "Freq Step Down"/"" [30, 70, 140] | knob: "Freq Step Down"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+FreqStepDown pictures: "Freq Step Down"/"" [30, 70, 140] picture=freq_step_down | knob: "Freq Step Down"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=freq_step_down off overlay=mute
+FreqStepDown partial: "Freq Step Down"/"" [30, 70, 140] | knob: "Freq Step Down"/"" [30, 70, 140] frame=[255, 140, 0]
+SpectrumZoom live: "Spectrum Zoom"/"2x" [30, 70, 140] | knob: "Spectrum Zoom"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+SpectrumZoom pictures: "Spectrum Zoom"/"2x" [30, 70, 140] picture=spectrum_zoom | knob: "Spectrum Zoom"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=spectrum_zoom off overlay=mute
+SpectrumZoom partial: "Spectrum Zoom"/"2x" [30, 70, 140] | knob: "Spectrum Zoom"/"2x" [30, 70, 140] frame=[255, 140, 0]
+SpectrumPan live: "Spectrum Pan"/"0%" [30, 70, 140] | knob: "Spectrum Pan"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+SpectrumPan pictures: "Spectrum Pan"/"0%" [30, 70, 140] picture=spectrum_pan | knob: "Spectrum Pan"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=spectrum_pan off overlay=mute
+SpectrumPan partial: "Spectrum Pan"/"0%" [30, 70, 140] | knob: "Spectrum Pan"/"0%" [30, 70, 140] frame=[255, 140, 0]
+RefLevel live: "Ref Level"/"-20 dB" [30, 70, 140] | knob: "Ref Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+RefLevel pictures: "Ref Level"/"-20 dB" [30, 70, 140] picture=ref_level | knob: "Ref Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ref_level off overlay=mute
+RefLevel partial: "Ref Level"/"-20 dB" [30, 70, 140] | knob: "Ref Level"/"-20 dB" [30, 70, 140] frame=[255, 140, 0]
+WaterfallContrast live: "Waterfall Contrast"/"1.2" [30, 70, 140] | knob: "Waterfall Contrast"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+WaterfallContrast pictures: "Waterfall Contrast"/"1.2" [30, 70, 140] picture=waterfall_contrast | knob: "Waterfall Contrast"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=waterfall_contrast off overlay=mute
+WaterfallContrast partial: "Waterfall Contrast"/"1.2" [30, 70, 140] | knob: "Waterfall Contrast"/"1.2" [30, 70, 140] frame=[255, 140, 0]
+Rx2SpectrumZoom live: "RX2 Spectrum Zoom"/"4x" [30, 70, 140] | knob: "RX2 Spectrum Zoom"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2SpectrumZoom pictures: "RX2 Spectrum Zoom"/"4x" [30, 70, 140] picture=rx2_spectrum_zoom | knob: "RX2 Spectrum Zoom"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_spectrum_zoom off overlay=mute
+Rx2SpectrumZoom partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2SpectrumPan live: "RX2 Spectrum Pan"/"0%" [30, 70, 140] | knob: "RX2 Spectrum Pan"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2SpectrumPan pictures: "RX2 Spectrum Pan"/"0%" [30, 70, 140] picture=rx2_spectrum_pan | knob: "RX2 Spectrum Pan"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_spectrum_pan off overlay=mute
+Rx2SpectrumPan partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2RefLevel live: "RX2 Ref Level"/"-35 dB" [30, 70, 140] | knob: "RX2 Ref Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2RefLevel pictures: "RX2 Ref Level"/"-35 dB" [30, 70, 140] picture=rx2_ref_level | knob: "RX2 Ref Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_ref_level off overlay=mute
+Rx2RefLevel partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2WaterfallContrast live: "RX2 Waterfall Contrast"/"1.2" [30, 70, 140] | knob: "RX2 Waterfall Contrast"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2WaterfallContrast pictures: "RX2 Waterfall Contrast"/"1.2" [30, 70, 140] picture=rx2_waterfall_contrast | knob: "RX2 Waterfall Contrast"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_waterfall_contrast off overlay=mute
+Rx2WaterfallContrast partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+FilterWiden live: "Filter Widen"/"2.7 kHz" [30, 70, 140] | knob: "Filter Widen"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+FilterWiden pictures: "Filter Widen"/"2.7 kHz" [30, 70, 140] picture=filter_widen | knob: "Filter Widen"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=filter_widen off overlay=mute
+FilterWiden partial: "Filter Widen"/"2.7 kHz" [30, 70, 140] | knob: "Filter Widen"/"2.7 kHz" [30, 70, 140] frame=[255, 140, 0]
+FilterNarrow live: "Filter Narrow"/"2.7 kHz" [30, 70, 140] | knob: "Filter Narrow"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+FilterNarrow pictures: "Filter Narrow"/"2.7 kHz" [30, 70, 140] picture=filter_narrow | knob: "Filter Narrow"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=filter_narrow off overlay=mute
+FilterNarrow partial: "Filter Narrow"/"2.7 kHz" [30, 70, 140] | knob: "Filter Narrow"/"2.7 kHz" [30, 70, 140] frame=[255, 140, 0]
+NrLevel live: "NR Level"/"NR 2" [30, 70, 140] | knob: "NR Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+NrLevel pictures: "NR Level"/"NR 2" [30, 70, 140] picture=nr_level | knob: "NR Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=nr_level off overlay=mute
+NrLevel partial: "NR Level"/"NR 2" [30, 70, 140] | knob: "NR Level"/"NR 2" [30, 70, 140] frame=[255, 140, 0]
+AgcMode live: "AGC Mode"/"Med" [30, 70, 140] | knob: "AGC Mode"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AgcMode pictures: "AGC Mode"/"Med" [30, 70, 140] picture=agc_mode | knob: "AGC Mode"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=agc_mode off overlay=mute
+AgcMode partial: "AGC Mode"/"Med" [30, 70, 140] | knob: "AGC Mode"/"Med" [30, 70, 140] frame=[255, 140, 0]
+AgcGain live: "AGC Gain"/"67%" [30, 70, 140] bar=0.667 | knob: "AGC Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AgcGain pictures: "AGC Gain"/"67%" [30, 70, 140] bar=0.667 picture=agc_gain | knob: "AGC Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=agc_gain off overlay=mute
+AgcGain partial: "AGC Gain"/"67%" [30, 70, 140] bar=0.667 | knob: "AGC Gain"/"67%" [30, 70, 140] bar=0.667 frame=[255, 140, 0]
+NbToggle live: "NB Toggle"/"" [30, 140, 60] | knob: "NB Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+NbToggle pictures: "NB Toggle"/"" [30, 140, 60] picture=nb_toggle | knob: "NB Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=nb_toggle off overlay=mute
+NbToggle partial: "NB Toggle"/"" [30, 140, 60] | knob: "NB Toggle"/"" [30, 140, 60] frame=[255, 140, 0]
+ApfToggle live: "APF Toggle"/"" [55, 55, 60] | inverse: "APF Toggle"/"OFF" [55, 55, 60] off | knob: "APF Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+ApfToggle pictures: "APF Toggle"/"" [55, 55, 60] picture=apf_toggle | inverse: "APF Toggle"/"OFF" [55, 55, 60] picture=apf_toggle off overlay=off | knob: "APF Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=apf_toggle off overlay=mute
+ApfToggle partial: "APF Toggle"/"" [55, 55, 60] | inverse: "APF Toggle"/"OFF" [55, 55, 60] off | knob: "APF Toggle"/"" [55, 55, 60] frame=[255, 140, 0]
+VfoLock live: "VFO Lock"/"" [55, 55, 60] | inverse: "VFO Lock"/"OFF" [55, 55, 60] off | knob: "VFO Lock"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+VfoLock pictures: "VFO Lock"/"" [55, 55, 60] picture=vfo_lock | inverse: "VFO Lock"/"OFF" [55, 55, 60] picture=vfo_lock off overlay=off | knob: "VFO Lock"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vfo_lock off overlay=mute
+VfoLock partial: "VFO Lock"/"" [55, 55, 60] | inverse: "VFO Lock"/"OFF" [55, 55, 60] off | knob: "VFO Lock"/"" [55, 55, 60] frame=[255, 140, 0]
+RitToggle live: "RIT Toggle"/"" [55, 55, 60] | inverse: "RIT Toggle"/"OFF" [55, 55, 60] off | knob: "RIT Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+RitToggle pictures: "RIT Toggle"/"" [55, 55, 60] picture=rit_toggle | inverse: "RIT Toggle"/"OFF" [55, 55, 60] picture=rit_toggle off overlay=off | knob: "RIT Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rit_toggle off overlay=mute
+RitToggle partial: "RIT Toggle"/"" [55, 55, 60] | inverse: "RIT Toggle"/"OFF" [55, 55, 60] off | knob: "RIT Toggle"/"" [55, 55, 60] frame=[255, 140, 0]
+RitOffset live: "RIT Offset"/"0 Hz" [30, 70, 140] | knob: "RIT Offset"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+RitOffset pictures: "RIT Offset"/"0 Hz" [30, 70, 140] picture=rit_offset | knob: "RIT Offset"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rit_offset off overlay=mute
+RitOffset partial: "RIT Offset"/"0 Hz" [30, 70, 140] | knob: "RIT Offset"/"0 Hz" [30, 70, 140] frame=[255, 140, 0]
+XitToggle live: "XIT Toggle"/"" [55, 55, 60] | inverse: "XIT Toggle"/"OFF" [55, 55, 60] off | knob: "XIT Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+XitToggle pictures: "XIT Toggle"/"" [55, 55, 60] picture=xit_toggle | inverse: "XIT Toggle"/"OFF" [55, 55, 60] picture=xit_toggle off overlay=off | knob: "XIT Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=xit_toggle off overlay=mute
+XitToggle partial: "XIT Toggle"/"" [55, 55, 60] | inverse: "XIT Toggle"/"OFF" [55, 55, 60] off | knob: "XIT Toggle"/"" [55, 55, 60] frame=[255, 140, 0]
+XitOffset live: "XIT Offset"/"0 Hz" [30, 70, 140] | knob: "XIT Offset"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+XitOffset pictures: "XIT Offset"/"0 Hz" [30, 70, 140] picture=xit_offset | knob: "XIT Offset"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=xit_offset off overlay=mute
+XitOffset partial: "XIT Offset"/"0 Hz" [30, 70, 140] | knob: "XIT Offset"/"0 Hz" [30, 70, 140] frame=[255, 140, 0]
+SqlToggle live: "SQL Toggle"/"" [30, 140, 60] | knob: "SQL Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+SqlToggle pictures: "SQL Toggle"/"" [30, 140, 60] picture=sql_toggle | knob: "SQL Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=sql_toggle off overlay=mute
+SqlToggle partial: "SQL Toggle"/"" [30, 140, 60] | knob: "SQL Toggle"/"" [30, 140, 60] frame=[255, 140, 0]
+SqlLevel live: "SQL Level"/"14%" [30, 70, 140] bar=0.143 | knob: "SQL Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+SqlLevel pictures: "SQL Level"/"14%" [30, 70, 140] bar=0.143 picture=sql_level | knob: "SQL Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=sql_level off overlay=mute
+SqlLevel partial: "SQL Level"/"14%" [30, 70, 140] bar=0.143 | knob: "SQL Level"/"14%" [30, 70, 140] bar=0.143 frame=[255, 140, 0]
+CwSpeed live: "CW Speed"/"20 wpm" [30, 70, 140] bar=0.322 | knob: "CW Speed"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+CwSpeed pictures: "CW Speed"/"20 wpm" [30, 70, 140] bar=0.322 picture=cw_speed | knob: "CW Speed"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=cw_speed off overlay=mute
+CwSpeed partial: "CW Speed"/"20 wpm" [30, 70, 140] bar=0.322 | knob: "CW Speed"/"20 wpm" [30, 70, 140] bar=0.322 frame=[255, 140, 0]
+TuneToggle live: "Tune Toggle"/"" [30, 70, 140] | knob: "Tune Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+TuneToggle pictures: "Tune Toggle"/"" [30, 70, 140] picture=tune_toggle | knob: "Tune Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=tune_toggle off overlay=mute
+TuneToggle partial: "Tune Toggle"/"" [30, 70, 140] | knob: "Tune Toggle"/"" [30, 70, 140] frame=[255, 140, 0]
+TuneDrive live: "Tune Drive"/"0%" [30, 70, 140] bar=0.000 | knob: "Tune Drive"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+TuneDrive pictures: "Tune Drive"/"0%" [30, 70, 140] bar=0.000 picture=tune_drive | knob: "Tune Drive"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=tune_drive off overlay=mute
+TuneDrive partial: "Tune Drive"/"0%" [30, 70, 140] bar=0.000 | knob: "Tune Drive"/"0%" [30, 70, 140] bar=0.000 frame=[255, 140, 0]
+MuteAll live: "Mute All"/"" [55, 55, 60] | inverse: "Mute All"/"OFF" [55, 55, 60] off | knob: "Mute All"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+MuteAll pictures: "Mute All"/"" [55, 55, 60] picture=mute_all | inverse: "Mute All"/"OFF" [55, 55, 60] picture=mute_all off overlay=off | knob: "Mute All"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mute_all off overlay=mute
+MuteAll partial: "Mute All"/"" [55, 55, 60] | inverse: "Mute All"/"OFF" [55, 55, 60] off | knob: "Mute All"/"" [55, 55, 60] frame=[255, 140, 0]
+Rx1Mute live: "RX1 Mute"/"" [55, 55, 60] | inverse: "RX1 Mute"/"OFF" [55, 55, 60] off | knob: "RX1 Mute"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx1Mute pictures: "RX1 Mute"/"" [55, 55, 60] picture=rx1_mute | inverse: "RX1 Mute"/"OFF" [55, 55, 60] picture=rx1_mute off overlay=off | knob: "RX1 Mute"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx1_mute off overlay=mute
+Rx1Mute partial: "RX1 Mute"/"" [55, 55, 60] | inverse: "RX1 Mute"/"OFF" [55, 55, 60] off | knob: "RX1 Mute"/"" [55, 55, 60] frame=[255, 140, 0]
+MonVolume live: "Monitor Volume"/"0%" [30, 70, 140] bar=0.000 | knob: "Monitor Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+MonVolume pictures: "Monitor Volume"/"0%" [30, 70, 140] bar=0.000 picture=mon_volume | knob: "Monitor Volume"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mon_volume off overlay=mute
+MonVolume partial: "Monitor Volume"/"0%" [30, 70, 140] bar=0.000 | knob: "Monitor Volume"/"0%" [30, 70, 140] bar=0.000 frame=[255, 140, 0]
+RxBalance live: "RX Balance"/"50%" [30, 70, 140] bar=0.500 | knob: "RX Balance"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+RxBalance pictures: "RX Balance"/"50%" [30, 70, 140] bar=0.500 picture=rx_balance | knob: "RX Balance"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx_balance off overlay=mute
+RxBalance partial: "RX Balance"/"50%" [30, 70, 140] bar=0.500 | knob: "RX Balance"/"50%" [30, 70, 140] bar=0.500 frame=[255, 140, 0]
+YaesuRfGain live: "Radio1 RF Gain"/"39%" [30, 70, 140] bar=0.392 | knob: "Radio1 RF Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+YaesuRfGain pictures: "Radio1 RF Gain"/"39%" [30, 70, 140] bar=0.392 picture=yaesu_rf_gain | knob: "Radio1 RF Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=yaesu_rf_gain off overlay=mute
+YaesuRfGain partial: "Radio1 RF Gain"/"39%" [30, 70, 140] bar=0.392 | knob: "Radio1 RF Gain"/"39%" [30, 70, 140] bar=0.392 frame=[255, 140, 0]
+YaesuMicGain live: "Radio1 Mic Gain"/"50%" [30, 70, 140] bar=0.500 | knob: "Radio1 Mic Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+YaesuMicGain pictures: "Radio1 Mic Gain"/"50%" [30, 70, 140] bar=0.500 picture=yaesu_mic_gain | knob: "Radio1 Mic Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=yaesu_mic_gain off overlay=mute
+YaesuMicGain partial: "Radio1 Mic Gain"/"50%" [30, 70, 140] bar=0.500 | knob: "Radio1 Mic Gain"/"50%" [30, 70, 140] bar=0.500 frame=[255, 140, 0]
+YaesuPtt live: "Radio1 PTT"/"14.074.000" [55, 55, 60] | knob: "Radio1 PTT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+YaesuPtt pictures: "Radio1 PTT"/"14.074.000" [55, 55, 60] picture=yaesu_ptt | knob: "Radio1 PTT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=yaesu_ptt off overlay=mute
+YaesuPtt partial: "Radio1 PTT"/"14.074.000" [55, 55, 60] | knob: "Radio1 PTT"/"14.074.000" [55, 55, 60] frame=[255, 140, 0]
+Radio2Ptt live: "Radio2 PTT"/"145.500.000" [55, 55, 60] | knob: "Radio2 PTT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Ptt pictures: "Radio2 PTT"/"145.500.000" [55, 55, 60] picture=radio2_ptt | knob: "Radio2 PTT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_ptt off overlay=mute
+Radio2Ptt partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+YaesuSquelch live: "Radio1 Squelch"/"10%" [30, 70, 140] bar=0.100 | knob: "Radio1 Squelch"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+YaesuSquelch pictures: "Radio1 Squelch"/"10%" [30, 70, 140] bar=0.100 picture=radio1_squelch | knob: "Radio1 Squelch"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_squelch off overlay=mute
+YaesuSquelch partial: "Radio1 Squelch"/"10%" [30, 70, 140] bar=0.100 | knob: "Radio1 Squelch"/"10%" [30, 70, 140] bar=0.100 frame=[255, 140, 0]
+YaesuRfPower live: "Radio1 Power"/"50 W" [30, 70, 140] bar=0.474 | knob: "Radio1 Power"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+YaesuRfPower pictures: "Radio1 Power"/"50 W" [30, 70, 140] bar=0.474 picture=radio1_rf_power | knob: "Radio1 Power"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_rf_power off overlay=mute
+YaesuRfPower partial: "Radio1 Power"/"50 W" [30, 70, 140] bar=0.474 | knob: "Radio1 Power"/"50 W" [30, 70, 140] bar=0.474 frame=[255, 140, 0]
+Radio2RfGain live: "Radio2 RF Gain"/"78%" [30, 70, 140] bar=0.784 | knob: "Radio2 RF Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2RfGain pictures: "Radio2 RF Gain"/"78%" [30, 70, 140] bar=0.784 picture=radio2_rf_gain | knob: "Radio2 RF Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_rf_gain off overlay=mute
+Radio2RfGain partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Squelch live: "Radio2 Squelch"/"40%" [30, 70, 140] bar=0.400 | knob: "Radio2 Squelch"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Squelch pictures: "Radio2 Squelch"/"40%" [30, 70, 140] bar=0.400 picture=radio2_squelch | knob: "Radio2 Squelch"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_squelch off overlay=mute
+Radio2Squelch partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2RfPower live: "Radio2 Power"/"20 W" [30, 70, 140] bar=0.333 | knob: "Radio2 Power"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2RfPower pictures: "Radio2 Power"/"20 W" [30, 70, 140] bar=0.333 picture=radio2_rf_power | knob: "Radio2 Power"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_rf_power off overlay=mute
+Radio2RfPower partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+TunerTune live: "Tuner Tune"/"" [190, 30, 30] | inverse: "Tuner Tune"/"OFF" [55, 55, 60] off | knob: "Tuner Tune"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+TunerTune pictures: "Tuner Tune"/"" [190, 30, 30] picture=tuner_tune | inverse: "Tuner Tune"/"OFF" [55, 55, 60] picture=tuner_tune off overlay=off | knob: "Tuner Tune"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=tuner_tune off overlay=mute
+TunerTune partial: "Tuner Tune"/"" [190, 30, 30] | inverse: "Tuner Tune"/"OFF" [55, 55, 60] off | knob: "Tuner Tune"/"" [190, 30, 30] frame=[255, 140, 0]
+TunerAbort live: "Tuner Abort"/"" [30, 70, 140] | knob: "Tuner Abort"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+TunerAbort pictures: "Tuner Abort"/"" [30, 70, 140] picture=tuner_abort | knob: "Tuner Abort"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=tuner_abort off overlay=mute
+TunerAbort partial: "Tuner Abort"/"" [30, 70, 140] | knob: "Tuner Abort"/"" [30, 70, 140] frame=[255, 140, 0]
+SpeTune live: "SPE Tune"/"" [30, 70, 140] | knob: "SPE Tune"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+SpeTune pictures: "Tune"/"" [30, 70, 140] picture=spe_tune | knob: "Tune"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=spe_tune off overlay=mute
+SpeTune partial: "SPE Tune"/"" [30, 70, 140] | knob: "SPE Tune"/"" [30, 70, 140] frame=[255, 140, 0]
+Rf2kTune live: "RF2K Tune"/"" [30, 70, 140] | knob: "RF2K Tune"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kTune pictures: "Tune"/"" [30, 70, 140] picture=rf2k_tune | knob: "Tune"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_tune off overlay=mute
+Rf2kTune partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecA1 live: "Amplitec A1"/"1" [55, 55, 60] | inverse: "Amplitec A1"/"OFF" [55, 55, 60] off | knob: "Amplitec A1"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecA1 pictures: "A1"/"1" [55, 55, 60] picture=amplitec_a1 | inverse: "A1"/"OFF" [55, 55, 60] picture=amplitec_a1 off overlay=off | knob: "A1"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=amplitec_a1 off overlay=mute
+AmplitecA1 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecA2 live: "Amplitec A2"/"2" [30, 140, 60] | knob: "Amplitec A2"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecA2 pictures: "A2"/"2" [30, 140, 60] picture=amplitec_a2 | knob: "A2"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=amplitec_a2 off overlay=mute
+AmplitecA2 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecA3 live: "In use"/"A3" [95, 25, 25] | knob: "In use"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecA3 pictures: "In use"/"A3" [95, 25, 25] | knob: "In use"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off overlay=mute
+AmplitecA3 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecA4 live: "Amplitec A4"/"4" [55, 55, 60] | inverse: "Amplitec A4"/"OFF" [55, 55, 60] off | knob: "Amplitec A4"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecA4 pictures: "A4"/"4" [55, 55, 60] picture=amplitec_a4 | inverse: "A4"/"OFF" [55, 55, 60] picture=amplitec_a4 off overlay=off | knob: "A4"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=amplitec_a4 off overlay=mute
+AmplitecA4 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecA5 live: "Amplitec A5"/"5" [55, 55, 60] | inverse: "Amplitec A5"/"OFF" [55, 55, 60] off | knob: "Amplitec A5"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecA5 pictures: "A5"/"5" [55, 55, 60] picture=amplitec_a5 | inverse: "A5"/"OFF" [55, 55, 60] picture=amplitec_a5 off overlay=off | knob: "A5"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=amplitec_a5 off overlay=mute
+AmplitecA5 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecA6 live: "Amplitec A6"/"6" [55, 55, 60] | inverse: "Amplitec A6"/"OFF" [55, 55, 60] off | knob: "Amplitec A6"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecA6 pictures: "A6"/"6" [55, 55, 60] picture=amplitec_a6 | inverse: "A6"/"OFF" [55, 55, 60] picture=amplitec_a6 off overlay=off | knob: "A6"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=amplitec_a6 off overlay=mute
+AmplitecA6 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecAStep live: "Amplitec A"/"2" [30, 70, 140] | knob: "Amplitec A"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecAStep pictures: "A"/"2" [30, 70, 140] picture=amplitec_a_step | knob: "A"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=amplitec_a_step off overlay=mute
+AmplitecAStep partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecB1 live: "Amplitec B1"/"1" [55, 55, 60] | inverse: "Amplitec B1"/"OFF" [55, 55, 60] off | knob: "Amplitec B1"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecB1 pictures: "B1"/"1" [55, 55, 60] picture=amplitec_b1 | inverse: "B1"/"OFF" [55, 55, 60] picture=amplitec_b1 off overlay=off | knob: "B1"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=amplitec_b1 off overlay=mute
+AmplitecB1 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecB2 live: "In use"/"B2" [95, 25, 25] | knob: "In use"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecB2 pictures: "In use"/"B2" [95, 25, 25] | knob: "In use"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off overlay=mute
+AmplitecB2 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecB3 live: "Amplitec B3"/"3" [30, 140, 60] | knob: "Amplitec B3"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecB3 pictures: "B3"/"3" [30, 140, 60] picture=amplitec_b3 | knob: "B3"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=amplitec_b3 off overlay=mute
+AmplitecB3 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecB4 live: "Amplitec B4"/"4" [55, 55, 60] | inverse: "Amplitec B4"/"OFF" [55, 55, 60] off | knob: "Amplitec B4"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecB4 pictures: "B4"/"4" [55, 55, 60] picture=amplitec_b4 | inverse: "B4"/"OFF" [55, 55, 60] picture=amplitec_b4 off overlay=off | knob: "B4"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=amplitec_b4 off overlay=mute
+AmplitecB4 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecB5 live: "Amplitec B5"/"5" [55, 55, 60] | inverse: "Amplitec B5"/"OFF" [55, 55, 60] off | knob: "Amplitec B5"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecB5 pictures: "B5"/"5" [55, 55, 60] picture=amplitec_b5 | inverse: "B5"/"OFF" [55, 55, 60] picture=amplitec_b5 off overlay=off | knob: "B5"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=amplitec_b5 off overlay=mute
+AmplitecB5 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecB6 live: "Amplitec B6"/"6" [55, 55, 60] | inverse: "Amplitec B6"/"OFF" [55, 55, 60] off | knob: "Amplitec B6"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecB6 pictures: "B6"/"6" [55, 55, 60] picture=amplitec_b6 | inverse: "B6"/"OFF" [55, 55, 60] picture=amplitec_b6 off overlay=off | knob: "B6"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=amplitec_b6 off overlay=mute
+AmplitecB6 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+AmplitecBStep live: "Amplitec B"/"3" [30, 70, 140] | knob: "Amplitec B"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+AmplitecBStep pictures: "B"/"3" [30, 70, 140] picture=amplitec_b_step | knob: "B"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=amplitec_b_step off overlay=mute
+AmplitecBStep partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+RotorTarget live: "Rotor Heading"/"123°" [30, 70, 140] | knob: "Rotor Heading"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+RotorTarget pictures: "Rotor Heading"/"123°" [30, 70, 140] picture=rotor_target | knob: "Rotor Heading"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rotor_target off overlay=mute
+RotorTarget partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+RotorGo live: "Rotor Go"/"123°" [55, 55, 60] | inverse: "Rotor Go"/"OFF" [55, 55, 60] off | knob: "Rotor Go"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+RotorGo pictures: "Rotor Go"/"123°" [55, 55, 60] picture=rotor_go | inverse: "Rotor Go"/"OFF" [55, 55, 60] picture=rotor_go off overlay=off | knob: "Rotor Go"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rotor_go off overlay=mute
+RotorGo partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+RotorStop live: "Rotor Stop"/"" [30, 70, 140] | knob: "Rotor Stop"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+RotorStop pictures: "Rotor Stop"/"" [30, 70, 140] picture=rotor_stop | knob: "Rotor Stop"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rotor_stop off overlay=mute
+RotorStop partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio1ModeCycle live: "Radio1 Mode"/"USB" [30, 70, 140] | knob: "Radio1 Mode"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1ModeCycle pictures: "Radio1 Mode"/"USB" [30, 70, 140] picture=radio1_mode_cycle | knob: "Radio1 Mode"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_mode_cycle off overlay=mute
+Radio1ModeCycle partial: "Radio1 Mode"/"USB" [30, 70, 140] | knob: "Radio1 Mode"/"USB" [30, 70, 140] frame=[255, 140, 0]
+Radio1AtuTune live: "Radio1 ATU Tune"/"" [55, 55, 60] | inverse: "Radio1 ATU Tune"/"OFF" [55, 55, 60] off | knob: "Radio1 ATU Tune"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1AtuTune pictures: "Radio1 ATU Tune"/"" [55, 55, 60] picture=radio1_atu_tune | inverse: "Radio1 ATU Tune"/"OFF" [55, 55, 60] picture=radio1_atu_tune off overlay=off | knob: "Radio1 ATU Tune"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_atu_tune off overlay=mute
+Radio1AtuTune partial: "Radio1 ATU Tune"/"" [55, 55, 60] | inverse: "Radio1 ATU Tune"/"OFF" [55, 55, 60] off | knob: "Radio1 ATU Tune"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1Atu live: "Radio1 ATU"/"" [30, 140, 60] | knob: "Radio1 ATU"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1Atu pictures: "Radio1 ATU"/"" [30, 140, 60] picture=radio1_atu | knob: "Radio1 ATU"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_atu off overlay=mute
+Radio1Atu partial: "Radio1 ATU"/"" [30, 140, 60] | knob: "Radio1 ATU"/"" [30, 140, 60] frame=[255, 140, 0]
+Radio1AEqualsB live: "Radio1 A=B"/"" [30, 70, 140] | knob: "Radio1 A=B"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1AEqualsB pictures: "Radio1 A=B"/"" [30, 70, 140] picture=radio1_a_equals_b | knob: "Radio1 A=B"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_a_equals_b off overlay=mute
+Radio1AEqualsB partial: "Radio1 A=B"/"" [30, 70, 140] | knob: "Radio1 A=B"/"" [30, 70, 140] frame=[255, 140, 0]
+Radio1Split live: "Radio1 Split"/"" [30, 140, 60] | knob: "Radio1 Split"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1Split pictures: "Radio1 Split"/"" [30, 140, 60] picture=radio1_split | knob: "Radio1 Split"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_split off overlay=mute
+Radio1Split partial: "Radio1 Split"/"" [30, 140, 60] | knob: "Radio1 Split"/"" [30, 140, 60] frame=[255, 140, 0]
+Radio1VfoAB live: "Radio1 A/B"/"" [30, 70, 140] | knob: "Radio1 A/B"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1VfoAB pictures: "Radio1 A/B"/"" [30, 70, 140] picture=radio1_vfo_ab | knob: "Radio1 A/B"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_vfo_ab off overlay=mute
+Radio1VfoAB partial: "Radio1 A/B"/"" [30, 70, 140] | knob: "Radio1 A/B"/"" [30, 70, 140] frame=[255, 140, 0]
+Radio2ModeCycle live: "Radio2 Mode"/"CW-U" [30, 70, 140] | knob: "Radio2 Mode"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2ModeCycle pictures: "Radio2 Mode"/"CW-U" [30, 70, 140] picture=radio2_mode_cycle | knob: "Radio2 Mode"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_mode_cycle off overlay=mute
+Radio2ModeCycle partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2AtuTune live: "Radio2 ATU Tune"/"" [30, 140, 60] | knob: "Radio2 ATU Tune"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2AtuTune pictures: "Radio2 ATU Tune"/"" [30, 140, 60] picture=radio2_atu_tune | knob: "Radio2 ATU Tune"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_atu_tune off overlay=mute
+Radio2AtuTune partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Atu live: "Radio2 ATU"/"" [55, 55, 60] | inverse: "Radio2 ATU"/"OFF" [55, 55, 60] off | knob: "Radio2 ATU"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Atu pictures: "Radio2 ATU"/"" [55, 55, 60] picture=radio2_atu | inverse: "Radio2 ATU"/"OFF" [55, 55, 60] picture=radio2_atu off overlay=off | knob: "Radio2 ATU"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_atu off overlay=mute
+Radio2Atu partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2AEqualsB live: "Radio2 A=B"/"" [30, 70, 140] | knob: "Radio2 A=B"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2AEqualsB pictures: "Radio2 A=B"/"" [30, 70, 140] picture=radio2_a_equals_b | knob: "Radio2 A=B"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_a_equals_b off overlay=mute
+Radio2AEqualsB partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Split live: "Radio2 Split"/"" [55, 55, 60] | inverse: "Radio2 Split"/"OFF" [55, 55, 60] off | knob: "Radio2 Split"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Split pictures: "Radio2 Split"/"" [55, 55, 60] picture=radio2_split | inverse: "Radio2 Split"/"OFF" [55, 55, 60] picture=radio2_split off overlay=off | knob: "Radio2 Split"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_split off overlay=mute
+Radio2Split partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2VfoAB live: "Radio2 A/B"/"" [30, 70, 140] | knob: "Radio2 A/B"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2VfoAB pictures: "Radio2 A/B"/"" [30, 70, 140] picture=radio2_vfo_ab | knob: "Radio2 A/B"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_vfo_ab off overlay=mute
+Radio2VfoAB partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2MicGain live: "Radio2 Mic Gain"/"30%" [30, 70, 140] bar=0.300 | knob: "Radio2 Mic Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2MicGain pictures: "Radio2 Mic Gain"/"30%" [30, 70, 140] bar=0.300 picture=radio2_mic_gain | knob: "Radio2 Mic Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_mic_gain off overlay=mute
+Radio2MicGain partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+ModeLsb live: "Mode LSB"/"" [55, 55, 60] | inverse: "Mode LSB"/"OFF" [55, 55, 60] off | knob: "Mode LSB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+ModeLsb pictures: "Mode"/"LSB" [55, 55, 60] picture=mode_lsb value first | inverse: "Mode LSB"/"OFF" [55, 55, 60] picture=mode_lsb off overlay=off | knob: "Mode LSB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mode_lsb off overlay=mute
+ModeLsb partial: "Mode LSB"/"" [55, 55, 60] | inverse: "Mode LSB"/"OFF" [55, 55, 60] off | knob: "Mode LSB"/"" [55, 55, 60] frame=[255, 140, 0]
+ModeUsb live: "Mode USB"/"" [30, 140, 60] | knob: "Mode USB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+ModeUsb pictures: "Mode"/"USB" [30, 140, 60] picture=mode_usb value first | knob: "Mode USB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mode_usb off overlay=mute
+ModeUsb partial: "Mode USB"/"" [30, 140, 60] | knob: "Mode USB"/"" [30, 140, 60] frame=[255, 140, 0]
+ModeCwL live: "Mode CW-L"/"" [55, 55, 60] | inverse: "Mode CW-L"/"OFF" [55, 55, 60] off | knob: "Mode CW-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+ModeCwL pictures: "Mode"/"CW-L" [55, 55, 60] picture=mode_cw_l value first | inverse: "Mode CW-L"/"OFF" [55, 55, 60] picture=mode_cw_l off overlay=off | knob: "Mode CW-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mode_cw_l off overlay=mute
+ModeCwL partial: "Mode CW-L"/"" [55, 55, 60] | inverse: "Mode CW-L"/"OFF" [55, 55, 60] off | knob: "Mode CW-L"/"" [55, 55, 60] frame=[255, 140, 0]
+ModeCwU live: "Mode CW-U"/"" [55, 55, 60] | inverse: "Mode CW-U"/"OFF" [55, 55, 60] off | knob: "Mode CW-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+ModeCwU pictures: "Mode"/"CW-U" [55, 55, 60] picture=mode_cw_u value first | inverse: "Mode CW-U"/"OFF" [55, 55, 60] picture=mode_cw_u off overlay=off | knob: "Mode CW-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mode_cw_u off overlay=mute
+ModeCwU partial: "Mode CW-U"/"" [55, 55, 60] | inverse: "Mode CW-U"/"OFF" [55, 55, 60] off | knob: "Mode CW-U"/"" [55, 55, 60] frame=[255, 140, 0]
+ModeFm live: "Mode FM"/"" [55, 55, 60] | inverse: "Mode FM"/"OFF" [55, 55, 60] off | knob: "Mode FM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+ModeFm pictures: "Mode"/"FM" [55, 55, 60] picture=mode_fm value first | inverse: "Mode FM"/"OFF" [55, 55, 60] picture=mode_fm off overlay=off | knob: "Mode FM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mode_fm off overlay=mute
+ModeFm partial: "Mode FM"/"" [55, 55, 60] | inverse: "Mode FM"/"OFF" [55, 55, 60] off | knob: "Mode FM"/"" [55, 55, 60] frame=[255, 140, 0]
+ModeAm live: "Mode AM"/"" [55, 55, 60] | inverse: "Mode AM"/"OFF" [55, 55, 60] off | knob: "Mode AM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+ModeAm pictures: "Mode"/"AM" [55, 55, 60] picture=mode_am value first | inverse: "Mode AM"/"OFF" [55, 55, 60] picture=mode_am off overlay=off | knob: "Mode AM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mode_am off overlay=mute
+ModeAm partial: "Mode AM"/"" [55, 55, 60] | inverse: "Mode AM"/"OFF" [55, 55, 60] off | knob: "Mode AM"/"" [55, 55, 60] frame=[255, 140, 0]
+ModeDigU live: "Mode DIG-U"/"" [55, 55, 60] | inverse: "Mode DIG-U"/"OFF" [55, 55, 60] off | knob: "Mode DIG-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+ModeDigU pictures: "Mode"/"DIG-U" [55, 55, 60] picture=mode_dig_u value first | inverse: "Mode DIG-U"/"OFF" [55, 55, 60] picture=mode_dig_u off overlay=off | knob: "Mode DIG-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mode_dig_u off overlay=mute
+ModeDigU partial: "Mode DIG-U"/"" [55, 55, 60] | inverse: "Mode DIG-U"/"OFF" [55, 55, 60] off | knob: "Mode DIG-U"/"" [55, 55, 60] frame=[255, 140, 0]
+ModeDigL live: "Mode DIG-L"/"" [55, 55, 60] | inverse: "Mode DIG-L"/"OFF" [55, 55, 60] off | knob: "Mode DIG-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+ModeDigL pictures: "Mode"/"DIG-L" [55, 55, 60] picture=mode_dig_l value first | inverse: "Mode DIG-L"/"OFF" [55, 55, 60] picture=mode_dig_l off overlay=off | knob: "Mode DIG-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mode_dig_l off overlay=mute
+ModeDigL partial: "Mode DIG-L"/"" [55, 55, 60] | inverse: "Mode DIG-L"/"OFF" [55, 55, 60] off | knob: "Mode DIG-L"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1ModeLsb live: "Radio1 Mode LSB"/"" [55, 55, 60] | inverse: "Radio1 Mode LSB"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode LSB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1ModeLsb pictures: "Radio1 Mode"/"LSB" [55, 55, 60] picture=radio1_mode_lsb value first | inverse: "Radio1 Mode LSB"/"OFF" [55, 55, 60] picture=radio1_mode_lsb off overlay=off | knob: "Radio1 Mode LSB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_mode_lsb off overlay=mute
+Radio1ModeLsb partial: "Radio1 Mode LSB"/"" [55, 55, 60] | inverse: "Radio1 Mode LSB"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode LSB"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1ModeUsb live: "Radio1 Mode USB"/"" [30, 140, 60] | knob: "Radio1 Mode USB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1ModeUsb pictures: "Radio1 Mode"/"USB" [30, 140, 60] picture=radio1_mode_usb value first | knob: "Radio1 Mode USB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_mode_usb off overlay=mute
+Radio1ModeUsb partial: "Radio1 Mode USB"/"" [30, 140, 60] | knob: "Radio1 Mode USB"/"" [30, 140, 60] frame=[255, 140, 0]
+Radio1ModeCwL live: "Radio1 Mode CW-L"/"" [55, 55, 60] | inverse: "Radio1 Mode CW-L"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode CW-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1ModeCwL pictures: "Radio1 Mode"/"CW-L" [55, 55, 60] picture=radio1_mode_cw_l value first | inverse: "Radio1 Mode CW-L"/"OFF" [55, 55, 60] picture=radio1_mode_cw_l off overlay=off | knob: "Radio1 Mode CW-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_mode_cw_l off overlay=mute
+Radio1ModeCwL partial: "Radio1 Mode CW-L"/"" [55, 55, 60] | inverse: "Radio1 Mode CW-L"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode CW-L"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1ModeCwU live: "Radio1 Mode CW-U"/"" [55, 55, 60] | inverse: "Radio1 Mode CW-U"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode CW-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1ModeCwU pictures: "Radio1 Mode"/"CW-U" [55, 55, 60] picture=radio1_mode_cw_u value first | inverse: "Radio1 Mode CW-U"/"OFF" [55, 55, 60] picture=radio1_mode_cw_u off overlay=off | knob: "Radio1 Mode CW-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_mode_cw_u off overlay=mute
+Radio1ModeCwU partial: "Radio1 Mode CW-U"/"" [55, 55, 60] | inverse: "Radio1 Mode CW-U"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode CW-U"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1ModeFm live: "Radio1 Mode FM"/"" [55, 55, 60] | inverse: "Radio1 Mode FM"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode FM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1ModeFm pictures: "Radio1 Mode"/"FM" [55, 55, 60] picture=radio1_mode_fm value first | inverse: "Radio1 Mode FM"/"OFF" [55, 55, 60] picture=radio1_mode_fm off overlay=off | knob: "Radio1 Mode FM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_mode_fm off overlay=mute
+Radio1ModeFm partial: "Radio1 Mode FM"/"" [55, 55, 60] | inverse: "Radio1 Mode FM"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode FM"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1ModeAm live: "Radio1 Mode AM"/"" [55, 55, 60] | inverse: "Radio1 Mode AM"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode AM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1ModeAm pictures: "Radio1 Mode"/"AM" [55, 55, 60] picture=radio1_mode_am value first | inverse: "Radio1 Mode AM"/"OFF" [55, 55, 60] picture=radio1_mode_am off overlay=off | knob: "Radio1 Mode AM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_mode_am off overlay=mute
+Radio1ModeAm partial: "Radio1 Mode AM"/"" [55, 55, 60] | inverse: "Radio1 Mode AM"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode AM"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1ModeDigU live: "Radio1 Mode DIG-U"/"" [55, 55, 60] | inverse: "Radio1 Mode DIG-U"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode DIG-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1ModeDigU pictures: "Radio1 Mode"/"DIG-U" [55, 55, 60] picture=radio1_mode_dig_u value first | inverse: "Radio1 Mode DIG-U"/"OFF" [55, 55, 60] picture=radio1_mode_dig_u off overlay=off | knob: "Radio1 Mode DIG-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_mode_dig_u off overlay=mute
+Radio1ModeDigU partial: "Radio1 Mode DIG-U"/"" [55, 55, 60] | inverse: "Radio1 Mode DIG-U"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode DIG-U"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1ModeDigL live: "Radio1 Mode DIG-L"/"" [55, 55, 60] | inverse: "Radio1 Mode DIG-L"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode DIG-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1ModeDigL pictures: "Radio1 Mode"/"DIG-L" [55, 55, 60] picture=radio1_mode_dig_l value first | inverse: "Radio1 Mode DIG-L"/"OFF" [55, 55, 60] picture=radio1_mode_dig_l off overlay=off | knob: "Radio1 Mode DIG-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_mode_dig_l off overlay=mute
+Radio1ModeDigL partial: "Radio1 Mode DIG-L"/"" [55, 55, 60] | inverse: "Radio1 Mode DIG-L"/"OFF" [55, 55, 60] off | knob: "Radio1 Mode DIG-L"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio2ModeLsb live: "Radio2 Mode LSB"/"" [55, 55, 60] | inverse: "Radio2 Mode LSB"/"OFF" [55, 55, 60] off | knob: "Radio2 Mode LSB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2ModeLsb pictures: "Radio2 Mode"/"LSB" [55, 55, 60] picture=radio2_mode_lsb value first | inverse: "Radio2 Mode LSB"/"OFF" [55, 55, 60] picture=radio2_mode_lsb off overlay=off | knob: "Radio2 Mode LSB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_mode_lsb off overlay=mute
+Radio2ModeLsb partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2ModeUsb live: "Radio2 Mode USB"/"" [55, 55, 60] | inverse: "Radio2 Mode USB"/"OFF" [55, 55, 60] off | knob: "Radio2 Mode USB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2ModeUsb pictures: "Radio2 Mode"/"USB" [55, 55, 60] picture=radio2_mode_usb value first | inverse: "Radio2 Mode USB"/"OFF" [55, 55, 60] picture=radio2_mode_usb off overlay=off | knob: "Radio2 Mode USB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_mode_usb off overlay=mute
+Radio2ModeUsb partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2ModeCwL live: "Radio2 Mode CW-L"/"" [55, 55, 60] | inverse: "Radio2 Mode CW-L"/"OFF" [55, 55, 60] off | knob: "Radio2 Mode CW-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2ModeCwL pictures: "Radio2 Mode"/"CW-L" [55, 55, 60] picture=radio2_mode_cw_l value first | inverse: "Radio2 Mode CW-L"/"OFF" [55, 55, 60] picture=radio2_mode_cw_l off overlay=off | knob: "Radio2 Mode CW-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_mode_cw_l off overlay=mute
+Radio2ModeCwL partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2ModeCwU live: "Radio2 Mode CW-U"/"" [30, 140, 60] | knob: "Radio2 Mode CW-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2ModeCwU pictures: "Radio2 Mode"/"CW-U" [30, 140, 60] picture=radio2_mode_cw_u value first | knob: "Radio2 Mode CW-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_mode_cw_u off overlay=mute
+Radio2ModeCwU partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2ModeFm live: "Radio2 Mode FM"/"" [55, 55, 60] | inverse: "Radio2 Mode FM"/"OFF" [55, 55, 60] off | knob: "Radio2 Mode FM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2ModeFm pictures: "Radio2 Mode"/"FM" [55, 55, 60] picture=radio2_mode_fm value first | inverse: "Radio2 Mode FM"/"OFF" [55, 55, 60] picture=radio2_mode_fm off overlay=off | knob: "Radio2 Mode FM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_mode_fm off overlay=mute
+Radio2ModeFm partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2ModeAm live: "Radio2 Mode AM"/"" [55, 55, 60] | inverse: "Radio2 Mode AM"/"OFF" [55, 55, 60] off | knob: "Radio2 Mode AM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2ModeAm pictures: "Radio2 Mode"/"AM" [55, 55, 60] picture=radio2_mode_am value first | inverse: "Radio2 Mode AM"/"OFF" [55, 55, 60] picture=radio2_mode_am off overlay=off | knob: "Radio2 Mode AM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_mode_am off overlay=mute
+Radio2ModeAm partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2ModeDigU live: "Radio2 Mode DIG-U"/"" [55, 55, 60] | inverse: "Radio2 Mode DIG-U"/"OFF" [55, 55, 60] off | knob: "Radio2 Mode DIG-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2ModeDigU pictures: "Radio2 Mode"/"DIG-U" [55, 55, 60] picture=radio2_mode_dig_u value first | inverse: "Radio2 Mode DIG-U"/"OFF" [55, 55, 60] picture=radio2_mode_dig_u off overlay=off | knob: "Radio2 Mode DIG-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_mode_dig_u off overlay=mute
+Radio2ModeDigU partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2ModeDigL live: "Radio2 Mode DIG-L"/"" [55, 55, 60] | inverse: "Radio2 Mode DIG-L"/"OFF" [55, 55, 60] off | knob: "Radio2 Mode DIG-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2ModeDigL pictures: "Radio2 Mode"/"DIG-L" [55, 55, 60] picture=radio2_mode_dig_l value first | inverse: "Radio2 Mode DIG-L"/"OFF" [55, 55, 60] picture=radio2_mode_dig_l off overlay=off | knob: "Radio2 Mode DIG-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_mode_dig_l off overlay=mute
+Radio2ModeDigL partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx1Audio live: "RX1 Audio"/"" [30, 140, 60] | knob: "RX1 Audio"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx1Audio pictures: "RX1 Audio"/"" [30, 140, 60] picture=rx1_audio | knob: "RX1 Audio"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx1_audio off overlay=mute
+Rx1Audio partial: "RX1 Audio"/"" [30, 140, 60] | knob: "RX1 Audio"/"" [30, 140, 60] frame=[255, 140, 0]
+Vrx1Audio live: "VRX1 Audio"/"" [30, 140, 60] | knob: "VRX1 Audio"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1Audio pictures: "VRX1 Audio"/"" [30, 140, 60] picture=vrx1_audio | knob: "VRX1 Audio"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_audio off overlay=mute
+Vrx1Audio partial: "VRX1 Audio"/"" [30, 140, 60] | knob: "VRX1 Audio"/"" [30, 140, 60] frame=[255, 140, 0]
+Vrx2Audio live: "VRX2 Audio"/"" [55, 55, 60] | inverse: "VRX2 Audio"/"OFF" [55, 55, 60] off | knob: "VRX2 Audio"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2Audio pictures: "VRX2 Audio"/"" [55, 55, 60] picture=vrx2_audio | inverse: "VRX2 Audio"/"OFF" [55, 55, 60] picture=vrx2_audio off overlay=off | knob: "VRX2 Audio"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_audio off overlay=mute
+Vrx2Audio partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio1Audio live: "Radio1 Audio"/"" [30, 140, 60] | knob: "Radio1 Audio"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1Audio pictures: "Radio1 Audio"/"" [30, 140, 60] picture=radio1_audio | knob: "Radio1 Audio"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_audio off overlay=mute
+Radio1Audio partial: "Radio1 Audio"/"" [30, 140, 60] | knob: "Radio1 Audio"/"" [30, 140, 60] frame=[255, 140, 0]
+Radio2Audio live: "Radio2 Audio"/"" [55, 55, 60] | inverse: "Radio2 Audio"/"OFF" [55, 55, 60] off | knob: "Radio2 Audio"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Audio pictures: "Radio2 Audio"/"" [55, 55, 60] picture=radio2_audio | inverse: "Radio2 Audio"/"OFF" [55, 55, 60] picture=radio2_audio off overlay=off | knob: "Radio2 Audio"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_audio off overlay=mute
+Radio2Audio partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+VfoSync live: "VFO Sync"/"" [55, 55, 60] | inverse: "VFO Sync"/"OFF" [55, 55, 60] off | knob: "VFO Sync"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+VfoSync pictures: "VFO Sync"/"" [55, 55, 60] picture=vfo_sync | inverse: "VFO Sync"/"OFF" [55, 55, 60] picture=vfo_sync off overlay=off | knob: "VFO Sync"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vfo_sync off overlay=mute
+VfoSync partial: "VFO Sync"/"" [55, 55, 60] | inverse: "VFO Sync"/"OFF" [55, 55, 60] off | knob: "VFO Sync"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1Att live: "Radio1 ATT"/"" [30, 140, 60] | knob: "Radio1 ATT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1Att pictures: "Radio1 ATT"/"" [30, 140, 60] picture=radio1_att | knob: "Radio1 ATT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_att off overlay=mute
+Radio1Att partial: "Radio1 ATT"/"" [30, 140, 60] | knob: "Radio1 ATT"/"" [30, 140, 60] frame=[255, 140, 0]
+Radio1BkIn live: "Radio1 BK-IN"/"" [55, 55, 60] | inverse: "Radio1 BK-IN"/"OFF" [55, 55, 60] off | knob: "Radio1 BK-IN"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1BkIn pictures: "Radio1 BK-IN"/"" [55, 55, 60] picture=radio1_bk_in | inverse: "Radio1 BK-IN"/"OFF" [55, 55, 60] picture=radio1_bk_in off overlay=off | knob: "Radio1 BK-IN"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_bk_in off overlay=mute
+Radio1BkIn partial: "Radio1 BK-IN"/"" [55, 55, 60] | inverse: "Radio1 BK-IN"/"OFF" [55, 55, 60] off | knob: "Radio1 BK-IN"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1Nar live: "Radio1 NAR"/"" [30, 140, 60] | knob: "Radio1 NAR"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1Nar pictures: "Radio1 NAR"/"" [30, 140, 60] picture=radio1_nar | knob: "Radio1 NAR"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_nar off overlay=mute
+Radio1Nar partial: "Radio1 NAR"/"" [30, 140, 60] | knob: "Radio1 NAR"/"" [30, 140, 60] frame=[255, 140, 0]
+Radio1Dnf live: "Radio1 DNF"/"" [55, 55, 60] | inverse: "Radio1 DNF"/"OFF" [55, 55, 60] off | knob: "Radio1 DNF"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1Dnf pictures: "Radio1 DNF"/"" [55, 55, 60] picture=radio1_dnf | inverse: "Radio1 DNF"/"OFF" [55, 55, 60] picture=radio1_dnf off overlay=off | knob: "Radio1 DNF"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_dnf off overlay=mute
+Radio1Dnf partial: "Radio1 DNF"/"" [55, 55, 60] | inverse: "Radio1 DNF"/"OFF" [55, 55, 60] off | knob: "Radio1 DNF"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1Agc live: "Radio1 AGC"/"MID" [30, 70, 140] | knob: "Radio1 AGC"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1Agc pictures: "Radio1 AGC"/"MID" [30, 70, 140] picture=radio1_agc | knob: "Radio1 AGC"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_agc off overlay=mute
+Radio1Agc partial: "Radio1 AGC"/"MID" [30, 70, 140] | knob: "Radio1 AGC"/"MID" [30, 70, 140] frame=[255, 140, 0]
+Radio1Ipo live: "Radio1 IPO/AMP"/"AMP1" [30, 70, 140] | knob: "Radio1 IPO/AMP"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1Ipo pictures: "Radio1 IPO/AMP"/"AMP1" [30, 70, 140] picture=radio1_ipo | knob: "Radio1 IPO/AMP"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_ipo off overlay=mute
+Radio1Ipo partial: "Radio1 IPO/AMP"/"AMP1" [30, 70, 140] | knob: "Radio1 IPO/AMP"/"AMP1" [30, 70, 140] frame=[255, 140, 0]
+Radio1Rit live: "Radio1 RIT"/"" [30, 140, 60] | knob: "Radio1 RIT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1Rit pictures: "Radio1 RIT"/"" [30, 140, 60] picture=radio1_rit | knob: "Radio1 RIT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_rit off overlay=mute
+Radio1Rit partial: "Radio1 RIT"/"" [30, 140, 60] | knob: "Radio1 RIT"/"" [30, 140, 60] frame=[255, 140, 0]
+Radio1Xit live: "Radio1 XIT"/"" [55, 55, 60] | inverse: "Radio1 XIT"/"OFF" [55, 55, 60] off | knob: "Radio1 XIT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1Xit pictures: "Radio1 XIT"/"" [55, 55, 60] picture=radio1_xit | inverse: "Radio1 XIT"/"OFF" [55, 55, 60] picture=radio1_xit off overlay=off | knob: "Radio1 XIT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_xit off overlay=mute
+Radio1Xit partial: "Radio1 XIT"/"" [55, 55, 60] | inverse: "Radio1 XIT"/"OFF" [55, 55, 60] off | knob: "Radio1 XIT"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1ClarClear live: "Radio1 Clar Clear"/"" [30, 70, 140] | knob: "Radio1 Clar Clear"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1ClarClear pictures: "Radio1 Clar Clear"/"" [30, 70, 140] picture=radio1_clar_clear | knob: "Radio1 Clar Clear"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_clar_clear off overlay=mute
+Radio1ClarClear partial: "Radio1 Clar Clear"/"" [30, 70, 140] | knob: "Radio1 Clar Clear"/"" [30, 70, 140] frame=[255, 140, 0]
+Radio1MemUp live: "Radio1 Mem+"/"" [30, 70, 140] | knob: "Radio1 Mem+"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1MemUp pictures: "Radio1 Mem+"/"" [30, 70, 140] picture=radio1_mem_up | knob: "Radio1 Mem+"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_mem_up off overlay=mute
+Radio1MemUp partial: "Radio1 Mem+"/"" [30, 70, 140] | knob: "Radio1 Mem+"/"" [30, 70, 140] frame=[255, 140, 0]
+Radio1MemDown live: "Radio1 Mem-"/"" [30, 70, 140] | knob: "Radio1 Mem-"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1MemDown pictures: "Radio1 Mem-"/"" [30, 70, 140] picture=radio1_mem_down | knob: "Radio1 Mem-"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_mem_down off overlay=mute
+Radio1MemDown partial: "Radio1 Mem-"/"" [30, 70, 140] | knob: "Radio1 Mem-"/"" [30, 70, 140] frame=[255, 140, 0]
+Radio1Scan live: "Radio1 Scan"/"" [55, 55, 60] | inverse: "Radio1 Scan"/"OFF" [55, 55, 60] off | knob: "Radio1 Scan"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1Scan pictures: "Radio1 Scan"/"" [55, 55, 60] picture=radio1_scan | inverse: "Radio1 Scan"/"OFF" [55, 55, 60] picture=radio1_scan off overlay=off | knob: "Radio1 Scan"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_scan off overlay=mute
+Radio1Scan partial: "Radio1 Scan"/"" [55, 55, 60] | inverse: "Radio1 Scan"/"OFF" [55, 55, 60] off | knob: "Radio1 Scan"/"" [55, 55, 60] frame=[255, 140, 0]
+Radio1VfoMem live: "Radio1 V/M"/"" [30, 140, 60] | knob: "Radio1 V/M"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1VfoMem pictures: "Radio1 V/M"/"" [30, 140, 60] picture=radio1_vfo_mem | knob: "Radio1 V/M"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_vfo_mem off overlay=mute
+Radio1VfoMem partial: "Radio1 V/M"/"" [30, 140, 60] | knob: "Radio1 V/M"/"" [30, 140, 60] frame=[255, 140, 0]
+Radio2Att live: "Radio2 ATT"/"" [55, 55, 60] | inverse: "Radio2 ATT"/"OFF" [55, 55, 60] off | knob: "Radio2 ATT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Att pictures: "Radio2 ATT"/"" [55, 55, 60] picture=radio2_att | inverse: "Radio2 ATT"/"OFF" [55, 55, 60] picture=radio2_att off overlay=off | knob: "Radio2 ATT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_att off overlay=mute
+Radio2Att partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2BkIn live: "Radio2 BK-IN"/"" [30, 140, 60] | knob: "Radio2 BK-IN"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2BkIn pictures: "Radio2 BK-IN"/"" [30, 140, 60] picture=radio2_bk_in | knob: "Radio2 BK-IN"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_bk_in off overlay=mute
+Radio2BkIn partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Nar live: "Radio2 NAR"/"" [55, 55, 60] | inverse: "Radio2 NAR"/"OFF" [55, 55, 60] off | knob: "Radio2 NAR"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Nar pictures: "Radio2 NAR"/"" [55, 55, 60] picture=radio2_nar | inverse: "Radio2 NAR"/"OFF" [55, 55, 60] picture=radio2_nar off overlay=off | knob: "Radio2 NAR"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_nar off overlay=mute
+Radio2Nar partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Dnf live: "Radio2 DNF"/"" [30, 140, 60] | knob: "Radio2 DNF"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Dnf pictures: "Radio2 DNF"/"" [30, 140, 60] picture=radio2_dnf | knob: "Radio2 DNF"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_dnf off overlay=mute
+Radio2Dnf partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Agc live: "Radio2 AGC"/"SLOW" [30, 70, 140] | knob: "Radio2 AGC"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Agc pictures: "Radio2 AGC"/"SLOW" [30, 70, 140] picture=radio2_agc | knob: "Radio2 AGC"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_agc off overlay=mute
+Radio2Agc partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Ipo live: "Radio2 IPO/AMP"/"AMP2" [30, 70, 140] | knob: "Radio2 IPO/AMP"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Ipo pictures: "Radio2 IPO/AMP"/"AMP2" [30, 70, 140] picture=radio2_ipo | knob: "Radio2 IPO/AMP"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_ipo off overlay=mute
+Radio2Ipo partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Rit live: "Radio2 RIT"/"" [55, 55, 60] | inverse: "Radio2 RIT"/"OFF" [55, 55, 60] off | knob: "Radio2 RIT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Rit pictures: "Radio2 RIT"/"" [55, 55, 60] picture=radio2_rit | inverse: "Radio2 RIT"/"OFF" [55, 55, 60] picture=radio2_rit off overlay=off | knob: "Radio2 RIT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_rit off overlay=mute
+Radio2Rit partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Xit live: "Radio2 XIT"/"" [30, 140, 60] | knob: "Radio2 XIT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Xit pictures: "Radio2 XIT"/"" [30, 140, 60] picture=radio2_xit | knob: "Radio2 XIT"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_xit off overlay=mute
+Radio2Xit partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2ClarClear live: "Radio2 Clar Clear"/"" [30, 70, 140] | knob: "Radio2 Clar Clear"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2ClarClear pictures: "Radio2 Clar Clear"/"" [30, 70, 140] picture=radio2_clar_clear | knob: "Radio2 Clar Clear"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_clar_clear off overlay=mute
+Radio2ClarClear partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2MemUp live: "Radio2 Mem+"/"" [30, 70, 140] | knob: "Radio2 Mem+"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2MemUp pictures: "Radio2 Mem+"/"" [30, 70, 140] picture=radio2_mem_up | knob: "Radio2 Mem+"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_mem_up off overlay=mute
+Radio2MemUp partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2MemDown live: "Radio2 Mem-"/"" [30, 70, 140] | knob: "Radio2 Mem-"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2MemDown pictures: "Radio2 Mem-"/"" [30, 70, 140] picture=radio2_mem_down | knob: "Radio2 Mem-"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_mem_down off overlay=mute
+Radio2MemDown partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Scan live: "Radio2 Scan"/"" [30, 140, 60] | knob: "Radio2 Scan"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Scan pictures: "Radio2 Scan"/"" [30, 140, 60] picture=radio2_scan | knob: "Radio2 Scan"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_scan off overlay=mute
+Radio2Scan partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2VfoMem live: "Radio2 V/M"/"" [55, 55, 60] | inverse: "Radio2 V/M"/"OFF" [55, 55, 60] off | knob: "Radio2 V/M"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2VfoMem pictures: "Radio2 V/M"/"" [55, 55, 60] picture=radio2_vfo_mem | inverse: "Radio2 V/M"/"OFF" [55, 55, 60] picture=radio2_vfo_mem off overlay=off | knob: "Radio2 V/M"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_vfo_mem off overlay=mute
+Radio2VfoMem partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+SpePowerToggle live: "SPE Power"/"" [30, 140, 60] | knob: "SPE Power"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+SpePowerToggle pictures: "Power"/"" [30, 140, 60] picture=spe_power_toggle | knob: "Power"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=spe_power_toggle off overlay=mute
+SpePowerToggle partial: "SPE Power"/"" [30, 140, 60] | knob: "SPE Power"/"" [30, 140, 60] frame=[255, 140, 0]
+SpeOperate live: "SPE Operate"/"" [30, 140, 60] | knob: "SPE Operate"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+SpeOperate pictures: "Operate"/"" [30, 140, 60] picture=spe_operate | knob: "Operate"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=spe_operate off overlay=mute
+SpeOperate partial: "SPE Operate"/"" [30, 140, 60] | knob: "SPE Operate"/"" [30, 140, 60] frame=[255, 140, 0]
+SpeDriveUp live: "SPE Drive+"/"0%" [30, 70, 140] | knob: "SPE Drive+"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+SpeDriveUp pictures: "Drive+"/"0%" [30, 70, 140] picture=spe_drive_up | knob: "Drive+"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=spe_drive_up off overlay=mute
+SpeDriveUp partial: "SPE Drive+"/"0%" [30, 70, 140] | knob: "SPE Drive+"/"0%" [30, 70, 140] frame=[255, 140, 0]
+SpeDriveDown live: "SPE Drive-"/"0%" [30, 70, 140] | knob: "SPE Drive-"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+SpeDriveDown pictures: "Drive-"/"0%" [30, 70, 140] picture=spe_drive_down | knob: "Drive-"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=spe_drive_down off overlay=mute
+SpeDriveDown partial: "SPE Drive-"/"0%" [30, 70, 140] | knob: "SPE Drive-"/"0%" [30, 70, 140] frame=[255, 140, 0]
+Rf2kOperate live: "RF2K-S Operate"/"" [30, 140, 60] | knob: "RF2K-S Operate"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kOperate pictures: "Operate"/"" [30, 140, 60] picture=rf2k_operate | knob: "Operate"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_operate off overlay=mute
+Rf2kOperate partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kDriveUp live: "RF2K-S Drive+"/"0%" [30, 70, 140] | knob: "RF2K-S Drive+"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kDriveUp pictures: "Drive+"/"0%" [30, 70, 140] picture=rf2k_drive_up | knob: "Drive+"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_drive_up off overlay=mute
+Rf2kDriveUp partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kDriveDown live: "RF2K-S Drive-"/"0%" [30, 70, 140] | knob: "RF2K-S Drive-"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kDriveDown pictures: "Drive-"/"0%" [30, 70, 140] picture=rf2k_drive_down | knob: "Drive-"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_drive_down off overlay=mute
+Rf2kDriveDown partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamSync live: "Ultrabeam Sync"/"14200 kHz" [30, 70, 140] | knob: "Ultrabeam Sync"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamSync pictures: "Sync"/"14200 kHz" [30, 70, 140] picture=ultrabeam_sync | knob: "Sync"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_sync off overlay=mute
+UltrabeamSync partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Ultrabeam180 live: "Ultrabeam Direction"/"180°" [30, 140, 60] | knob: "Ultrabeam Direction"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Ultrabeam180 pictures: "Direction"/"180°" [30, 140, 60] picture=ultrabeam_180 | knob: "Direction"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_180 off overlay=mute
+Ultrabeam180 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+SpectrumRange live: "Spectrum Range"/"80 dB" [30, 70, 140] | knob: "Spectrum Range"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+SpectrumRange pictures: "Spectrum Range"/"80 dB" [30, 70, 140] picture=spectrum_range | knob: "Spectrum Range"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=spectrum_range off overlay=mute
+SpectrumRange partial: "Spectrum Range"/"80 dB" [30, 70, 140] | knob: "Spectrum Range"/"80 dB" [30, 70, 140] frame=[255, 140, 0]
+Rx2SpectrumRange live: "RX2 Spectrum Range"/"100 dB" [30, 70, 140] | knob: "RX2 Spectrum Range"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2SpectrumRange pictures: "RX2 Spectrum Range"/"100 dB" [30, 70, 140] picture=rx2_spectrum_range | knob: "RX2 Spectrum Range"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_spectrum_range off overlay=mute
+Rx2SpectrumRange partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2ModeLsb live: "RX2 Mode LSB"/"" [55, 55, 60] | inverse: "RX2 Mode LSB"/"OFF" [55, 55, 60] off | knob: "RX2 Mode LSB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2ModeLsb pictures: "RX2 Mode"/"LSB" [55, 55, 60] picture=rx2_mode_lsb value first | inverse: "RX2 Mode LSB"/"OFF" [55, 55, 60] picture=rx2_mode_lsb off overlay=off | knob: "RX2 Mode LSB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_mode_lsb off overlay=mute
+Rx2ModeLsb partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2ModeUsb live: "RX2 Mode USB"/"" [55, 55, 60] | inverse: "RX2 Mode USB"/"OFF" [55, 55, 60] off | knob: "RX2 Mode USB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2ModeUsb pictures: "RX2 Mode"/"USB" [55, 55, 60] picture=rx2_mode_usb value first | inverse: "RX2 Mode USB"/"OFF" [55, 55, 60] picture=rx2_mode_usb off overlay=off | knob: "RX2 Mode USB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_mode_usb off overlay=mute
+Rx2ModeUsb partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2ModeCwL live: "RX2 Mode CW-L"/"" [55, 55, 60] | inverse: "RX2 Mode CW-L"/"OFF" [55, 55, 60] off | knob: "RX2 Mode CW-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2ModeCwL pictures: "RX2 Mode"/"CW-L" [55, 55, 60] picture=rx2_mode_cw_l value first | inverse: "RX2 Mode CW-L"/"OFF" [55, 55, 60] picture=rx2_mode_cw_l off overlay=off | knob: "RX2 Mode CW-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_mode_cw_l off overlay=mute
+Rx2ModeCwL partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2ModeCwU live: "RX2 Mode CW-U"/"" [55, 55, 60] | inverse: "RX2 Mode CW-U"/"OFF" [55, 55, 60] off | knob: "RX2 Mode CW-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2ModeCwU pictures: "RX2 Mode"/"CW-U" [55, 55, 60] picture=rx2_mode_cw_u value first | inverse: "RX2 Mode CW-U"/"OFF" [55, 55, 60] picture=rx2_mode_cw_u off overlay=off | knob: "RX2 Mode CW-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_mode_cw_u off overlay=mute
+Rx2ModeCwU partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2ModeFm live: "RX2 Mode FM"/"" [55, 55, 60] | inverse: "RX2 Mode FM"/"OFF" [55, 55, 60] off | knob: "RX2 Mode FM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2ModeFm pictures: "RX2 Mode"/"FM" [55, 55, 60] picture=rx2_mode_fm value first | inverse: "RX2 Mode FM"/"OFF" [55, 55, 60] picture=rx2_mode_fm off overlay=off | knob: "RX2 Mode FM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_mode_fm off overlay=mute
+Rx2ModeFm partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2ModeAm live: "RX2 Mode AM"/"" [55, 55, 60] | inverse: "RX2 Mode AM"/"OFF" [55, 55, 60] off | knob: "RX2 Mode AM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2ModeAm pictures: "RX2 Mode"/"AM" [55, 55, 60] picture=rx2_mode_am value first | inverse: "RX2 Mode AM"/"OFF" [55, 55, 60] picture=rx2_mode_am off overlay=off | knob: "RX2 Mode AM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_mode_am off overlay=mute
+Rx2ModeAm partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2ModeDigU live: "RX2 Mode DIG-U"/"" [30, 140, 60] | knob: "RX2 Mode DIG-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2ModeDigU pictures: "RX2 Mode"/"DIG-U" [30, 140, 60] picture=rx2_mode_dig_u value first | knob: "RX2 Mode DIG-U"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_mode_dig_u off overlay=mute
+Rx2ModeDigU partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2ModeDigL live: "RX2 Mode DIG-L"/"" [55, 55, 60] | inverse: "RX2 Mode DIG-L"/"OFF" [55, 55, 60] off | knob: "RX2 Mode DIG-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2ModeDigL pictures: "RX2 Mode"/"DIG-L" [55, 55, 60] picture=rx2_mode_dig_l value first | inverse: "RX2 Mode DIG-L"/"OFF" [55, 55, 60] picture=rx2_mode_dig_l off overlay=off | knob: "RX2 Mode DIG-L"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_mode_dig_l off overlay=mute
+Rx2ModeDigL partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2NrToggle live: "RX2 NR Toggle"/"NR 4" [30, 140, 60] | knob: "RX2 NR Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2NrToggle pictures: "RX2 NR Toggle"/"NR 4" [30, 140, 60] picture=rx2_nr_toggle | knob: "RX2 NR Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_nr_toggle off overlay=mute
+Rx2NrToggle partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2NbToggle live: "RX2 NB Toggle"/"" [55, 55, 60] | inverse: "RX2 NB Toggle"/"OFF" [55, 55, 60] off | knob: "RX2 NB Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2NbToggle pictures: "RX2 NB Toggle"/"" [55, 55, 60] picture=rx2_nb_toggle | inverse: "RX2 NB Toggle"/"OFF" [55, 55, 60] picture=rx2_nb_toggle off overlay=off | knob: "RX2 NB Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_nb_toggle off overlay=mute
+Rx2NbToggle partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2AnfToggle live: "RX2 ANF Toggle"/"" [55, 55, 60] | inverse: "RX2 ANF Toggle"/"OFF" [55, 55, 60] off | knob: "RX2 ANF Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2AnfToggle pictures: "RX2 ANF Toggle"/"" [55, 55, 60] picture=rx2_anf_toggle | inverse: "RX2 ANF Toggle"/"OFF" [55, 55, 60] picture=rx2_anf_toggle off overlay=off | knob: "RX2 ANF Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_anf_toggle off overlay=mute
+Rx2AnfToggle partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2ApfToggle live: "RX2 APF Toggle"/"" [30, 140, 60] | knob: "RX2 APF Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2ApfToggle pictures: "RX2 APF Toggle"/"" [30, 140, 60] picture=rx2_apf_toggle | knob: "RX2 APF Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_apf_toggle off overlay=mute
+Rx2ApfToggle partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2AgcMode live: "RX2 AGC Mode"/"Long" [30, 70, 140] | knob: "RX2 AGC Mode"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2AgcMode pictures: "RX2 AGC Mode"/"Long" [30, 70, 140] picture=rx2_agc_mode | knob: "RX2 AGC Mode"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_agc_mode off overlay=mute
+Rx2AgcMode partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2AgcGain live: "RX2 AGC Gain"/"50%" [30, 70, 140] bar=0.500 | knob: "RX2 AGC Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2AgcGain pictures: "RX2 AGC Gain"/"50%" [30, 70, 140] bar=0.500 picture=rx2_agc_gain | knob: "RX2 AGC Gain"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_agc_gain off overlay=mute
+Rx2AgcGain partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2FilterWiden live: "RX2 Filter Widen"/"2.8 kHz" [30, 70, 140] | knob: "RX2 Filter Widen"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2FilterWiden pictures: "RX2 Filter Widen"/"2.8 kHz" [30, 70, 140] picture=rx2_filter_widen | knob: "RX2 Filter Widen"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_filter_widen off overlay=mute
+Rx2FilterWiden partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2FilterNarrow live: "RX2 Filter Narrow"/"2.8 kHz" [30, 70, 140] | knob: "RX2 Filter Narrow"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2FilterNarrow pictures: "RX2 Filter Narrow"/"2.8 kHz" [30, 70, 140] picture=rx2_filter_narrow | knob: "RX2 Filter Narrow"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_filter_narrow off overlay=mute
+Rx2FilterNarrow partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2SqlToggle live: "RX2 SQL Toggle"/"" [55, 55, 60] | inverse: "RX2 SQL Toggle"/"OFF" [55, 55, 60] off | knob: "RX2 SQL Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2SqlToggle pictures: "RX2 SQL Toggle"/"" [55, 55, 60] picture=rx2_sql_toggle | inverse: "RX2 SQL Toggle"/"OFF" [55, 55, 60] picture=rx2_sql_toggle off overlay=off | knob: "RX2 SQL Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_sql_toggle off overlay=mute
+Rx2SqlToggle partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2SqlLevel live: "RX2 SQL Level"/"29%" [30, 70, 140] bar=0.286 | knob: "RX2 SQL Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2SqlLevel pictures: "RX2 SQL Level"/"29%" [30, 70, 140] bar=0.286 picture=rx2_sql_level | knob: "RX2 SQL Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_sql_level off overlay=mute
+Rx2SqlLevel partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2VfoLock live: "RX2 VFO Lock"/"" [30, 140, 60] | knob: "RX2 VFO Lock"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2VfoLock pictures: "RX2 VFO Lock"/"" [30, 140, 60] picture=rx2_vfo_lock | knob: "RX2 VFO Lock"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_vfo_lock off overlay=mute
+Rx2VfoLock partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2ShowFrequency live: "RX2 Show Frequency"/"7.100.000" [30, 70, 140] | knob: "RX2 Show Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2ShowFrequency pictures: "RX2 Show Frequency"/"7.100.000" [30, 70, 140] picture=rx2_show_frequency | knob: "RX2 Show Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_show_frequency off overlay=mute
+Rx2ShowFrequency partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx1ShowFrequency live: "VRX1 Show Frequency"/"14.100.000" [30, 70, 140] | knob: "VRX1 Show Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1ShowFrequency pictures: "VRX1 Show Frequency"/"14.100.000" [30, 70, 140] picture=vrx1_show_frequency | knob: "VRX1 Show Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_show_frequency off overlay=mute
+Vrx1ShowFrequency partial: "VRX1 Show Frequency"/"14.100.000" [30, 70, 140] | knob: "VRX1 Show Frequency"/"14.100.000" [30, 70, 140] frame=[255, 140, 0]
+Vrx2ShowFrequency live: "VRX2 Show Frequency"/"7.050.000" [30, 70, 140] | knob: "VRX2 Show Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2ShowFrequency pictures: "VRX2 Show Frequency"/"7.050.000" [30, 70, 140] picture=vrx2_show_frequency | knob: "VRX2 Show Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_show_frequency off overlay=mute
+Vrx2ShowFrequency partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2ModeCycle live: "RX2 Mode Cycle"/"DIGU" [30, 70, 140] | knob: "RX2 Mode Cycle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2ModeCycle pictures: "RX2 Mode Cycle"/"DIGU" [30, 70, 140] picture=rx2_mode_cycle | knob: "RX2 Mode Cycle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_mode_cycle off overlay=mute
+Rx2ModeCycle partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx2NrLevel live: "RX2 NR Level"/"NR 4" [30, 70, 140] | knob: "RX2 NR Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2NrLevel pictures: "RX2 NR Level"/"NR 4" [30, 70, 140] picture=rx2_nr_level | knob: "RX2 NR Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_nr_level off overlay=mute
+Rx2NrLevel partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx1ShowFrequency live: "RX1 Show Frequency"/"14.200.000" [30, 70, 140] | knob: "RX1 Show Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx1ShowFrequency pictures: "RX1 Show Frequency"/"14.200.000" [30, 70, 140] picture=rx1_show_frequency | knob: "RX1 Show Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx1_show_frequency off overlay=mute
+Rx1ShowFrequency partial: "RX1 Show Frequency"/"14.200.000" [30, 70, 140] | knob: "RX1 Show Frequency"/"14.200.000" [30, 70, 140] frame=[255, 140, 0]
+Vrx1ModeCycle live: "VRX1 Mode Cycle"/"LSB" [30, 70, 140] | knob: "VRX1 Mode Cycle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1ModeCycle pictures: "VRX1 Mode Cycle"/"LSB" [30, 70, 140] picture=vrx1_mode_cycle | knob: "VRX1 Mode Cycle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_mode_cycle off overlay=mute
+Vrx1ModeCycle partial: "VRX1 Mode Cycle"/"LSB" [30, 70, 140] | knob: "VRX1 Mode Cycle"/"LSB" [30, 70, 140] frame=[255, 140, 0]
+Vrx2ModeCycle live: "VRX2 Mode Cycle"/"AM" [30, 70, 140] | knob: "VRX2 Mode Cycle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2ModeCycle pictures: "VRX2 Mode Cycle"/"AM" [30, 70, 140] picture=vrx2_mode_cycle | knob: "VRX2 Mode Cycle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_mode_cycle off overlay=mute
+Vrx2ModeCycle partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kShowFrequency live: "RF2K-S 20m"/"14200 kHz" [30, 70, 140] | knob: "RF2K-S 20m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kShowFrequency pictures: "20m"/"14200 kHz" [30, 70, 140] picture=rf2k_show_frequency | knob: "20m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_show_frequency off overlay=mute
+Rf2kShowFrequency partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kSwr live: "RF2K-S SWR"/"1.23" [30, 70, 140] | knob: "RF2K-S SWR"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kSwr pictures: "SWR"/"1.23" [30, 70, 140] picture=rf2k_swr | knob: "SWR"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_swr off overlay=mute
+Rf2kSwr partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kTemperature live: "RF2K-S Temp"/"38.5°C" [30, 70, 140] | knob: "RF2K-S Temp"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kTemperature pictures: "Temp"/"38.5°C" [30, 70, 140] picture=rf2k_temperature | knob: "Temp"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_temperature off overlay=mute
+Rf2kTemperature partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kCurrent live: "RF2K-S Current"/"12.4 A" [30, 70, 140] | knob: "RF2K-S Current"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kCurrent pictures: "Current"/"12.4 A" [30, 70, 140] picture=rf2k_current | knob: "Current"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_current off overlay=mute
+Rf2kCurrent partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kPower live: "RF2K-S Power"/"25 W" [30, 70, 140] | knob: "RF2K-S Power"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kPower pictures: "Power"/"25 W" [30, 70, 140] picture=rf2k_power | knob: "Power"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_power off overlay=mute
+Rf2kPower partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kAnt1 live: "RF2K-S Ant 1"/"" [55, 55, 60] | inverse: "RF2K-S Ant 1"/"OFF" [55, 55, 60] off | knob: "RF2K-S Ant 1"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kAnt1 pictures: "Ant 1"/"" [55, 55, 60] picture=rf2k_ant_1 | inverse: "Ant 1"/"OFF" [55, 55, 60] picture=rf2k_ant_1 off overlay=off | knob: "Ant 1"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_ant_1 off overlay=mute
+Rf2kAnt1 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kAnt2 live: "RF2K-S Ant 2"/"" [55, 55, 60] | inverse: "RF2K-S Ant 2"/"OFF" [55, 55, 60] off | knob: "RF2K-S Ant 2"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kAnt2 pictures: "Ant 2"/"" [55, 55, 60] picture=rf2k_ant_2 | inverse: "Ant 2"/"OFF" [55, 55, 60] picture=rf2k_ant_2 off overlay=off | knob: "Ant 2"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_ant_2 off overlay=mute
+Rf2kAnt2 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kAnt3 live: "RF2K-S Ant 3"/"" [30, 140, 60] | knob: "RF2K-S Ant 3"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kAnt3 pictures: "Ant 3"/"" [30, 140, 60] picture=rf2k_ant_3 | knob: "Ant 3"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_ant_3 off overlay=mute
+Rf2kAnt3 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kAnt4 live: "RF2K-S Ant 4"/"" [55, 55, 60] | inverse: "RF2K-S Ant 4"/"OFF" [55, 55, 60] off | knob: "RF2K-S Ant 4"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kAnt4 pictures: "Ant 4"/"" [55, 55, 60] picture=rf2k_ant_4 | inverse: "Ant 4"/"OFF" [55, 55, 60] picture=rf2k_ant_4 off overlay=off | knob: "Ant 4"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_ant_4 off overlay=mute
+Rf2kAnt4 partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kAntExt live: "RF2K-S Ant Ext"/"" [55, 55, 60] | inverse: "RF2K-S Ant Ext"/"OFF" [55, 55, 60] off | knob: "RF2K-S Ant Ext"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kAntExt pictures: "Ant Ext"/"" [55, 55, 60] picture=rf2k_ant_ext | inverse: "Ant Ext"/"OFF" [55, 55, 60] picture=rf2k_ant_ext off overlay=off | knob: "Ant Ext"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_ant_ext off overlay=mute
+Rf2kAntExt partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kAntToggle live: "RF2K-S Ant Toggle"/"Ant 3" [30, 70, 140] | knob: "RF2K-S Ant Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kAntToggle pictures: "Ant Toggle"/"Ant 3" [30, 70, 140] picture=rf2k_ant_toggle | knob: "Ant Toggle"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_ant_toggle off overlay=mute
+Rf2kAntToggle partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kTunerBypass live: "RF2K-S Tuner Bypass"/"AUTO" [55, 55, 60] off | inverse: "RF2K-S Tuner Bypass"/"OFF" [55, 55, 60] off | knob: "RF2K-S Tuner Bypass"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off | dial: "RF2K-S Tuner Bypass"/"AUTO" [140, 140, 150] off | turned: "RF2K-S Tuner Bypass"/"AUTO" [140, 140, 150] off
+Rf2kTunerBypass pictures: "Tuner Bypass"/"AUTO" [55, 55, 60] picture=rf2k_tuner_bypass off | inverse: "Tuner Bypass"/"OFF" [55, 55, 60] picture=rf2k_tuner_bypass off overlay=off | knob: "Tuner Bypass"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_tuner_bypass off overlay=mute | dial: "Tuner Bypass"/"AUTO" [140, 140, 150] picture=rf2k_tuner_bypass off | turned: "Tuner Bypass"/"AUTO" [140, 140, 150] picture=rf2k_tuner_bypass off
+Rf2kTunerBypass partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kTunerReset live: "RF2K-S Tuner Reset"/"" [55, 55, 60] off | knob: "RF2K-S Tuner Reset"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off | dial: "RF2K-S Tuner Reset"/"" [140, 140, 150] off | turned: "RF2K-S Tuner Reset"/"" [140, 140, 150] off
+Rf2kTunerReset pictures: "Tuner Reset"/"" [55, 55, 60] picture=rf2k_tuner_reset off | knob: "Tuner Reset"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_tuner_reset off overlay=mute | dial: "Tuner Reset"/"" [140, 140, 150] picture=rf2k_tuner_reset off | turned: "Tuner Reset"/"" [140, 140, 150] picture=rf2k_tuner_reset off
+Rf2kTunerReset partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rf2kTunerStore live: "RF2K-S Tuner Store"/"" [55, 55, 60] off | knob: "RF2K-S Tuner Store"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off | dial: "RF2K-S Tuner Store"/"" [140, 140, 150] off | turned: "RF2K-S Tuner Store"/"" [140, 140, 150] off
+Rf2kTunerStore pictures: "Tuner Store"/"" [55, 55, 60] picture=rf2k_tuner_store off | knob: "Tuner Store"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_tuner_store off overlay=mute | dial: "Tuner Store"/"" [140, 140, 150] picture=rf2k_tuner_store off | turned: "Tuner Store"/"" [140, 140, 150] picture=rf2k_tuner_store off
+Rf2kTunerStore partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamStep live: "Ultrabeam Frequency"/"14200 kHz" [30, 70, 140] | knob: "Ultrabeam Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamStep pictures: "Frequency"/"14200 kHz" [30, 70, 140] picture=ultrabeam_step | knob: "Frequency"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_step off overlay=mute
+UltrabeamStep partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamBand live: "Ultrabeam Band"/"20m" [30, 70, 140] | knob: "Ultrabeam Band"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamBand pictures: "Band"/"20m" [30, 70, 140] picture=ultrabeam_band | knob: "Band"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_band off overlay=mute
+UltrabeamBand partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamGo live: "Ultrabeam Go"/"14200 kHz" [30, 70, 140] | knob: "Ultrabeam Go"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamGo pictures: "Go"/"14200 kHz" [30, 70, 140] picture=ultrabeam_go | knob: "Go"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_go off overlay=mute
+UltrabeamGo partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamBand40m live: "Ultrabeam 40m"/"" [55, 55, 60] | inverse: "Ultrabeam 40m"/"OFF" [55, 55, 60] off | knob: "Ultrabeam 40m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamBand40m pictures: "40m"/"" [55, 55, 60] picture=ultrabeam_40m | inverse: "40m"/"OFF" [55, 55, 60] picture=ultrabeam_40m off overlay=off | knob: "40m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_40m off overlay=mute
+UltrabeamBand40m partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamBand30m live: "Ultrabeam 30m"/"" [55, 55, 60] | inverse: "Ultrabeam 30m"/"OFF" [55, 55, 60] off | knob: "Ultrabeam 30m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamBand30m pictures: "30m"/"" [55, 55, 60] picture=ultrabeam_30m | inverse: "30m"/"OFF" [55, 55, 60] picture=ultrabeam_30m off overlay=off | knob: "30m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_30m off overlay=mute
+UltrabeamBand30m partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamBand20m live: "Ultrabeam 20m"/"" [30, 140, 60] | knob: "Ultrabeam 20m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamBand20m pictures: "20m"/"" [30, 140, 60] picture=ultrabeam_20m | knob: "20m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_20m off overlay=mute
+UltrabeamBand20m partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamBand17m live: "Ultrabeam 17m"/"" [55, 55, 60] | inverse: "Ultrabeam 17m"/"OFF" [55, 55, 60] off | knob: "Ultrabeam 17m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamBand17m pictures: "17m"/"" [55, 55, 60] picture=ultrabeam_17m | inverse: "17m"/"OFF" [55, 55, 60] picture=ultrabeam_17m off overlay=off | knob: "17m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_17m off overlay=mute
+UltrabeamBand17m partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamBand15m live: "Ultrabeam 15m"/"" [55, 55, 60] | inverse: "Ultrabeam 15m"/"OFF" [55, 55, 60] off | knob: "Ultrabeam 15m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamBand15m pictures: "15m"/"" [55, 55, 60] picture=ultrabeam_15m | inverse: "15m"/"OFF" [55, 55, 60] picture=ultrabeam_15m off overlay=off | knob: "15m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_15m off overlay=mute
+UltrabeamBand15m partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamBand12m live: "Ultrabeam 12m"/"" [55, 55, 60] | inverse: "Ultrabeam 12m"/"OFF" [55, 55, 60] off | knob: "Ultrabeam 12m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamBand12m pictures: "12m"/"" [55, 55, 60] picture=ultrabeam_12m | inverse: "12m"/"OFF" [55, 55, 60] picture=ultrabeam_12m off overlay=off | knob: "12m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_12m off overlay=mute
+UltrabeamBand12m partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamBand10m live: "Ultrabeam 10m"/"" [55, 55, 60] | inverse: "Ultrabeam 10m"/"OFF" [55, 55, 60] off | knob: "Ultrabeam 10m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamBand10m pictures: "10m"/"" [55, 55, 60] picture=ultrabeam_10m | inverse: "10m"/"OFF" [55, 55, 60] picture=ultrabeam_10m off overlay=off | knob: "10m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_10m off overlay=mute
+UltrabeamBand10m partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamBand6m live: "Ultrabeam 6m"/"" [55, 55, 60] | inverse: "Ultrabeam 6m"/"OFF" [55, 55, 60] off | knob: "Ultrabeam 6m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamBand6m pictures: "6m"/"" [55, 55, 60] picture=ultrabeam_6m | inverse: "6m"/"OFF" [55, 55, 60] picture=ultrabeam_6m off overlay=off | knob: "6m"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_6m off overlay=mute
+UltrabeamBand6m partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+UltrabeamElements live: "Ultrabeam Elements"/"E1 5123 mm" [30, 70, 140] | knob: "Ultrabeam Elements"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+UltrabeamElements pictures: "Elements"/"E1 5123 mm" [30, 70, 140] picture=ultrabeam_elements | knob: "Elements"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=ultrabeam_elements off overlay=mute
+UltrabeamElements partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+TunerYellow live: "Tuner Yellow Wire"/"3.30 V" [30, 70, 140] | knob: "Tuner Yellow Wire"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+TunerYellow pictures: "Tuner Yellow Wire"/"3.30 V" [30, 70, 140] picture=tuner_yellow | knob: "Tuner Yellow Wire"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=tuner_yellow off overlay=mute
+TunerYellow partial: "Tuner Yellow Wire"/"3.30 V" [30, 70, 140] | knob: "Tuner Yellow Wire"/"3.30 V" [30, 70, 140] frame=[255, 140, 0]
+TunerThreshold live: "Tuner Threshold"/"2.25 V" [30, 70, 140] | knob: "Tuner Threshold"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+TunerThreshold pictures: "Tuner Threshold"/"2.25 V" [30, 70, 140] picture=tuner_threshold | knob: "Tuner Threshold"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=tuner_threshold off overlay=mute
+TunerThreshold partial: "Tuner Threshold"/"2.25 V" [30, 70, 140] | knob: "Tuner Threshold"/"2.25 V" [30, 70, 140] frame=[255, 140, 0]
+TunerTunedBelow live: "Tuner Tuned Below"/"4.50 V" [30, 70, 140] | knob: "Tuner Tuned Below"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+TunerTunedBelow pictures: "Tuner Tuned Below"/"4.50 V" [30, 70, 140] picture=tuner_tuned_below | knob: "Tuner Tuned Below"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=tuner_tuned_below off overlay=mute
+TunerTunedBelow partial: "Tuner Tuned Below"/"4.50 V" [30, 70, 140] | knob: "Tuner Tuned Below"/"4.50 V" [30, 70, 140] frame=[255, 140, 0]
+TunerHysteresis live: "Tuner Hysteresis"/"0.50 V" [30, 70, 140] | knob: "Tuner Hysteresis"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+TunerHysteresis pictures: "Tuner Hysteresis"/"0.50 V" [30, 70, 140] picture=tuner_hysteresis | knob: "Tuner Hysteresis"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=tuner_hysteresis off overlay=mute
+TunerHysteresis partial: "Tuner Hysteresis"/"0.50 V" [30, 70, 140] | knob: "Tuner Hysteresis"/"0.50 V" [30, 70, 140] frame=[255, 140, 0]
+TunerMinPress live: "Tuner Min Press"/"400 ms" [30, 70, 140] | knob: "Tuner Min Press"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+TunerMinPress pictures: "Tuner Min Press"/"400 ms" [30, 70, 140] picture=tuner_min_press | knob: "Tuner Min Press"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=tuner_min_press off overlay=mute
+TunerMinPress partial: "Tuner Min Press"/"400 ms" [30, 70, 140] | knob: "Tuner Min Press"/"400 ms" [30, 70, 140] frame=[255, 140, 0]
+TunerMinTune live: "Tuner Min Tune"/"0 ms" [30, 70, 140] | knob: "Tuner Min Tune"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+TunerMinTune pictures: "Tuner Min Tune"/"0 ms" [30, 70, 140] picture=tuner_min_tune | knob: "Tuner Min Tune"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=tuner_min_tune off overlay=mute
+TunerMinTune partial: "Tuner Min Tune"/"0 ms" [30, 70, 140] | knob: "Tuner Min Tune"/"0 ms" [30, 70, 140] frame=[255, 140, 0]
+Rx1Window live: "RX1 Window"/"" [55, 55, 60] | inverse: "RX1 Window"/"OFF" [55, 55, 60] off | knob: "RX1 Window"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx1Window pictures: ""/"RX1" [55, 55, 60] picture=rx1_window value first | inverse: "RX1"/"OFF" [55, 55, 60] picture=rx1_window off overlay=off | knob: "RX1"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx1_window off overlay=mute
+Rx1Window partial: "RX1 Window"/"" [55, 55, 60] | inverse: "RX1 Window"/"OFF" [55, 55, 60] off | knob: "RX1 Window"/"" [55, 55, 60] frame=[255, 140, 0]
+Rx2Window live: "RX2 Window"/"" [55, 55, 60] | inverse: "RX2 Window"/"OFF" [55, 55, 60] off | knob: "RX2 Window"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2Window pictures: ""/"RX2" [55, 55, 60] picture=rx2_window value first | inverse: "RX2"/"OFF" [55, 55, 60] picture=rx2_window off overlay=off | knob: "RX2"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_window off overlay=mute
+Rx2Window partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx1Window live: "VRX1 Window"/"" [55, 55, 60] | inverse: "VRX1 Window"/"OFF" [55, 55, 60] off | knob: "VRX1 Window"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1Window pictures: ""/"VRX1" [55, 55, 60] picture=vrx1_window value first | inverse: "VRX1"/"OFF" [55, 55, 60] picture=vrx1_window off overlay=off | knob: "VRX1"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_window off overlay=mute
+Vrx1Window partial: "VRX1 Window"/"" [55, 55, 60] | inverse: "VRX1 Window"/"OFF" [55, 55, 60] off | knob: "VRX1 Window"/"" [55, 55, 60] frame=[255, 140, 0]
+Vrx2Window live: "VRX2 Window"/"" [55, 55, 60] | inverse: "VRX2 Window"/"OFF" [55, 55, 60] off | knob: "VRX2 Window"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2Window pictures: ""/"VRX2" [55, 55, 60] picture=vrx2_window value first | inverse: "VRX2"/"OFF" [55, 55, 60] picture=vrx2_window off overlay=off | knob: "VRX2"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_window off overlay=mute
+Vrx2Window partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio1Window live: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio1Window pictures: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio1Window partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Window live: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Window pictures: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio2Window partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+MicLevel live: "Mic Level"/"-1 dB" [30, 70, 140] bar=0.900 red=0.800 | knob: "Mic Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+MicLevel pictures: "Mic Level"/"-1 dB" [30, 70, 140] bar=0.900 red=0.800 picture=mic_level | knob: "Mic Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=mic_level off overlay=mute
+MicLevel partial: "Mic Level"/"-1 dB" [30, 70, 140] bar=0.900 red=0.800 | knob: "Mic Level"/"-1 dB" [30, 70, 140] bar=0.900 red=0.800 frame=[255, 140, 0]
+Rx1Level live: "RX1 Level"/"-20 dB" [30, 70, 140] bar=0.100 red=0.800 | knob: "RX1 Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx1Level pictures: "RX1 Level"/"-20 dB" [30, 70, 140] bar=0.100 red=0.800 picture=rx1_level | knob: "RX1 Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx1_level off overlay=mute
+Rx1Level partial: "RX1 Level"/"-20 dB" [30, 70, 140] bar=0.100 red=0.800 | knob: "RX1 Level"/"-20 dB" [30, 70, 140] bar=0.100 red=0.800 frame=[255, 140, 0]
+Rx2Level live: "RX2 Level"/"--" [30, 70, 140] | knob: "RX2 Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rx2Level pictures: "RX2 Level"/"--" [30, 70, 140] picture=rx2_level | knob: "RX2 Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rx2_level off overlay=mute
+Rx2Level partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx1Level live: "VRX1 Level"/"-10 dB" [30, 70, 140] bar=0.300 red=0.800 | knob: "VRX1 Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1Level pictures: "VRX1 Level"/"-10 dB" [30, 70, 140] bar=0.300 red=0.800 picture=vrx1_level | knob: "VRX1 Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_level off overlay=mute
+Vrx1Level partial: "VRX1 Level"/"-10 dB" [30, 70, 140] bar=0.300 red=0.800 | knob: "VRX1 Level"/"-10 dB" [30, 70, 140] bar=0.300 red=0.800 frame=[255, 140, 0]
+Vrx2Level live: "VRX2 Level"/"--" [30, 70, 140] | knob: "VRX2 Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2Level pictures: "VRX2 Level"/"--" [30, 70, 140] picture=vrx2_level | knob: "VRX2 Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_level off overlay=mute
+Vrx2Level partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio1Level live: "Radio1 Level"/"-6 dB" [30, 70, 140] bar=0.500 red=0.800 | knob: "Radio1 Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio1Level pictures: "Radio1 Level"/"-6 dB" [30, 70, 140] bar=0.500 red=0.800 picture=radio1_level | knob: "Radio1 Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio1_level off overlay=mute
+Radio1Level partial: "Radio1 Level"/"-6 dB" [30, 70, 140] bar=0.500 red=0.800 | knob: "Radio1 Level"/"-6 dB" [30, 70, 140] bar=0.500 red=0.800 frame=[255, 140, 0]
+Radio2Level live: "Radio2 Level"/"--" [30, 70, 140] | knob: "Radio2 Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Radio2Level pictures: "Radio2 Level"/"--" [30, 70, 140] picture=radio2_level | knob: "Radio2 Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=radio2_level off overlay=mute
+Radio2Level partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Record live: "Record"/"--" [55, 55, 60] | inverse: "Record"/"OFF" [55, 55, 60] off | knob: "Record"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Record pictures: "Record"/"--" [55, 55, 60] picture=record | inverse: "Record"/"OFF" [55, 55, 60] picture=record off overlay=off | knob: "Record"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=record off overlay=mute
+Record partial: "Record"/"--" [55, 55, 60] | inverse: "Record"/"OFF" [55, 55, 60] off | knob: "Record"/"--" [55, 55, 60] frame=[255, 140, 0]
+PlayRecording live: "Play"/"" [55, 55, 60] | inverse: "Play"/"OFF" [55, 55, 60] off | knob: "Play"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+PlayRecording pictures: "Play"/"" [55, 55, 60] picture=play_recording | inverse: "Play"/"OFF" [55, 55, 60] picture=play_recording off overlay=off | knob: "Play"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=play_recording off overlay=mute
+PlayRecording partial: "Play"/"" [55, 55, 60] | inverse: "Play"/"OFF" [55, 55, 60] off | knob: "Play"/"" [55, 55, 60] frame=[255, 140, 0]
+TunerSelect live: "a"/"ant 2" [30, 70, 140] | knob: "a"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+TunerSelect pictures: "a"/"ant 2" [30, 70, 140] picture=tuner_select | knob: "a"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=tuner_select off overlay=mute
+TunerSelect partial: "a"/"ant 2" [30, 70, 140] | knob: "a"/"ant 2" [30, 70, 140] frame=[255, 140, 0]
+Vrx1CopyVfo live: "VRX1 Copy VFO"/"14.100.000" [30, 70, 140] | knob: "VRX1 Copy VFO"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1CopyVfo pictures: "VRX1 Copy VFO"/"14.100.000" [30, 70, 140] picture=vrx1_copy_vfo | knob: "VRX1 Copy VFO"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_copy_vfo off overlay=mute
+Vrx1CopyVfo partial: "VRX1 Copy VFO"/"14.100.000" [30, 70, 140] | knob: "VRX1 Copy VFO"/"14.100.000" [30, 70, 140] frame=[255, 140, 0]
+Vrx1SpectrumZoom live: "VRX1 Spectrum Zoom"/"32x 12.0 kHz" [30, 70, 140] | knob: "VRX1 Spectrum Zoom"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1SpectrumZoom pictures: "VRX1 Spectrum Zoom"/"32x 12.0 kHz" [30, 70, 140] picture=vrx1_spectrum_zoom | knob: "VRX1 Spectrum Zoom"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_spectrum_zoom off overlay=mute
+Vrx1SpectrumZoom partial: "VRX1 Spectrum Zoom"/"32x 12.0 kHz" [30, 70, 140] | knob: "VRX1 Spectrum Zoom"/"32x 12.0 kHz" [30, 70, 140] frame=[255, 140, 0]
+Vrx1SpectrumRange live: "VRX1 Spectrum Range"/"70 dB" [30, 70, 140] | knob: "VRX1 Spectrum Range"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1SpectrumRange pictures: "VRX1 Spectrum Range"/"70 dB" [30, 70, 140] picture=vrx1_spectrum_range | knob: "VRX1 Spectrum Range"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_spectrum_range off overlay=mute
+Vrx1SpectrumRange partial: "VRX1 Spectrum Range"/"70 dB" [30, 70, 140] | knob: "VRX1 Spectrum Range"/"70 dB" [30, 70, 140] frame=[255, 140, 0]
+Vrx1RefLevel live: "VRX1 Ref Level"/"-20 dB" [30, 70, 140] | knob: "VRX1 Ref Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1RefLevel pictures: "VRX1 Ref Level"/"-20 dB" [30, 70, 140] picture=vrx1_ref_level | knob: "VRX1 Ref Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_ref_level off overlay=mute
+Vrx1RefLevel partial: "VRX1 Ref Level"/"-20 dB" [30, 70, 140] | knob: "VRX1 Ref Level"/"-20 dB" [30, 70, 140] frame=[255, 140, 0]
+Vrx1FilterWiden live: "VRX1 Filter Widen"/"3 kHz" [30, 70, 140] | knob: "VRX1 Filter Widen"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1FilterWiden pictures: "VRX1 Filter Widen"/"3 kHz" [30, 70, 140] picture=vrx1_filter_widen | knob: "VRX1 Filter Widen"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_filter_widen off overlay=mute
+Vrx1FilterWiden partial: "VRX1 Filter Widen"/"3 kHz" [30, 70, 140] | knob: "VRX1 Filter Widen"/"3 kHz" [30, 70, 140] frame=[255, 140, 0]
+Vrx1FilterNarrow live: "VRX1 Filter Narrow"/"3 kHz" [30, 70, 140] | knob: "VRX1 Filter Narrow"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1FilterNarrow pictures: "VRX1 Filter Narrow"/"3 kHz" [30, 70, 140] picture=vrx1_filter_narrow | knob: "VRX1 Filter Narrow"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_filter_narrow off overlay=mute
+Vrx1FilterNarrow partial: "VRX1 Filter Narrow"/"3 kHz" [30, 70, 140] | knob: "VRX1 Filter Narrow"/"3 kHz" [30, 70, 140] frame=[255, 140, 0]
+Vrx2CopyVfo live: "VRX2 Copy VFO"/"7.050.000" [30, 70, 140] | knob: "VRX2 Copy VFO"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2CopyVfo pictures: "VRX2 Copy VFO"/"7.050.000" [30, 70, 140] picture=vrx2_copy_vfo | knob: "VRX2 Copy VFO"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_copy_vfo off overlay=mute
+Vrx2CopyVfo partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx2SpectrumZoom live: "VRX2 Spectrum Zoom"/"16x 24.0 kHz" [30, 70, 140] | knob: "VRX2 Spectrum Zoom"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2SpectrumZoom pictures: "VRX2 Spectrum Zoom"/"16x 24.0 kHz" [30, 70, 140] picture=vrx2_spectrum_zoom | knob: "VRX2 Spectrum Zoom"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_spectrum_zoom off overlay=mute
+Vrx2SpectrumZoom partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx2SpectrumRange live: "VRX2 Spectrum Range"/"60 dB" [30, 70, 140] | knob: "VRX2 Spectrum Range"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2SpectrumRange pictures: "VRX2 Spectrum Range"/"60 dB" [30, 70, 140] picture=vrx2_spectrum_range | knob: "VRX2 Spectrum Range"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_spectrum_range off overlay=mute
+Vrx2SpectrumRange partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx2RefLevel live: "VRX2 Ref Level"/"-30 dB" [30, 70, 140] | knob: "VRX2 Ref Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2RefLevel pictures: "VRX2 Ref Level"/"-30 dB" [30, 70, 140] picture=vrx2_ref_level | knob: "VRX2 Ref Level"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_ref_level off overlay=mute
+Vrx2RefLevel partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx2FilterWiden live: "VRX2 Filter Widen"/"2.38 kHz" [30, 70, 140] | knob: "VRX2 Filter Widen"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2FilterWiden pictures: "VRX2 Filter Widen"/"2.38 kHz" [30, 70, 140] picture=vrx2_filter_widen | knob: "VRX2 Filter Widen"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_filter_widen off overlay=mute
+Vrx2FilterWiden partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx2FilterNarrow live: "VRX2 Filter Narrow"/"2.38 kHz" [30, 70, 140] | knob: "VRX2 Filter Narrow"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2FilterNarrow pictures: "VRX2 Filter Narrow"/"2.38 kHz" [30, 70, 140] picture=vrx2_filter_narrow | knob: "VRX2 Filter Narrow"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_filter_narrow off overlay=mute
+Vrx2FilterNarrow partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx1ModeLsb live: "VRX1 Mode LSB"/"" [30, 140, 60] | knob: "VRX1 Mode LSB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1ModeLsb pictures: "VRX1 Mode"/"LSB" [30, 140, 60] picture=vrx1_mode_lsb value first | knob: "VRX1 Mode LSB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_mode_lsb off overlay=mute
+Vrx1ModeLsb partial: "VRX1 Mode LSB"/"" [30, 140, 60] | knob: "VRX1 Mode LSB"/"" [30, 140, 60] frame=[255, 140, 0]
+Vrx1ModeUsb live: "VRX1 Mode USB"/"" [55, 55, 60] | inverse: "VRX1 Mode USB"/"OFF" [55, 55, 60] off | knob: "VRX1 Mode USB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1ModeUsb pictures: "VRX1 Mode"/"USB" [55, 55, 60] picture=vrx1_mode_usb value first | inverse: "VRX1 Mode USB"/"OFF" [55, 55, 60] picture=vrx1_mode_usb off overlay=off | knob: "VRX1 Mode USB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_mode_usb off overlay=mute
+Vrx1ModeUsb partial: "VRX1 Mode USB"/"" [55, 55, 60] | inverse: "VRX1 Mode USB"/"OFF" [55, 55, 60] off | knob: "VRX1 Mode USB"/"" [55, 55, 60] frame=[255, 140, 0]
+Vrx1ModeAm live: "VRX1 Mode AM"/"" [55, 55, 60] | inverse: "VRX1 Mode AM"/"OFF" [55, 55, 60] off | knob: "VRX1 Mode AM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1ModeAm pictures: "VRX1 Mode"/"AM" [55, 55, 60] picture=vrx1_mode_am value first | inverse: "VRX1 Mode AM"/"OFF" [55, 55, 60] picture=vrx1_mode_am off overlay=off | knob: "VRX1 Mode AM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_mode_am off overlay=mute
+Vrx1ModeAm partial: "VRX1 Mode AM"/"" [55, 55, 60] | inverse: "VRX1 Mode AM"/"OFF" [55, 55, 60] off | knob: "VRX1 Mode AM"/"" [55, 55, 60] frame=[255, 140, 0]
+Vrx1ModeFm live: "VRX1 Mode FM"/"" [55, 55, 60] | inverse: "VRX1 Mode FM"/"OFF" [55, 55, 60] off | knob: "VRX1 Mode FM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx1ModeFm pictures: "VRX1 Mode"/"FM" [55, 55, 60] picture=vrx1_mode_fm value first | inverse: "VRX1 Mode FM"/"OFF" [55, 55, 60] picture=vrx1_mode_fm off overlay=off | knob: "VRX1 Mode FM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx1_mode_fm off overlay=mute
+Vrx1ModeFm partial: "VRX1 Mode FM"/"" [55, 55, 60] | inverse: "VRX1 Mode FM"/"OFF" [55, 55, 60] off | knob: "VRX1 Mode FM"/"" [55, 55, 60] frame=[255, 140, 0]
+Vrx2ModeLsb live: "VRX2 Mode LSB"/"" [55, 55, 60] | inverse: "VRX2 Mode LSB"/"OFF" [55, 55, 60] off | knob: "VRX2 Mode LSB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2ModeLsb pictures: "VRX2 Mode"/"LSB" [55, 55, 60] picture=vrx2_mode_lsb value first | inverse: "VRX2 Mode LSB"/"OFF" [55, 55, 60] picture=vrx2_mode_lsb off overlay=off | knob: "VRX2 Mode LSB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_mode_lsb off overlay=mute
+Vrx2ModeLsb partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx2ModeUsb live: "VRX2 Mode USB"/"" [55, 55, 60] | inverse: "VRX2 Mode USB"/"OFF" [55, 55, 60] off | knob: "VRX2 Mode USB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2ModeUsb pictures: "VRX2 Mode"/"USB" [55, 55, 60] picture=vrx2_mode_usb value first | inverse: "VRX2 Mode USB"/"OFF" [55, 55, 60] picture=vrx2_mode_usb off overlay=off | knob: "VRX2 Mode USB"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_mode_usb off overlay=mute
+Vrx2ModeUsb partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx2ModeAm live: "VRX2 Mode AM"/"" [30, 140, 60] | knob: "VRX2 Mode AM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2ModeAm pictures: "VRX2 Mode"/"AM" [30, 140, 60] picture=vrx2_mode_am value first | knob: "VRX2 Mode AM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_mode_am off overlay=mute
+Vrx2ModeAm partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Vrx2ModeFm live: "VRX2 Mode FM"/"" [55, 55, 60] | inverse: "VRX2 Mode FM"/"OFF" [55, 55, 60] off | knob: "VRX2 Mode FM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Vrx2ModeFm pictures: "VRX2 Mode"/"FM" [55, 55, 60] picture=vrx2_mode_fm value first | inverse: "VRX2 Mode FM"/"OFF" [55, 55, 60] picture=vrx2_mode_fm off overlay=off | knob: "VRX2 Mode FM"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=vrx2_mode_fm off overlay=mute
+Vrx2ModeFm partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Rx1Meter live: ""/"" [0, 0, 0] meter=RX1:smeter "S9" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Rx1Meter pictures: ""/"" [0, 0, 0] meter=RX1:smeter "S9" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Rx1Meter partial: ""/"" [0, 0, 0] meter=RX1:smeter "S9" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Rx2Meter live: ""/"" [0, 0, 0] meter=RX2:smeter "S5" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Rx2Meter pictures: ""/"" [0, 0, 0] meter=RX2:smeter "S5" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Rx2Meter partial: "Not available"/"" [22, 22, 26] | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Vrx1Meter live: ""/"" [0, 0, 0] meter=VRX1:spectrum "Not available" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Vrx1Meter pictures: ""/"" [0, 0, 0] meter=VRX1:spectrum "Not available" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Vrx1Meter partial: ""/"" [0, 0, 0] meter=VRX1:spectrum "Not available" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Vrx2Meter live: ""/"" [0, 0, 0] meter=VRX2:spectrum "Not available" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Vrx2Meter pictures: ""/"" [0, 0, 0] meter=VRX2:spectrum "Not available" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Vrx2Meter partial: "Not available"/"" [22, 22, 26] | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Rf2kErrorReset live: "RF2K-S Reset"/"" [55, 55, 60] | inverse: "RF2K-S Reset"/"OFF" [55, 55, 60] off | knob: "RF2K-S Reset"/"MUTE" [55, 55, 60] frame=[255, 140, 0] off
+Rf2kErrorReset pictures: "Reset"/"" [55, 55, 60] picture=rf2k_error_reset | inverse: "Reset"/"OFF" [55, 55, 60] picture=rf2k_error_reset off overlay=off | knob: "Reset"/"MUTE" [55, 55, 60] frame=[255, 140, 0] picture=rf2k_error_reset off overlay=mute
+Rf2kErrorReset partial: "Not available"/"" [22, 22, 26] | knob: "Not available"/"" [22, 22, 26] frame=[255, 140, 0]
+Radio1Meter live: ""/"" [0, 0, 0] meter=Radio1:smeter "S9+6dB" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Radio1Meter pictures: ""/"" [0, 0, 0] meter=Radio1:smeter "S9+6dB" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Radio1Meter partial: ""/"" [0, 0, 0] meter=Radio1:smeter "S9+6dB" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Radio2Meter live: ""/"" [0, 0, 0] meter=Radio2:smeter "S5" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Radio2Meter pictures: ""/"" [0, 0, 0] meter=Radio2:smeter "S5" | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+Radio2Meter partial: "Not available"/"" [22, 22, 26] | knob: ""/"" [0, 0, 0] | dial: ""/"" [0, 0, 0] | turned: ""/"" [0, 0, 0]
+base: "SDR PTT"/"14.200.000" [55, 55, 60] | "Audio"/"" [70, 30, 110] | ""/"" [0, 0, 0] | "Both"/"" [55, 55, 60] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "SDR PTT"/"14.200.000" [55, 55, 60] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "menu"/"ON" [170, 80, 255]
+group on: "SDR PTT"/"14.200.000" [55, 55, 60] | "Audio"/"" [70, 30, 110] | ""/"" [0, 0, 0] | "Both"/"ON" [30, 140, 60] | "RX1 Volume"/"90%" [30, 70, 140] bar=0.900 frame=[255, 140, 0] | "RX2 Volume"/"80%" [30, 70, 140] bar=0.799 frame=[220, 40, 200] | "SDR PTT"/"14.200.000" [55, 55, 60] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "menu"/"ON" [170, 80, 255]
+layer on: ""/"" [0, 0, 0] | "Audio"/"ON" [170, 80, 255] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "RX1 Audio"/"" [30, 140, 60] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "menu"/"ON" [170, 80, 255]
+layer set up: "SDR PTT"/"14.200.000" [55, 55, 60] | "Audio"/"" [70, 30, 110] | ""/"" [0, 0, 0] | "Both"/"" [55, 55, 60] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "SDR PTT"/"14.200.000" [55, 55, 60] | ""/"" [0, 0, 0] | "Tools"/"SETUP" [0, 90, 90] | "menu"/"" [70, 30, 110]
+transmitting: "SDR PTT"/"14.200.000" [190, 30, 30] | "Audio"/"" [70, 30, 110] | ""/"" [0, 0, 0] | "Both"/"" [55, 55, 60] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "SDR PTT"/"42 W" [190, 30, 30] bar=0.420 | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "menu"/"ON" [170, 80, 255]
+swapped page: "SDR PTT"/"14.200.000" [55, 55, 60] | "Audio"/"" [70, 30, 110] | ""/"" [0, 0, 0] | "Both"/"" [55, 55, 60] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "SDR PTT"/"14.200.000" [55, 55, 60] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "side"/"ON" [170, 80, 255]
+transmitting, its radio gone: "SDR PTT"/"14.200.000" [190, 30, 30] | "Audio"/"" [70, 30, 110] | ""/"" [0, 0, 0] | "Both"/"" [55, 55, 60] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "SDR PTT"/"42 W" [190, 30, 30] bar=0.420 | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "menu"/"ON" [170, 80, 255]
+base with pictures: "SDR PTT"/"14.200.000" [55, 55, 60] picture=ptt | "Audio"/"" [70, 30, 110] picture=audio | ""/"" [0, 0, 0] | "Both"/"" [55, 55, 60] picture=both | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "SDR PTT"/"14.200.000" [55, 55, 60] picture=ptt | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "menu"/"ON" [170, 80, 255]
+group on with pictures: "SDR PTT"/"14.200.000" [55, 55, 60] picture=ptt | "Audio"/"" [70, 30, 110] picture=audio | ""/"" [0, 0, 0] | "Both"/"ON" [30, 140, 60] picture=both | "RX1 Volume"/"90%" [30, 70, 140] bar=0.900 frame=[255, 140, 0] picture=vfo_a_volume | "RX2 Volume"/"80%" [30, 70, 140] bar=0.799 frame=[220, 40, 200] picture=vfo_b_volume | "SDR PTT"/"14.200.000" [55, 55, 60] picture=ptt | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "menu"/"ON" [170, 80, 255]
+layer on with pictures: ""/"" [0, 0, 0] | "Audio"/"ON" [170, 80, 255] picture=audio | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "RX1 Audio"/"" [30, 140, 60] picture=rx1_audio | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "menu"/"ON" [170, 80, 255]
+layer set up with pictures: "SDR PTT"/"14.200.000" [55, 55, 60] picture=ptt | "Audio"/"" [70, 30, 110] picture=audio | ""/"" [0, 0, 0] | "Both"/"" [55, 55, 60] picture=both | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "SDR PTT"/"14.200.000" [55, 55, 60] picture=ptt | ""/"" [0, 0, 0] | "Tools"/"SETUP" [0, 90, 90] picture=tools | "menu"/"" [70, 30, 110]
+transmitting with pictures: "SDR PTT"/"14.200.000" [190, 30, 30] picture=ptt | "Audio"/"" [70, 30, 110] picture=audio | ""/"" [0, 0, 0] | "Both"/"" [55, 55, 60] picture=both | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "SDR PTT"/"42 W" [190, 30, 30] bar=0.420 | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "menu"/"ON" [170, 80, 255]
+swapped page with pictures: "SDR PTT"/"14.200.000" [55, 55, 60] picture=ptt | "Audio"/"" [70, 30, 110] picture=audio | ""/"" [0, 0, 0] | "Both"/"" [55, 55, 60] picture=both | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "SDR PTT"/"14.200.000" [55, 55, 60] picture=ptt | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "side"/"ON" [170, 80, 255]
+transmitting, its radio gone with pictures: "SDR PTT"/"14.200.000" [190, 30, 30] picture=ptt | "Audio"/"" [70, 30, 110] picture=audio | ""/"" [0, 0, 0] | "Both"/"" [55, 55, 60] picture=both | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "SDR PTT"/"42 W" [190, 30, 30] bar=0.420 | ""/"" [0, 0, 0] | ""/"" [0, 0, 0] | "menu"/"ON" [170, 80, 255]
+antenna in use by the other port: "In use"/"A: a3" [95, 25, 25] | "In use"/"B: b2" [95, 25, 25]

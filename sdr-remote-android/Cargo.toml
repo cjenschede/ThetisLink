@@ -14,7 +14,10 @@ path = "src/bin/uniffi-bindgen.rs"
 
 [dependencies]
 sdr-remote-core = { path = "../sdr-remote-core" }
-sdr-remote-logic = { path = "../sdr-remote-logic" }
+# With the module threads of the panels and the font of their screens (`panels`).
+sdr-remote-logic = { path = "../sdr-remote-logic", features = ["render"] }
+sdr-remote-surface = { path = "../sdr-remote-surface" }
+ab_glyph = "0.2"
 sdr-remote-relay = { path = "../sdr-remote-relay" }
 # The chat, without its egui window: Android holds the same model and draws it
 # with Compose, so the rules of the conversation cannot drift between the two.
@@ -29,6 +32,13 @@ uniffi = { version = "0.28", features = ["cli"] }
 oboe = { version = "0.6", features = ["java-interface"] }
 chrono = "0.4"
 android_logger = "0.14"
+
+[dev-dependencies]
+# Modules open without a device in the panels' tests (`PanelDevices::open_written_for_test`).
+sdr-remote-logic = { path = "../sdr-remote-logic", features = ["render", "testing"] }
+# Making the pictures of the icon folder in the panels' tests; the crate is in the library already
+# (`sdr-remote-surface`, feature "render").
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [build-dependencies]
 uniffi = { version = "0.28", features = ["build"] }

@@ -4,6 +4,7 @@
 //! Extracted from ui/mod.rs (pure relocation, no behaviour change).
 
 use egui::{Color32, RichText};
+use sdr_remote_surface::RadioFunction;
 use super::*;
 
 /// A window that can be snapped onto the screen by the "Arrange windows" matrix.
@@ -72,6 +73,19 @@ pub(crate) type LayoutMemory = sdr_remote_layout::LayoutMemory<SnapWindow>;
 pub(crate) use sdr_remote_layout::{SnapTarget, LAYOUT_MEM_SLOTS};
 pub(crate) use sdr_remote_layout::{layout_grids_from_config, layout_grids_to_config};
 
+/// The window a window key opens and closes.
+pub(super) fn window_of(f: RadioFunction) -> Option<SnapWindow> {
+    match f {
+        RadioFunction::Rx1Window => Some(SnapWindow::Rx1),
+        RadioFunction::Rx2Window => Some(SnapWindow::Rx2),
+        RadioFunction::Vrx1Window => Some(SnapWindow::Vrx1),
+        RadioFunction::Vrx2Window => Some(SnapWindow::Vrx2),
+        RadioFunction::Radio1Window => Some(SnapWindow::Yaesu1),
+        RadioFunction::Radio2Window => Some(SnapWindow::Yaesu2),
+        _ => None,
+    }
+}
+
 impl SdrRemoteApp {
     /// Is this window AVAILABLE to arrange (server configuration), regardless of
     /// whether it is currently open/active? Same gates as the toolbar: RX/VRX
@@ -80,12 +94,12 @@ impl SdrRemoteApp {
     fn snap_is_available(&self, w: SnapWindow) -> bool {
         match w {
             SnapWindow::Main => true,
-            SnapWindow::Rx1 => self.thetis_configured,
-            SnapWindow::Rx2 => self.thetis_configured && self.rx2_present,
-            SnapWindow::Vrx1 => self.thetis_configured,
-            SnapWindow::Vrx2 => self.thetis_configured && self.rx2_present,
-            SnapWindow::Yaesu1 => self.yaesu_connected,
-            SnapWindow::Yaesu2 => self.yaesu2_connected,
+            SnapWindow::Rx1 => self.equipment_present(sdr_remote_surface::Equipment::Sdr),
+            SnapWindow::Rx2 => self.equipment_present(sdr_remote_surface::Equipment::Rx2),
+            SnapWindow::Vrx1 => self.equipment_present(sdr_remote_surface::Equipment::Vrx1),
+            SnapWindow::Vrx2 => self.equipment_present(sdr_remote_surface::Equipment::Vrx2),
+            SnapWindow::Yaesu1 => self.equipment_present(sdr_remote_surface::Equipment::Radio1),
+            SnapWindow::Yaesu2 => self.equipment_present(sdr_remote_surface::Equipment::Radio2),
         }
     }
 
@@ -97,17 +111,13 @@ impl SdrRemoteApp {
         match w {
             SnapWindow::Main => {} // always open
             SnapWindow::Rx1 => {
-                if !self.spectrum_enabled {
-                    self.spectrum_enabled = true;
-                    let _ = self.cmd_tx.send(Command::EnableSpectrum(true));
-                }
+                self.spectrum_enabled = true;
                 self.spectrum_popout = true;
                 self.spectrum_popout_init_applied = false;
             }
             SnapWindow::Rx2 => {
                 if !self.rx2_spectrum_enabled {
                     self.rx2_spectrum_enabled = true;
-                    let _ = self.cmd_tx.send(Command::EnableRx2Spectrum(true));
                     self.rx2_last_sent_zoom = 0.0;
                     self.rx2_last_sent_pan = 0.0;
                     self.rx2_zoom_pan_changed_at = Some(Instant::now());
@@ -133,9 +143,68 @@ impl SdrRemoteApp {
         }
     }
 
+    /// Whether the window of a window key is open; `None` for another function.
+    pub(super) fn window_open(&self, f: RadioFunction) -> Option<bool> {
+        Some(match window_of(f)? {
+            SnapWindow::Main => true,
+            SnapWindow::Rx1 => self.spectrum_popout && self.spectrum_enabled && self.can_rx1(),
+            SnapWindow::Rx2 => self.rx2_spectrum_enabled && self.can_rx2(),
+            SnapWindow::Vrx1 => self.vrx1_high_res_spectrum && self.can_vrx(),
+            SnapWindow::Vrx2 => self.vrx2_high_res_spectrum && self.can_vrx(),
+            SnapWindow::Yaesu1 => self.yaesu_window_drawn(0),
+            SnapWindow::Yaesu2 => self.yaesu_window_drawn(1),
+        })
+    }
+
+    /// Whether a Yaesu's own window is drawn this frame: open, and its radio there. What reads that
+    /// window (its space bar and mouse) asks here too: a window read but not drawn is made by egui
+    /// as an empty one, and a pop-out drawn after the read shows it for a moment, every frame.
+    pub(super) fn yaesu_window_drawn(&self, slot: usize) -> bool {
+        (if slot == 0 { self.yaesu_popout } else { self.yaesu2_popout }) && self.yaesu_window_there(slot)
+    }
+
+    /// Whether the window of a window key can be opened or closed now, as with its button on the
+    /// main screen; `None` for another function.
+    pub(super) fn window_usable(&self, f: RadioFunction) -> Option<bool> {
+        let w = window_of(f)?;
+        Some(match w {
+            SnapWindow::Yaesu1 => self.yaesu_window_there(0),
+            SnapWindow::Yaesu2 => self.yaesu_window_there(1),
+            _ => self.snap_is_available(w),
+        })
+    }
+
+    /// Whether a Yaesu's window has a radio to show, also before the server said so, and while
+    /// its USB went during our transmission.
+    pub(super) fn yaesu_window_there(&self, slot: usize) -> bool {
+        (if slot == 0 { self.yaesu_present_last } else { self.yaesu2_present_last }) || self.usb_lost_showing(slot)
+    }
+
+    /// Opens the window of a window key as the arranger does, or closes it as its own close button.
+    pub(super) fn toggle_window(&mut self, f: RadioFunction) {
+        let (Some(w), Some(open)) = (window_of(f), self.window_open(f)) else { return };
+        if self.window_usable(f) != Some(true) {
+            return;
+        }
+        log::info!("Window {} {} on a control", w.label(), if open { "closed" } else { "opened" });
+        match w {
+            _ if !open => {
+                self.snap_open(w);
+                self.save_full_config();
+            }
+            SnapWindow::Main => {}
+            SnapWindow::Rx1 => self.close_rx1_popout(),
+            SnapWindow::Rx2 => self.close_rx2_popout(),
+            SnapWindow::Vrx1 => self.close_vrx_popout(VrxChannel::Vrx1),
+            SnapWindow::Vrx2 => self.close_vrx_popout(VrxChannel::Vrx2),
+            SnapWindow::Yaesu1 => self.close_yaesu1_popout(),
+            SnapWindow::Yaesu2 => self.close_yaesu2_popout(),
+        }
+    }
+
     /// The viewport a pop-out is drawn in, so an ALREADY OPEN one can be moved
     /// with an explicit command. See `snap_move_now`.
-    fn snap_viewport_id(w: SnapWindow) -> Option<egui::ViewportId> {
+    pub(super) fn snap_viewport_id(w: SnapWindow) -> Option<egui::ViewportId> {
         let name = match w {
             SnapWindow::Main => return None, // root viewport, moved by the caller
             SnapWindow::Rx1 => "spectrum_popout",
@@ -157,14 +226,15 @@ impl SdrRemoteApp {
     /// already has it on record, and nothing happens. That is exactly the case when
     /// recalling a STORED arrangement: the values match what egui last saw, so the
     /// builder path is silent. A command carries no comparison and always lands.
-    fn snap_move_now(&self, ctx: &egui::Context, w: SnapWindow, pos: egui::Pos2, size: egui::Vec2) {
-        if !self.snap_is_open(w) { return; } // not open yet: the builder does it
+    ///
+    /// The command waits for the window to be drawn, this frame or the next, and is told it from
+    /// inside it (`show_popout`): a command to a window that is not drawn would make an empty one.
+    /// One not drawn as itself (RX2 in the joined window) gets none; the builder places it when it
+    /// is.
+    fn snap_move_now(&mut self, w: SnapWindow, pos: egui::Pos2, size: egui::Vec2) {
         let Some(id) = Self::snap_viewport_id(w) else { return };
-        let z = ctx.zoom_factor().max(0.01);
-        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::OuterPosition(
-            egui::pos2(pos.x / z, pos.y / z)));
-        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::InnerSize(
-            egui::vec2(size.x / z, size.y / z)));
+        self.popout_moves.retain(|m| m.0 != id);
+        self.popout_moves.push((id, pos, size, 0));
     }
 
     /// Set position+size of a window and reset init_applied so
@@ -226,7 +296,7 @@ impl SdrRemoteApp {
     /// Put the windows back where a stored arrangement had them. Windows that the
     /// server configuration no longer offers (e.g. Yaesu 2 unplugged) are skipped
     /// rather than force-opened.
-    fn recall_layout(&mut self, ctx: &egui::Context, idx: usize) {
+    pub(super) fn recall_layout(&mut self, ctx: &egui::Context, idx: usize) {
         let Some(mem) = self.layout_memories.get(idx).cloned() else { return };
         if mem.is_empty() { return; }
         let mut n = 0usize;
@@ -259,7 +329,7 @@ impl SdrRemoteApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
                     egui::vec2(size.x / z, size.y / z)));
             } else {
-                self.snap_move_now(ctx, w, pos, size);
+                self.snap_move_now(w, pos, size);
                 self.snap_set_geometry(w, pos, size);
             }
             n += 1;
@@ -346,7 +416,7 @@ impl SdrRemoteApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x / z, y / z)));
                     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(iw / z, ih / z)));
                 } else {
-                    self.snap_move_now(ctx, w, egui::pos2(x, y), egui::vec2(iw, ih));
+                    self.snap_move_now(w, egui::pos2(x, y), egui::vec2(iw, ih));
                     self.snap_set_geometry(w, egui::pos2(x, y), egui::vec2(iw, ih));
                 }
                 placed_total += 1;
@@ -363,7 +433,7 @@ impl SdrRemoteApp {
     /// Called every frame; does nothing while the queue is empty, which is almost
     /// always. An entry is dropped once carried out, so a window is placed once and
     /// stays wherever the operator puts it afterwards.
-    pub(super) fn apply_pending_layout(&mut self, ctx: &egui::Context) {
+    pub(super) fn apply_pending_layout(&mut self) {
         if self.layout_pending.is_empty() { return; }
         let ready: Vec<_> = self.layout_pending.iter().copied()
             .filter(|(w, _, _)| self.snap_is_available(*w))
@@ -372,9 +442,10 @@ impl SdrRemoteApp {
         for (w, pos, size) in ready {
             self.layout_pending.retain(|(pw, _, _)| *pw != w);
             self.snap_open(w);
-            self.snap_move_now(ctx, w, pos, size);
+            self.snap_move_now(w, pos, size);
             self.snap_set_geometry(w, pos, size);
-            log::info!("Queued arrangement: {:?} appeared; placed at {:.0},{:.0} {:.0}x{:.0}",
+            // Whether its own window takes the move is known when it is drawn (`show_popout` says so).
+            log::info!("Queued arrangement: {:?} appeared; its place is {:.0},{:.0} {:.0}x{:.0}",
                        w, pos.x, pos.y, size.x, size.y);
         }
         self.save_full_config();

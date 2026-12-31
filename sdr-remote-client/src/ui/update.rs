@@ -38,9 +38,9 @@ impl SdrRemoteApp {
     }
 
     fn sync_midi_leds(&mut self) {
-        use crate::midi::MidiAction;
+        use sdr_remote_surface::RadioFunction;
         let want = [self.ptt, self.yaesu_ptt_last_sent[0], self.yaesu_ptt_last_sent[1]];
-        let actions = [MidiAction::Ptt, MidiAction::YaesuPtt, MidiAction::Radio2Ptt];
+        let actions = [RadioFunction::Ptt, RadioFunction::YaesuPtt, RadioFunction::Radio2Ptt];
         for i in 0..3 {
             if self.led_sent[i] != want[i] {
                 self.led_sent[i] = want[i];
@@ -77,12 +77,13 @@ impl SdrRemoteApp {
         // Same line as the Yaesu slots below: one per transition, with what
         // caused it.
         log::info!(
-            "PTT thetis -> {} (mouse={} space={} midi={} bluetooth={} wait={} want={} blocked_own={} other_tx={} multi_tx={} mic_missing={})",
+            "PTT thetis -> {} (mouse={} space={} midi={} bluetooth={} surface={} wait={} want={} blocked_own={} other_tx={} multi_tx={} mic_missing={})",
             if new_ptt { "ON" } else { "OFF" },
             self.thetis_latches.mouse,
             self.thetis_latches.space,
             self.thetis_latches.midi,
             self.thetis_latches.bluetooth,
+            self.thetis_latches.surface,
             self.thetis_latches.needs_new_press,
             self.thetis_want,
             self.ptt_blocked_by_own,
@@ -95,18 +96,44 @@ impl SdrRemoteApp {
         // Auto-switch TX profile for current mic before PTT on
         if new_ptt {
             let mic = if self.selected_input.is_empty() { "(Default)" } else { &self.selected_input };
-            if let Some(profile_name) = self.mic_profile_map.get(mic).or_else(|| self.mic_profile_map.get("(Default)")) {
-                if let Some((idx, _)) = self.tx_profiles.iter().find(|(_, n)| n == profile_name) {
-                    if *idx != self.tx_profile {
-                        let _ = self.cmd_tx.send(Command::SetControl(sdr_remote_core::protocol::ControlId::TxProfile, *idx as u16));
-                        self.tx_profile = *idx;
-                    }
+            use sdr_remote_logic::tx_profile_choice::MicProfile;
+            match self.mic_profile() {
+                // Sent at every PTT, as the app does: the number the server
+                // reports is 0 until it knows the active name, and the
+                // profile may have changed under it (build 20).
+                MicProfile::Found(idx) => {
+                    self.tx_profile_missing_said = None;
+                    let _ = self.cmd_tx.send(Command::SetControl(sdr_remote_core::protocol::ControlId::TxProfile, idx as u16));
+                    self.tx_profile = idx;
                 }
+                // None of this microphone's names is in the radio software's
+                // list: said, not silently left as it was (the screen says it too).
+                MicProfile::Missing(names) => {
+                    if self.tx_profile_missing_said.as_ref() != Some(&names) {
+                        log::warn!(
+                            "TX profile for microphone '{}': none of '{}' is among the radio software's profiles; the TX profile stays as it is",
+                            mic,
+                            names.join("', '")
+                        );
+                    }
+                    self.tx_profile_missing_said = Some(names);
+                }
+                MicProfile::NoMapping | MicProfile::NoList => self.tx_profile_missing_said = None,
             }
         }
-        self.apply_ptt_spike_protection(false, new_ptt);
+        if new_ptt {
+            self.send_mic_gate_delay(false);
+        }
         let _ = self.cmd_tx.send(Command::SetPtt(new_ptt));
         self.ptt = new_ptt;
+    }
+
+    /// The TX profile of the chosen microphone against the radio software's
+    /// list in this connection (`tx_profile_choice`).
+    pub(super) fn mic_profile(&self) -> sdr_remote_logic::tx_profile_choice::MicProfile {
+        let mic = if self.selected_input.is_empty() { "(Default)" } else { &self.selected_input };
+        let names = self.mic_profile_map.get(mic).or_else(|| self.mic_profile_map.get("(Default)")).map(Vec::as_slice).unwrap_or(&[]);
+        sdr_remote_logic::tx_profile_choice::profile_for(names, &self.server_tx_profile_names)
     }
 
     /// Whether Thetis's mode may not be changed now: while our own
@@ -117,7 +144,137 @@ impl SdrRemoteApp {
         self.ptt || self.tx_window_open || self.other_tx
     }
 
-    fn drive_ptt(&mut self) {
+    /// Whether a screen is there that has none of the controls (the wizard): a key of a panel or of
+    /// MIDI then only lets go (`panel_ptt::only_lets_go`).
+    pub(super) fn screen_without_controls(&self) -> bool {
+        self.wizard_state.is_some()
+    }
+
+    /// The PTT of a frame, also of the one in which the wizard opens: that has no screen for it any
+    /// more. `held` is whether the space bar or the mouse button is down, in any window.
+    ///
+    /// Under the wizard, and after it until those two are up (`ScreenWithoutPtt`), no PTT is on:
+    /// what was on goes off and no key, button or pedal puts one on. The decision of the PTT runs as
+    /// always, so the transmitter and the speaker's mute hear of it. A TUNE started here stops too,
+    /// and the Morse key is up.
+    pub(super) fn frame_ptt_with(&mut self, held: bool, now: Instant) {
+        let screen = self.screen_without_controls();
+        let was = self.ptt_kept_off.on();
+        let off = self.ptt_kept_off.keeps_off(screen, held, now);
+        if off != was {
+            log::info!("PTT {}", if off { "off and kept off: a screen without it opened" } else { "free again: the space bar and the mouse button are up" });
+        }
+        self.paddle.set_off(off);
+        if screen {
+            self.stop_own_tune(now);
+            self.end_adding_turn("a screen without controls opened");
+        }
+        // The TUNE button follows Thetis (2.13.3 build 1), not its own last
+        // press: after a link that dropped, or with a second client, it showed
+        // TUNE off over a carrier that was on. A second after a press of our
+        // own, so the button does not flick back before the server heard it.
+        // The rule, the PA bypass and the PA after a TUNE that ended
+        // elsewhere: `sdr_remote_logic::tune_button`. After the stop above, so
+        // a start that ripens in the frame a wizard opens never goes out.
+        self.tick_thetis_tune(now);
+        if off {
+            for target in 0u8..3 {
+                *self.tx_latches(target).0 = Default::default();
+            }
+        }
+        self.drive_ptt();
+    }
+
+    /// Each Yaesu's own window, where it is drawn (`yaesu_window_drawn`).
+    pub(super) fn render_yaesu_popouts(&mut self, ctx: &egui::Context) {
+        // Once the window is closed (via X, win-chip or enable-off): reset
+        // init_applied so on reopen it re-applies the saved position/size
+        // (otherwise egui opens at the last session spot).
+        // Reset init when the window is NOT shown - either closed (want off) OR the
+        // radio is gone (presence off). Without the presence term the flag stayed true
+        // through a disconnect (want preserved), so on reconnect apply_popout_geometry
+        // skipped the saved pos/size and the window reopened at the default spot.
+        if !self.yaesu_window_drawn(0) { self.yaesu_popout_init_applied = false; }
+        // Yaesu popout window. Gated on optimistic PRESENCE (yaesu_present_last) + want
+        // (yaesu_popout) - present_last, not yaesu_connected, so the window is optimistic
+        // pre-connect like the chips/RX/VRX; the server prunes present_last on connect.
+        // exactly like the main-screen chip that opens/closes it. The audio-enable flag
+        // (yaesu_enabled) is the mute toggle and is SEPARATE from the window (audio off,
+        // window open is valid) - it must NOT gate the window: keeping it in the gate left
+        // the pop-out hanging when the radio disappeared (presence false) while audio was
+        // still enabled, with no main-screen chip left to close it. Yaesu is not a spectrum
+        // source (model B), so the open flag + presence gate stay here; the shared
+        // show_popout helper owns only the geometry/focus/close/save lifecycle.
+        // Absent is not always a reason to take the window away. While this
+        // client is the one keying the radio, removing it takes away the only
+        // place that could say the cable is gone - and the radio is still
+        // transmitting a carrier at that moment (see usb_lost).
+        if self.yaesu_window_drawn(0) {
+            self.render_yaesu1_popout(ctx);
+        }
+
+        // Slot-1 (FTX-1) own popout window - separate from the 991A window, routed
+        // to slot 1. Same presence-gated model as slot 0.
+        if !self.yaesu_window_drawn(1) { self.yaesu2_popout_init_applied = false; }
+        if self.yaesu_window_drawn(1) {
+            self.render_yaesu2_popout(ctx);
+        }
+    }
+
+    /// The radios' own windows whose space bar and mouse the PTT reads: those drawn this frame (a
+    /// radio's window reads them itself). Under the wizard none is drawn.
+    pub(super) fn ptt_windows(&self) -> Vec<egui::ViewportId> {
+        use super::arranger::SnapWindow;
+        [SnapWindow::Yaesu1, SnapWindow::Yaesu2]
+            .into_iter()
+            .filter_map(Self::snap_viewport_id)
+            .filter(|id| self.popouts_drawn.contains(id))
+            .collect()
+    }
+
+    /// Whether RX1's and RX2's own windows are shown: RX1's when it is a pop-out, wanted and there
+    /// (`can_rx1`, so a Yaesu-only setup has no empty RX1 window), RX2's when it is wanted.
+    pub(super) fn rx_popouts_shown(&self) -> (bool, bool) {
+        (self.spectrum_popout && self.spectrum_enabled && self.can_rx1(), self.rx2_popout && self.rx2_spectrum_enabled)
+    }
+
+    /// Whether RX1 and RX2 are drawn in one window: both shown, and joined chosen.
+    pub(super) fn rx_popouts_joined(&self) -> bool {
+        let (rx1, rx2) = self.rx_popouts_shown();
+        rx1 && rx2 && self.popout_joined
+    }
+
+    /// The start of a frame for the pop-outs: none is drawn yet, and a move the arranger made waits
+    /// one frame more for its window, no longer.
+    pub(super) fn begin_popout_frame(&mut self) {
+        self.popouts_drawn.clear();
+        self.popout_moves.retain_mut(|m| {
+            m.3 += 1;
+            m.3 < 2
+        });
+    }
+
+    /// The radios' own windows, then the PTT of the frame: after them, so the mouse and space bar
+    /// latches they set are this frame's and it reads the windows drawn. One decision per radio,
+    /// whether those windows are open or not. Whether the space bar or the mouse button is down.
+    pub(super) fn radio_windows_and_ptt(&mut self, ctx: &egui::Context) -> bool {
+        self.render_yaesu_popouts(ctx);
+        self.frame_ptt(ctx)
+    }
+
+    /// The PTT of a frame; whether the space bar or the mouse button is down, in the main window or
+    /// a radio's window drawn.
+    pub(super) fn frame_ptt(&mut self, ctx: &egui::Context) -> bool {
+        let windows = self.ptt_windows();
+        let held = super::helpers::ptt_source_held(ctx, &windows);
+        self.frame_ptt_with(held, Instant::now());
+        if self.ptt_kept_off.on() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+        held
+    }
+
+    pub(super) fn drive_ptt(&mut self) {
         // Work out both slots first, and only then send.
         //
         // Without multi-TX only one may transmit: they share one encoding path, so the
@@ -189,7 +346,6 @@ impl SdrRemoteApp {
             // the rule at PttIntent::want_tx.
             self.thetis_latches = self.thetis_latches.released();
         }
-        self.apply_thetis_ptt(arb.granted[0]);
         // See the Thetis branch above: refused is refused. Without this a press sat
         // waiting and fired at the moment the operator thought he was done.
         for slot in 0usize..2 {
@@ -199,46 +355,64 @@ impl SdrRemoteApp {
             }
         }
 
-        for slot in 0usize..2 {
-            if wil[slot] == self.yaesu_ptt_last_sent[slot] {
-                continue;
+        // What goes off goes before what goes on: from one transmitter to another in one frame
+        // the first is asked to stop before the next is asked to start (its roger beep it still
+        // finishes). The mute is decided once for all three, before either.
+        self.mute_playback_while(arb.granted.contains(&true));
+        for on in [false, true] {
+            if arb.granted[0] == on {
+                self.apply_thetis_ptt(on);
             }
-            let want = wil[slot];
-            // One line per transition, never per frame. Enough to read back
-            // afterwards which control caused it and what the arbitration
-            // decided - behaviour was once seen that could not be
-            // reproduced, and a story is not evidence (2026-09-04).
-            let l = self.yaesu_latches[slot];
-            log::info!(
-                "PTT yaesu{} -> {} (mouse={} space={} midi={} bluetooth={} wait={} blocked_own={} held_by_other={} multi_tx={} mic_missing={})",
-                slot + 1,
-                if want { "ON" } else { "OFF" },
-                l.mouse,
-                l.space,
-                l.midi,
-                l.bluetooth,
-                l.needs_new_press,
-                self.yaesu_blocked_by_own[slot],
-                if slot == 0 { self.yaesu_held_by_other } else { self.yaesu2_held_by_other },
-                self.multi_tx,
-                self.mic_missing.is_some(),
-            );
-            // A slot that loses does not keep its latches: otherwise it fires as
-            // soon as the other one lets go. AFTER the line above, so the log
-            // says which control was down rather than what it looks like once
-            // they have been cleared - it said space=false on every OFF, which
-            // is true of the moment it was written and useless.
-            if !want {
-                self.yaesu_latches[slot] = self.yaesu_latches[slot].released();
+            for slot in 0usize..2 {
+                if wil[slot] == on {
+                    self.apply_yaesu_ptt(slot, on);
+                }
             }
-            self.yaesu_ptt_last_sent[slot] = want;
-            self.apply_ptt_spike_protection(true, want);
-            let _ = self.cmd_tx.send(if slot == 0 {
-                Command::SetYaesuPtt(want)
-            } else {
-                Command::SetYaesu2Ptt(want)
-            });
         }
+    }
+
+    /// The decided PTT of a radio, when it changed.
+    fn apply_yaesu_ptt(&mut self, slot: usize, want: bool) {
+        if want == self.yaesu_ptt_last_sent[slot] {
+            return;
+        }
+        // One line per transition, never per frame. Enough to read back
+        // afterwards which control caused it and what the arbitration
+        // decided - behaviour was once seen that could not be
+        // reproduced, and a story is not evidence (2026-09-04).
+        let l = self.yaesu_latches[slot];
+        log::info!(
+            "PTT yaesu{} -> {} (mouse={} space={} midi={} bluetooth={} surface={} wait={} blocked_own={} held_by_other={} multi_tx={} mic_missing={})",
+            slot + 1,
+            if want { "ON" } else { "OFF" },
+            l.mouse,
+            l.space,
+            l.midi,
+            l.bluetooth,
+            l.surface,
+            l.needs_new_press,
+            self.yaesu_blocked_by_own[slot],
+            if slot == 0 { self.yaesu_held_by_other } else { self.yaesu2_held_by_other },
+            self.multi_tx,
+            self.mic_missing.is_some(),
+        );
+        // A slot that loses does not keep its latches: otherwise it fires as
+        // soon as the other one lets go. AFTER the line above, so the log
+        // says which control was down rather than what it looks like once
+        // they have been cleared - it said space=false on every OFF, which
+        // is true of the moment it was written and useless.
+        if !want {
+            self.yaesu_latches[slot] = self.yaesu_latches[slot].released();
+        }
+        self.yaesu_ptt_last_sent[slot] = want;
+        if want {
+            self.send_mic_gate_delay(true);
+        }
+        let _ = self.cmd_tx.send(if slot == 0 {
+            Command::SetYaesuPtt(want)
+        } else {
+            Command::SetYaesu2Ptt(want)
+        });
     }
 }
 
@@ -253,9 +427,17 @@ impl eframe::App for SdrRemoteApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.ui_frame(ctx);
+    }
+}
+
+impl SdrRemoteApp {
+    /// One frame of the client: everything `update` does, so a test runs the frame as it is.
+    pub(super) fn ui_frame(&mut self, ctx: &egui::Context) {
         // Bump UI frame id - stamps all UiEvents with a monotonic frame id for
         // timeline correlation.
         controls::begin_frame();
+        self.begin_popout_frame();
 
         // The transmit spectrum's tap copies only while a spectrum was drawn
         // lately; one more frame after that window, so a shut window stops it.
@@ -302,8 +484,15 @@ impl eframe::App for SdrRemoteApp {
                 && sdr_remote_chat::ChatPanel::window_looked_at(ctx, egui::ViewportId::from_hash_of(super::popouts::CHAT_VIEWPORT));
             self.chat.tick(&relay_url, ticket.as_deref(), self.chat_open, looked_at);
         }
+        // Not drawn, each takes its saved place and size again when it opens, as the other windows
+        // do: closed by its close button or by the button on the tab alike.
+        if !self.chat_open { self.chat_popout_init_applied = false; }
         if self.chat_open {
             self.render_chat_popout(ctx);
+        }
+        if !self.surface_window_open { self.surface_window_init_applied = false; }
+        if self.surface_window_open {
+            self.render_surface_window(ctx);
         }
         // An answer folded away is written down straight away. Only when it
         // changed, so this costs nothing on an ordinary frame.
@@ -318,6 +507,9 @@ impl eframe::App for SdrRemoteApp {
 
         self.sync_state();
         self.process_midi_events();
+        self.process_surface_events(ctx);
+        self.sync_rx1_spectrum_ask();
+        self.sync_rx2_spectrum_ask();
         self.process_ble_events();
         self.process_paddle_events();
 
@@ -326,6 +518,7 @@ impl eframe::App for SdrRemoteApp {
         // rest of update() - none of the regular UI panes are valid
         // until the wizard exits.
         if self.wizard_state.is_some() {
+            self.frame_ptt(ctx);
             let lang = sdr_remote_logic::i18n::Lang::from_code(&self.ui_language);
             let outcome = egui::CentralPanel::default()
                 .show(ctx, |ui| {
@@ -419,7 +612,7 @@ impl eframe::App for SdrRemoteApp {
         }
 
         // Finish a recall that had to wait for a window to exist.
-        self.apply_pending_layout(ctx);
+        self.apply_pending_layout();
 
         // UI scale. Two directions, on purpose:
         //  - our setting -> egui, so a stored choice applies on startup and on change;
@@ -505,6 +698,8 @@ impl eframe::App for SdrRemoteApp {
                 let face = sdr_remote_logic::ptt_button::ptt_face(sdr_remote_logic::ptt_button::PttFaceInputs {
                     unavailable: !self.thetis_configured,
                     rx_only: current_pos_rx_only,
+                    // Its carrier tunes a StockCorner (`tune_ptt`, 0 is Thetis).
+                    tune: self.tune_ptt == Some(0),
                     // Keying CW, and the server confirms the transmitter is on.
                     // Not while the microphone is asking: the button is locked
                     // under the CW sign, and a toggled microphone PTT has to stay
@@ -615,27 +810,9 @@ impl eframe::App for SdrRemoteApp {
                 // IDLE->DONE_OK without TUNING) left the client comparing against
                 // the wrong tuner's freq. Drop the client-side gate and trust the
                 // server state directly.
-                if self.tuner_can_tune && self.tuner_connected {
-                    let (tune_color, tune_text) = match self.tuner_state {
-                        1 => (Color32::from_rgb(60, 120, 220), rust_i18n::t!("main_tune_tuning").to_string()),  // Tuning = blue
-                        2 => (Color32::from_rgb(50, 180, 50), rust_i18n::t!("main_tune_ok").to_string()),  // Done OK = green
-                        3 | 4 => (Color32::from_rgb(220, 160, 40), rust_i18n::t!("main_tune_failed").to_string()),  // Timeout/Aborted = orange
-                        _ => (Color32::from_rgb(80, 80, 80), rust_i18n::t!("main_tune").to_string()),  // Idle = grey
-                    };
-
-                    let tune_btn = egui::Button::new(
-                        RichText::new(tune_text).size(16.0).color(Color32::WHITE),
-                    )
-                    .fill(tune_color)
-                    .min_size(Vec2::new(70.0, 36.0));
-
-                    if ui.add(tune_btn).clicked() {
-                        if self.tuner_state == 1 {
-                            let _ = self.cmd_tx.send(Command::TunerAbort);
-                        } else {
-                            let _ = self.cmd_tx.send(Command::TunerTune);
-                        }
-                    }
+                // Only for A's StockCorner: one on B's antenna goes by the Yaesu on B.
+                if self.tune_key_at().sdr {
+                    self.stockcorner_tune_key(ui, false);
                 }
 
                 // SPE Expert compact status (only when active PA)
@@ -654,8 +831,10 @@ impl eframe::App for SdrRemoteApp {
                         let _ = self.cmd_tx.send(Command::SpeOperate);
                     }
 
+                    if self.spe_ptt || self.spe_held_power_w > 0 {
+                        ui.label(RichText::new(format!("{}W", self.spe_held_power_w)).size(12.0));
+                    }
                     if self.spe_ptt {
-                        ui.label(RichText::new(format!("{}W", self.spe_power_w)).size(12.0));
                         let swr = self.spe_swr_x10 as f32 / 10.0;
                         let swr_color = if swr > 3.0 { Color32::from_rgb(255, 80, 80) }
                             else if swr > 2.0 { Color32::from_rgb(255, 170, 40) }
@@ -703,8 +882,10 @@ impl eframe::App for SdrRemoteApp {
                             let _ = self.cmd_tx.send(Command::Rf2kOperate(!self.rf2k_operate));
                         }
 
+                        if self.rf2k_held_power_w > 0 {
+                            ui.label(RichText::new(format!("{}W", self.rf2k_held_power_w)).size(12.0));
+                        }
                         if self.rf2k_forward_w > 0 {
-                            ui.label(RichText::new(format!("{}W", self.rf2k_forward_w)).size(12.0));
                             let swr = self.rf2k_swr_x100 as f32 / 100.0;
                             if swr > 1.0 {
                                 let swr_color = if swr > 3.0 { Color32::from_rgb(255, 80, 80) }
@@ -769,7 +950,7 @@ impl eframe::App for SdrRemoteApp {
                     ui.label(label);
                     let slider = egui::Slider::new(&mut self.local_volume, 0.001..=1.0)
                         .logarithmic(true)
-                        .custom_formatter(|v, _| format!("{:.0}%", v * 100.0));
+                        .custom_formatter(|v, _| super::radio_state::volume_text(v));
                     let resp = ui.add(slider)
                         .on_hover_text(rust_i18n::t!("main_hover_master_volume").to_string());
                     let scrolled = helpers::slider_wheel(ui, &resp, &mut self.local_volume, 0.001..=1.0, 0.02);
@@ -801,7 +982,6 @@ impl eframe::App for SdrRemoteApp {
                     if rx1_audio_click { self.toggle_rx1_audio(); }
                     if rx1_spec_click {
                         self.spectrum_enabled = !self.spectrum_enabled;
-                        let _ = self.cmd_tx.send(Command::EnableSpectrum(self.spectrum_enabled));
                         self.save_full_config();
                     }
 
@@ -819,7 +999,6 @@ impl eframe::App for SdrRemoteApp {
                     if rx2_audio_click { self.toggle_rx2_audio(); }
                     if rx2_spec_click {
                         self.rx2_spectrum_enabled = !self.rx2_spectrum_enabled;
-                        let _ = self.cmd_tx.send(Command::EnableRx2Spectrum(self.rx2_spectrum_enabled));
                         // Window derives from want (rx2_spectrum_enabled) && can_rx2 (model B);
                         // no imperative popout sync here.
                         if self.rx2_spectrum_enabled {
@@ -909,6 +1088,11 @@ impl eframe::App for SdrRemoteApp {
             // details - behind them it fell off the visible screen.
             if let Some(name) = &self.mic_missing {
                 ui.colored_label(Color32::from_rgb(255, 165, 0), rust_i18n::t!("main_mic_missing", name = name).to_string());
+            }
+            // Worked out each frame (one source): it follows a change of
+            // microphone, of its names, and of the connection at once.
+            if let sdr_remote_logic::tx_profile_choice::MicProfile::Missing(names) = self.mic_profile() {
+                ui.colored_label(Color32::from_rgb(255, 165, 0), rust_i18n::t!("main_tx_profile_missing", name = names.join("', '")).to_string());
             }
 
             // Row 3: Connect/Disconnect, the status and the way the connection
@@ -1176,7 +1360,7 @@ impl eframe::App for SdrRemoteApp {
                     ui.label("VFO A:");
                     let slider = egui::Slider::new(&mut self.vfo_a_volume, 0.001..=1.0)
                         .logarithmic(true)
-                        .custom_formatter(|v, _| format!("{:.0}%", v * 100.0));
+                        .custom_formatter(|v, _| super::radio_state::volume_text(v));
                     let resp = ui.add(slider)
                         .on_hover_text(rust_i18n::t!("main_hover_set_mix_volume").to_string());
                     let scrolled = helpers::slider_wheel(ui, &resp, &mut self.vfo_a_volume, 0.001..=1.0, 0.02);
@@ -1259,9 +1443,7 @@ impl eframe::App for SdrRemoteApp {
                 },
             );
             if let Some((click, true)) = mode_action {
-                self.mode = click.mode;
-                self.filter_changed_at = None;
-                self.tci_control_changed_at = Some(Instant::now());
+                self.mode_taken_here(false, click.mode);
             }
 
             // Filter bandwidth control
@@ -1318,14 +1500,8 @@ impl eframe::App for SdrRemoteApp {
                                 self.save_full_config();
                             }
                             self.save_mode = false;
-                        } else if let Some(hz) = self.memories[i].frequency_hz {
-                            let _ = self.cmd_tx.send(Command::SetFrequency(hz));
-                                self.set_pending_freq_a(hz);
-                            if let Some(mode) = self.memories[i].mode {
-                                let _ = self.cmd_tx.send(Command::SetMode(mode));
-                                self.mode = mode;
-                                self.filter_changed_at = None;
-                            }
+                        } else {
+                            self.recall_memory(i);
                         }
                     }
                 }
@@ -1343,16 +1519,16 @@ impl eframe::App for SdrRemoteApp {
 
 
             ui.horizontal(|ui| {
-                // NR cycle: OFF -> NR1 -> NR2 -> NR3 -> NR4 -> OFF
-                let nr_label = if self.nr_level == 0 { "NR".to_string() } else { format!("NR{}", self.nr_level) };
+                // NR cycle: the steps of the radio software
+                let nr_label = sdr_remote_logic::nr_steps::button_text(self.nr_level, self.radio_is_hpsdr_rs);
                 let nr_btn = if self.nr_level > 0 {
-                    egui::Button::new(RichText::new(&nr_label).strong())
+                    egui::Button::new(RichText::new(nr_label).strong())
                         .fill(Color32::from_rgb(100, 160, 230))
                 } else {
-                    egui::Button::new(&nr_label)
+                    egui::Button::new(nr_label)
                 };
                 if ui.add(nr_btn).on_hover_text(rust_i18n::t!("main_hover_nr").to_string()).clicked() {
-                    let new_val = if self.nr_level >= 4 { 0 } else { self.nr_level + 1 };
+                    let new_val = sdr_remote_logic::nr_steps::next(self.nr_level, self.radio_is_hpsdr_rs);
                     let _ = self.cmd_tx.send(Command::SetControl(ControlId::NoiseReduction, new_val as u16));
                     self.nr_level = new_val;
                 }
@@ -1438,9 +1614,8 @@ impl eframe::App for SdrRemoteApp {
         // (thetis_configured); `spectrum_popout` is the *present* choice (popout vs
         // inline), not the open flag. Gating on can_rx1 also fixes the latent
         // empty-RX1-window case in a Yaesu-only setup.
-        let show_rx1_popout = self.spectrum_popout && self.spectrum_enabled && self.can_rx1();
-        let show_rx2_popout = self.rx2_popout && self.rx2_spectrum_enabled;
-        let joined_active = show_rx1_popout && show_rx2_popout && self.popout_joined;
+        let (show_rx1_popout, show_rx2_popout) = self.rx_popouts_shown();
+        let joined_active = self.rx_popouts_joined();
 
         // Reset init_applied when a window is NOT shown as its own viewport -
         // either closed, OR absorbed into the joined window - so reopening it
@@ -1469,42 +1644,7 @@ impl eframe::App for SdrRemoteApp {
             }
         }
 
-        // Once the window is closed (via X, win-chip or enable-off): reset
-        // init_applied so on reopen it re-applies the saved position/size
-        // (otherwise egui opens at the last session spot).
-        // Reset init when the window is NOT shown - either closed (want off) OR the
-        // radio is gone (presence off). Without the presence term the flag stayed true
-        // through a disconnect (want preserved), so on reconnect apply_popout_geometry
-        // skipped the saved pos/size and the window reopened at the default spot.
-        if !(self.yaesu_popout && (self.yaesu_present_last || self.usb_lost_showing(0))) { self.yaesu_popout_init_applied = false; }
-        // Yaesu popout window. Gated on optimistic PRESENCE (yaesu_present_last) + want
-        // (yaesu_popout) - present_last, not yaesu_connected, so the window is optimistic
-        // pre-connect like the chips/RX/VRX; the server prunes present_last on connect.
-        // exactly like the main-screen chip that opens/closes it. The audio-enable flag
-        // (yaesu_enabled) is the mute toggle and is SEPARATE from the window (audio off,
-        // window open is valid) - it must NOT gate the window: keeping it in the gate left
-        // the pop-out hanging when the radio disappeared (presence false) while audio was
-        // still enabled, with no main-screen chip left to close it. Yaesu is not a spectrum
-        // source (model B), so the open flag + presence gate stay here; the shared
-        // show_popout helper owns only the geometry/focus/close/save lifecycle.
-        // Absent is not always a reason to take the window away. While this
-        // client is the one keying the radio, removing it takes away the only
-        // place that could say the cable is gone - and the radio is still
-        // transmitting a carrier at that moment (see usb_lost).
-        if self.yaesu_popout && (self.yaesu_present_last || self.usb_lost_showing(0)) {
-            self.render_yaesu1_popout(ctx);
-        }
-
-        // Slot-1 (FTX-1) own popout window - separate from the 991A window, routed
-        // to slot 1. Same presence-gated model as slot 0.
-        if !(self.yaesu2_popout && (self.yaesu2_present_last || self.usb_lost_showing(1))) { self.yaesu2_popout_init_applied = false; }
-        if self.yaesu2_popout && (self.yaesu2_present_last || self.usb_lost_showing(1)) {
-            self.render_yaesu2_popout(ctx);
-        }
-
-        // After the pop-outs, so the mouse and spacebar latches they set are this
-        // frame's. One decision per radio, whether those windows are open or not.
-        self.drive_ptt();
+        self.radio_windows_and_ptt(ctx);
         self.sync_midi_leds();
 
         // Handle spectrum interaction keys (fallback for main-window spectrum;

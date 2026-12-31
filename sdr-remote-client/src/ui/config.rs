@@ -153,10 +153,9 @@ pub(crate) struct ClientConfig {
     pub(crate) ui_zoom: f32,
     pub(crate) rx2_volume: f32,
     pub(crate) memories: [Memory; NUM_MEMORIES],
-    pub(crate) tx_profiles: Vec<(u8, String)>,
     pub(crate) input_device: String,
     pub(crate) output_device: String,
-    pub(crate) mic_profile_map: std::collections::HashMap<String, String>,
+    pub(crate) mic_profile_map: std::collections::HashMap<String, Vec<String>>,
     pub(crate) agc_enabled: bool,
     /// UI theme variant ("classic" | "dark" | "slate" | "custom").
     pub(crate) theme: String,
@@ -343,6 +342,8 @@ pub(crate) struct ClientConfig {
     /// not running. Fires once per client run (see `thetis_autostart_fired`),
     /// so a deliberate shutdown from the Power button stays off.
     pub(crate) thetis_autostart: bool,
+    /// The TX filter follows the RX filter, over the one of the TX profile in the radio software.
+    pub(crate) tx_filter_follow_rx: bool,
     /// The roger beep. One set of numbers, a tick per channel - see
     /// `sdr_remote_logic::roger`.
     pub(crate) roger: sdr_remote_logic::roger::RogerBeep,
@@ -413,7 +414,6 @@ impl Default for ClientConfig {
             ui_zoom: 1.0,
             rx2_volume: 0.2,
             memories: Default::default(),
-            tx_profiles: vec![(0, "Default".to_string())],
             input_device: String::new(),
             output_device: String::new(),
             mic_profile_map: std::collections::HashMap::new(),
@@ -510,7 +510,7 @@ impl Default for ClientConfig {
             window_h: 500.0,
             midi_device: String::new(),
             midi_mappings: Vec::new(),
-            midi_encoder_hz: 100,
+            midi_encoder_hz: sdr_remote_logic::radio_function::ENCODER_STEP_HZ,
             ptt_toggle: false,
             yaesu_ptt_toggle: false,
             multi_tx: false,
@@ -544,6 +544,7 @@ impl Default for ClientConfig {
             cw_hang_ms: 500,
             smeter_source: 1,      // Avg matches pre-multi-source server default
             thetis_autostart: false, // opt-in: powers up the radio without being asked
+            tx_filter_follow_rx: false, // the TX filter belongs to the radio software's TX profile
             roger: sdr_remote_logic::roger::RogerBeep::default(),
             catsync_enabled: false,
             catsync_url: String::new(),
@@ -692,7 +693,6 @@ pub(crate) fn load_config() -> ClientConfig {
         }
     };
 
-    let mut tx_profiles: Option<Vec<(u8, String)>> = None;
     let mut has_keys = false;
     // A file from before build 171 has no `spectrum_defaults=`: version 0.
     let mut spectrum_defaults: u32 = 0;
@@ -755,22 +755,9 @@ pub(crate) fn load_config() -> ClientConfig {
                 config.output_device = v.to_string();
             }
             has_keys = true;
-        } else if let Some(val) = line.strip_prefix("tx_profiles=") {
-            let mut profiles = Vec::new();
-            for entry in val.trim().split(',') {
-                let entry = entry.trim();
-                if let Some((idx_str, name)) = entry.split_once(':') {
-                    if let Ok(idx) = idx_str.trim().parse::<u8>() {
-                        let name = name.trim();
-                        if !name.is_empty() {
-                            profiles.push((idx, name.to_string()));
-                        }
-                    }
-                }
-            }
-            if !profiles.is_empty() {
-                tx_profiles = Some(profiles);
-            }
+        } else if line.starts_with("tx_profiles=") {
+            // A hand-written list of an older version: no longer read (the
+            // profiles are the radio software's list), kept in the file.
             has_keys = true;
         } else if let Some(val) = line.strip_prefix("agc_enabled=") {
             config.agc_enabled = val.trim() == "true";
@@ -994,9 +981,13 @@ pub(crate) fn load_config() -> ClientConfig {
         } else if let Some(val) = line.strip_prefix("yaesu2_present_last=") {
             config.yaesu2_present_last = val.trim() == "true";
         } else if let Some(val) = line.strip_prefix("mic_profile=") {
-            // Format: mic_device_name|tx_profile_name
-            if let Some((mic, profile)) = val.trim().split_once('|') {
-                config.mic_profile_map.insert(mic.to_string(), profile.to_string());
+            // Format: mic_device_name|tx_profile_name|tx_profile_name...: one name
+            // per radio software (build 19; an old line has one).
+            if let Some((mic, names)) = val.trim().split_once('|') {
+                let names = sdr_remote_logic::tx_profile_choice::parse_names(names);
+                if !names.is_empty() {
+                    config.mic_profile_map.insert(mic.to_string(), names);
+                }
             }
         } else if let Some(val) = line.strip_prefix("yaesu_eq_active=") {
             config.yaesu_eq_active = val.trim().to_string();
@@ -1118,23 +1109,10 @@ pub(crate) fn load_config() -> ClientConfig {
                 config.rx2_volume = v.clamp(0.0, 1.0);
             }
             has_keys = true;
-        } else if let Some(rest) = line.strip_prefix("band_mem_") {
-            // band_mem_40m=7073000:1:-100:2800:2
-            if let Some((band, val)) = rest.split_once('=') {
-                let parts: Vec<&str> = val.trim().split(':').collect();
-                if parts.len() >= 5 {
-                    if let (Ok(freq), Ok(mode), Ok(fl), Ok(fh), Ok(nr)) = (
-                        parts[0].parse::<u64>(),
-                        parts[1].parse::<u8>(),
-                        parts[2].parse::<i32>(),
-                        parts[3].parse::<i32>(),
-                        parts[4].parse::<u8>(),
-                    ) {
-                        config.band_mem.insert(band.to_string(), BandMemory {
-                            frequency_hz: freq, mode, filter_low_hz: fl, filter_high_hz: fh, nr_level: nr,
-                        });
-                    }
-                }
+        } else if let Some(read) = sdr_remote_logic::band_memory::read_line(line) {
+            // band_mem_40m=7073000:1:-100:2800:2 (`band_memory::line`, the phone's file too)
+            if let Some((band, mem)) = read {
+                config.band_mem.insert(band, mem);
             }
             has_keys = true;
         } else if let Some(rest) = line.strip_prefix("band_freqs=") {
@@ -1230,6 +1208,8 @@ pub(crate) fn load_config() -> ClientConfig {
             config.ble_ptt_toggle = val.trim() == "true";
         } else if let Some(val) = line.strip_prefix("thetis_autostart=") {
             config.thetis_autostart = val.trim() == "true";
+        } else if let Some(val) = line.strip_prefix("tx_filter_follow_rx=") {
+            config.tx_filter_follow_rx = val.trim() == "true";
         } else if let Some(val) = line.strip_prefix("roger_freq_hz=") {
             if let Ok(v) = val.trim().parse() { config.roger.freq_hz = v; }
         } else if let Some(val) = line.strip_prefix("roger_volume=") {
@@ -1316,9 +1296,6 @@ pub(crate) fn load_config() -> ClientConfig {
         if !v.is_empty() {
             config.server = v.to_string();
         }
-    }
-    if let Some(profiles) = tx_profiles {
-        config.tx_profiles = profiles;
     }
     // Ensure a stable per-install relay id exists (generate + persist on first run)
     // so a reconnecting client reclaims its own relay slot instead of piling up.
@@ -1527,6 +1504,7 @@ pub(crate) fn survives_full_save(line: &str) -> bool {
         || line.starts_with("mic_gate_delay_yaesu_ms=")
         || line.starts_with("smeter_source=")
         || line.starts_with("thetis_autostart=")
+        || line.starts_with("tx_filter_follow_rx=")
         || line.starts_with("developer_mode=")
         || line.starts_with("successful_connects=")
         || line.starts_with("relay_enabled=")
@@ -1677,7 +1655,7 @@ pub(crate) fn save_config(
     catsync_url_y1: &str,
     catsync_url_y2: &str,
     catsync_favorites: &[(String, String)],
-    mic_profile_map: &std::collections::HashMap<String, String>,
+    mic_profile_map: &std::collections::HashMap<String, Vec<String>>,
     theme: &str,
     theme_custom: &str,
     language: &str,
@@ -1881,17 +1859,16 @@ pub(crate) fn save_config(
         for p in yaesu2_eq_profiles {
             content.push_str(&eq_profile_lines("yaesu2", p));
         }
-        for (mic, profile) in mic_profile_map {
-            content.push_str(&format!("mic_profile={}|{}\n", mic, profile));
+        for (mic, names) in mic_profile_map {
+            if !names.is_empty() {
+                content.push_str(&format!("mic_profile={}|{}\n", mic, sdr_remote_logic::tx_profile_choice::join_names(names)));
+            }
         }
         content.push_str(&format!("yaesu_mem_file={}\n", yaesu_mem_file));
         content.push_str(&format!("window_w={:.0}\n", window_w));
         content.push_str(&format!("window_h={:.0}\n", window_h));
         // Per-band memory (freq:mode:filter_low:filter_high:nr)
-        for (band, mem) in band_mem {
-            content.push_str(&format!("band_mem_{}={}:{}:{}:{}:{}\n",
-                band, mem.frequency_hz, mem.mode, mem.filter_low_hz, mem.filter_high_hz, mem.nr_level));
-        }
+        content.push_str(&sdr_remote_logic::band_memory::text(band_mem));
         // Preserve tx_profiles from existing config
         if let Ok(existing) = std::fs::read_to_string(&path) {
             for line in existing.lines() {
@@ -1969,7 +1946,7 @@ const SECTIONS: &[sdr_remote_core::conf_layout::Section] = &[
     ("Audio", &[
         "volume", "play_volume", "tx_gain", "vfo_a_volume", "vfo_b_volume", "local_volume",
         "rx2_volume", "input_device", "output_device", "agc_enabled", "thetis_wideband_audio",
-        "mic_profile", "mic_gate_delay_", "spike_protection", "roger_",
+        "mic_profile", "mic_gate_delay_", "spike_protection", "roger_", "tx_filter_follow_rx",
     ]),
     ("PTT", &["ptt_toggle", "midi_ptt_toggle", "yaesu_ptt_toggle", "yaesu2_ptt_toggle", "ble_ptt_", "multi_tx"]),
     ("RX1 spectrum and waterfall", &[
@@ -2371,6 +2348,11 @@ pub(crate) fn save_thetis_autostart(on: bool) {
     save_single_key("thetis_autostart", if on { "true" } else { "false" });
 }
 
+/// Persist "Follow RX bandwidth" of the TX filter as a single line.
+pub(crate) fn save_tx_filter_follow_rx(on: bool) {
+    save_single_key("tx_filter_follow_rx", if on { "true" } else { "false" });
+}
+
 /// Persist the developer mode as a single `developer_mode=` line (build 295).
 pub(crate) fn save_developer_mode(on: bool) {
     save_single_key("developer_mode", if on { "true" } else { "false" });
@@ -2432,6 +2414,38 @@ pub(crate) fn mark_successful_connect() {
         updated_lines.push(new_line);
     }
     let _ = std::fs::write(path, updated_lines.join("\n") + "\n");
+}
+
+#[cfg(test)]
+mod old_tx_profiles_line_tests {
+    /// A `tx_profiles=` line of an older version: recognised (so a file with
+    /// it counts as a config, not an address), not read into anything, and
+    /// kept by the save for an older client on the same file. A text guard:
+    /// the load reads a fixed file.
+    #[test]
+    fn an_old_tx_profiles_line_is_known_unread_and_kept() {
+        let code = include_str!("config.rs");
+        let code = &code[..code.find("#[cfg(test)]").unwrap()];
+        assert_eq!(
+            code.matches("        } else if line.starts_with(\"tx_profiles=\") {
+            // A hand-written list of an older version: no longer read (the
+            // profiles are the radio software's list), kept in the file.
+            has_keys = true;
+        } else if").count(),
+            1,
+            "recognised, and nothing read"
+        );
+        assert_eq!(code.matches("strip_prefix(\"tx_profiles=\")").count(), 0, "no reader of its value");
+        assert_eq!(
+            code.matches("                if line.starts_with(\"tx_profiles=\") {
+                    content.push_str(line);
+                    content.push('\\n');
+                    break;
+                }").count(),
+            1,
+            "kept by the save"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -2828,7 +2842,9 @@ mod full_save_tests {
         assert!(fields.len() >= 23, "{fields:?}");
 
         // Set from the settings file at start, or the writer itself: not a screen.
-        let not_screens = ["config.rs", "persistence.rs", "app_state.rs"];
+        // radio_function_record.rs, radio_state_record.rs and surface_devices_tests.rs are only tests
+        // (their `mod` lines are `#[cfg(test)]`): they set what they try.
+        let not_screens = ["config.rs", "persistence.rs", "app_state.rs", "radio_function_record.rs", "radio_state_record.rs", "surface_devices_tests.rs"];
         // Set every frame, so saving there would write the file every frame:
         // the slot-2 window is closed while radio 2 is not shown, and what the
         // file says comes back only when it is.

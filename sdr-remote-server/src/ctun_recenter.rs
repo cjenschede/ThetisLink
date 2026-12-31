@@ -11,11 +11,43 @@
 // - Checkbox-strictest enforcement: zoom-min 2× as long as one client has the checkbox off
 // - PTT-defer (skip trigger during TX; on PTT-off transition: force eval)
 // - Global CAT-mutex serializes RX1+RX2 recenter-actions (no interleave)
-// - Cap-gated: feature only active when Thetis advertises `auto_recenter_ex`
+// - Per receiver a route (`ctun_route`): the fork's CAT (`auto_recenter_ex`), TCI's
+//   `rx_ctun_ex` (hpsdr-rs, its extra receiver), or none, and then the feature is off
 //
 // Implements observability requirements + edge-case-resilience.
 
 use std::time::Instant;
+
+/// How CTUN of one receiver is switched, and so whether the server keeps it on and recentres.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CtunRoute {
+    /// The fork, which advertises `auto_recenter_ex`: `ZZCN` (RX1) and `ZZCO` (RX2) over
+    /// `run_cat_ex`.
+    ForkCat,
+    /// hpsdr-rs: `rx_ctun_ex:<rx>,<bool>`. Switched off it centres the DDC on the VFO, switched on
+    /// again it stays there. It takes that command only for its extra receiver (RX2); for
+    /// receiver 0 it neither acts nor answers.
+    Tci,
+    /// Nothing that can switch it: stock Thetis, or RX1 of hpsdr-rs.
+    None,
+}
+
+impl CtunRoute {
+    pub fn can_recenter(self) -> bool {
+        self != CtunRoute::None
+    }
+}
+
+/// The route for receiver `rx` (0 = RX1, 1 = RX2).
+pub fn ctun_route(fork_cap: bool, hpsdr_rs: bool, rx: u8) -> CtunRoute {
+    if fork_cap {
+        CtunRoute::ForkCat
+    } else if hpsdr_rs && rx == 1 {
+        CtunRoute::Tci
+    } else {
+        CtunRoute::None
+    }
+}
 
 /// Who changed this receiver's VFO last, as the fork reports it with
 /// `vfo_source_ex` (TL2-8, build 218). ThetisLink until the fork says
@@ -126,7 +158,7 @@ pub struct TriggerEvalResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TriggerDecision {
     Trigger,
-    SkipNoCap,         // fork-extensions cap not advertised -> feature off
+    SkipNoCap,         // no CTUN route for this receiver -> feature off
     SkipZoomLow,       // effective_zoom <= 1.2 (formula unusable at low-zoom)
     SkipPtt,           // state.ptt = true -> defer
     SkipFlagged,       // recentering-burst still active
@@ -147,7 +179,7 @@ pub enum TriggerDecision {
 ///                  AND ddc_bandwidth > 0             (band-switch transient guard)
 ///                  AND not state.ptt                 (PTT-defer)
 ///                  AND not flag.recentering          (per-RX flag)
-///                  AND has_cap("auto_recenter_ex")
+///                  AND a CTUN route for this receiver (`ctun_route`)
 /// ```
 ///
 /// Note: u64-vfo and u64-ddc_center are converted via i128-arith to
@@ -155,7 +187,7 @@ pub enum TriggerDecision {
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_trigger(
     rx_index: u8,
-    has_cap_auto_recenter_ex: bool,
+    can_recenter: bool,
     effective_zoom: Option<f32>,
     vfo_hz: u64,
     ddc_center_hz: u64,
@@ -176,7 +208,7 @@ pub fn evaluate_trigger(
     let dist = (vfo_hz as i128 - ddc_center_hz as i128).unsigned_abs() as f64;
     let dist_from_edge = (ddc_bandwidth_hz as f64 / 2.0) - dist;
 
-    let decision = if !has_cap_auto_recenter_ex {
+    let decision = if !can_recenter {
         TriggerDecision::SkipNoCap
     } else if rx_state.vfo_source == VfoSource::Thetis {
         TriggerDecision::SkipThetisLocal
@@ -228,6 +260,20 @@ pub fn evaluate_trigger(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every combination: the fork both receivers, hpsdr-rs only its extra receiver, stock none.
+    #[test]
+    fn the_route_of_each_receiver() {
+        for fork in [false, true] {
+            for hpsdr in [false, true] {
+                for rx in [0u8, 1] {
+                    let want = if fork { CtunRoute::ForkCat } else if hpsdr && rx == 1 { CtunRoute::Tci } else { CtunRoute::None };
+                    assert_eq!(ctun_route(fork, hpsdr, rx), want, "fork {fork} hpsdr {hpsdr} rx {rx}");
+                    assert_eq!(want.can_recenter(), want != CtunRoute::None);
+                }
+            }
+        }
+    }
 
     fn make_state() -> PerRxState {
         PerRxState::default()

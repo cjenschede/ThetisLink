@@ -23,18 +23,6 @@ const CMD_MODIFY_ELEMENT: u8 = 12;
 // Response codes
 const UB_OK: u8 = 0;
 
-/// Band center frequencies in kHz for preset buttons.
-pub const BAND_PRESETS: [(u8, &str, u16); 8] = [
-    (7,  "40m",  7100),
-    (6,  "30m",  10125),
-    (5,  "20m",  14175),
-    (4,  "17m",  18118),
-    (3,  "15m",  21225),
-    (2,  "12m",  24940),
-    (1,  "10m",  28500),
-    (0,  "6m",   50150),
-];
-
 pub struct UltraBeam {
     cmd_tx: mpsc::Sender<UltraBeamCmd>,
     status: Arc<Mutex<UltraBeamStatus>>,
@@ -49,6 +37,8 @@ pub struct UltraBeamStatus {
     pub frequency_khz: u16,
     pub band: u8,            // 0-10
     pub direction: u8,       // 0=normal, 1=180, 2=bidir
+    /// The whole direction byte as the controller sent it, for the log line when it changes.
+    pub direction_byte: u8,
     pub off_state: bool,
     pub motors_moving: u8,   // bitfield
     pub freq_min_mhz: u8,
@@ -68,6 +58,7 @@ impl Default for UltraBeamStatus {
             frequency_khz: 0,
             band: 0,
             direction: 0,
+            direction_byte: 0,
             off_state: true,
             motors_moving: 0,
             freq_min_mhz: 0,
@@ -245,12 +236,15 @@ fn parse_status(data: &[u8]) -> Result<UltraBeamStatus, String> {
     }
     let mut s = UltraBeamStatus::default();
     s.connected = true;
-    s.fw_major = data[0];
-    s.fw_minor = data[1];
+    // RCU-06 USB description v1.1, command 1: byte 1 the minor, byte 2 the major firmware
+    // revision; byte 7 the direction in its lower 4 bits (the upper ones are not ours).
+    s.fw_minor = data[0];
+    s.fw_major = data[1];
+    s.direction_byte = data[6];
     s.operation = data[2];
     s.frequency_khz = u16::from_le_bytes([data[3], data[4]]);
     s.band = data[5];
-    s.direction = data[6];
+    s.direction = data[6] & 0x0f;
     // byte 7 bit 0 = "any motor moving" / busy. Field name stays `off_state`
     // (even though that is misleading) to avoid breaking the current API; the UI uses
     // bit 0 of `motors_moving` for per-motor display.
@@ -532,6 +526,9 @@ fn ultrabeam_session(
                         let preserved_elements = s.elements_mm;
                         let preserved_motor_dist = s.motor_distance_mm;
                         let preserved_motor_compl = s.motor_completion;
+                        if parsed.direction_byte != s.direction_byte {
+                            info!("UltraBeam: direction byte {:#04x} (direction {})", parsed.direction_byte, parsed.direction);
+                        }
                         *s = parsed;
                         s.elements_mm = preserved_elements;
                         s.motor_distance_mm = preserved_motor_dist;
@@ -741,11 +738,12 @@ mod tests {
         let s = parse_status(&data).expect("twelve bytes is enough");
 
         assert!(s.connected, "a parsed status is a connected one");
-        assert_eq!((s.fw_major, s.fw_minor), (0x11, 0x22));
+        assert_eq!((s.fw_minor, s.fw_major), (0x11, 0x22), "byte 1 minor, byte 2 major");
         assert_eq!(s.operation, 0x33);
         assert_eq!(s.frequency_khz, 0x03E8, "little-endian over bytes 3 and 4");
         assert_eq!(s.band, 0x55);
-        assert_eq!(s.direction, 0x66);
+        assert_eq!(s.direction, 0x06, "the lower 4 bits of byte 7");
+        assert_eq!(s.direction_byte, 0x66);
         assert!(s.off_state, "bit 0 of byte 7 (0x77)");
         assert_eq!(s.motors_moving, 0x99, "byte 9, not byte 8 (0xEE)");
         assert_eq!(s.freq_max_mhz, 0xAA);

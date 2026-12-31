@@ -185,6 +185,81 @@ mod alarm_tone_tests {
     }
 }
 
+/// Audio a ring had no room for (waarborg 11): the playback ring (the rest of
+/// a block that did not fit, a hole in what the operator hears) and the
+/// microphone ring (counted in the capture callback, which must not log; a
+/// hole in what goes on the air). Said at the first loss and then at most
+/// every ten seconds, with what was lost since the last line; a rest is said
+/// at the first note after the ten seconds, also without a new loss.
+#[derive(Debug)]
+pub struct RingLoss {
+    label: &'static str,
+    unit: &'static str,
+    ring: &'static str,
+    hole: &'static str,
+    lost: u64,
+    seen_total: u64,
+    said_at: Option<std::time::Instant>,
+}
+
+impl RingLoss {
+    /// The playback ring: frames the engine wrote that did not fit.
+    pub fn playback() -> Self {
+        Self::new("RX playback", "frame(s)", "playback ring", "the audio has a hole there")
+    }
+
+    /// The microphone ring: samples the capture callback could not push.
+    pub fn microphone() -> Self {
+        Self::new("Microphone", "sample(s)", "capture ring", "the transmitted audio has a hole there")
+    }
+
+    fn new(label: &'static str, unit: &'static str, ring: &'static str, hole: &'static str) -> Self {
+        Self { label, unit, ring, hole, lost: 0, seen_total: 0, said_at: None }
+    }
+
+    /// Note a write of `asked` of which `written` fit; the line to say, if any.
+    #[must_use = "the line is the point: say it"]
+    pub fn note(&mut self, asked: usize, written: usize, now: std::time::Instant) -> Option<String> {
+        self.lost += asked.saturating_sub(written) as u64;
+        self.say(now)
+    }
+
+    /// Note a running total kept elsewhere (the capture callback's counter).
+    /// A total below the last one is a new counter (the audio device was
+    /// built again): it counts from zero.
+    #[must_use = "the line is the point: say it"]
+    pub fn note_total(&mut self, total: u64, now: std::time::Instant) -> Option<String> {
+        if total < self.seen_total {
+            self.seen_total = 0;
+        }
+        self.lost += total - self.seen_total;
+        self.seen_total = total;
+        self.say(now)
+    }
+
+    /// The counter behind `note_total` is new (a new audio device): its
+    /// total starts at zero, whatever the last one stood at.
+    pub fn new_counter(&mut self) {
+        self.seen_total = 0;
+    }
+
+    fn say(&mut self, now: std::time::Instant) -> Option<String> {
+        if self.lost == 0 {
+            return None;
+        }
+        let due = self.said_at.is_none_or(|t| now.duration_since(t) >= std::time::Duration::from_secs(10));
+        due.then(|| {
+            let line = format!(
+                "{}: {} {} did not fit in the {} and were dropped; {}",
+                self.label, self.lost, self.unit, self.ring, self.hole
+            );
+            self.lost = 0;
+            self.said_at = Some(now);
+            line
+        })
+    }
+}
+
 /// Platform-agnostic audio backend trait.
 /// Desktop implements this with cpal; Android could implement with Oboe/AAudio.
 pub trait AudioBackend: Send + 'static {
@@ -206,6 +281,9 @@ pub trait AudioBackend: Send + 'static {
     /// with the engine's own frame accumulator, buffer 1 of the live view
     /// (build 5). `None` where the backend cannot say.
     fn capture_buffer_level(&self) -> Option<usize> { None }
+    /// Microphone samples the capture callback could not push into its ring
+    /// since the start (waarborg 11); counted there, said by the engine.
+    fn capture_dropped(&self) -> u64 { 0 }
     /// True if backend supports stereo output (desktop). False = mono only (Android).
     fn supports_stereo(&self) -> bool { false }
     /// Write stereo playback (left + right interleaved into device channels).
@@ -234,4 +312,73 @@ pub trait AudioBackend: Send + 'static {
     /// beeps, once, so an operator who is not looking at the screen knows the
     /// transmitter is off and can press again. Not a latch: it plays out and stops.
     fn sound_ptt_dropped(&mut self) {}
+}
+
+#[cfg(test)]
+mod playback_loss_tests {
+    use super::RingLoss;
+    use std::time::{Duration, Instant};
+
+    /// The first loss is said at once, then at most every ten seconds with
+    /// what was lost in between; a write that fits says nothing.
+    #[test]
+    fn a_full_playback_ring_is_said_first_and_then_every_ten_seconds() {
+        let t0 = Instant::now();
+        let mut l = RingLoss::playback();
+        assert_eq!(l.note(960, 960, t0), None, "all of it fit");
+        assert_eq!(
+            l.note(960, 900, t0).as_deref(),
+            Some("RX playback: 60 frame(s) did not fit in the playback ring and were dropped; the audio has a hole there")
+        );
+        assert_eq!(l.note(960, 0, t0 + Duration::from_secs(1)), None, "within ten seconds: counted, not said");
+        assert_eq!(l.note(960, 960, t0 + Duration::from_secs(5)), None);
+        let line = l.note(960, 940, t0 + Duration::from_secs(10)).unwrap();
+        assert!(line.starts_with("RX playback: 980 frame(s)"), "{line}");
+        assert_eq!(l.note(960, 960, t0 + Duration::from_secs(30)), None, "nothing lost since: nothing said");
+    }
+
+    /// The microphone: a running total from the callback, said as what is new
+    /// since the last line; the rest comes at the first note after ten seconds.
+    #[test]
+    fn a_full_microphone_ring_is_said_from_the_callbacks_total() {
+        let t0 = Instant::now();
+        let mut l = RingLoss::microphone();
+        assert_eq!(l.note_total(0, t0), None);
+        assert_eq!(
+            l.note_total(480, t0).as_deref(),
+            Some("Microphone: 480 sample(s) did not fit in the capture ring and were dropped; the transmitted audio has a hole there")
+        );
+        assert_eq!(l.note_total(500, t0 + Duration::from_secs(2)), None, "counted, not said yet");
+        assert_eq!(l.note_total(500, t0 + Duration::from_secs(10)).as_deref().map(|s| &s[..14]), Some("Microphone: 20"), "the rest, without a new loss");
+        assert_eq!(l.note_total(500, t0 + Duration::from_secs(30)), None, "nothing new");
+        // A new audio device told as such: a count above the old total is all new.
+        let mut m = RingLoss::microphone();
+        let _ = m.note_total(500, t0);
+        m.new_counter();
+        assert_eq!(
+            m.note_total(700, t0 + Duration::from_secs(20)).as_deref().map(|s| &s[..15]),
+            Some("Microphone: 700"),
+            "not 200: the new device's own count"
+        );
+        assert!(
+            sdr_remote_core::source_text::production_code(include_str!("engine.rs")).contains("capture_loss.new_counter();"),
+            "the engine tells it at a new device"
+        );
+        // A new audio device: its counter starts at zero again.
+        assert_eq!(
+            l.note_total(40, t0 + Duration::from_secs(41)).as_deref().map(|s| &s[..14]),
+            Some("Microphone: 40"),
+            "a new counter's losses are seen, not hidden under the old total"
+        );
+    }
+
+    /// The engine notes every playback write and reads the microphone's
+    /// total every tick: the wiring no test above reaches.
+    #[test]
+    fn the_engine_notes_both_rings() {
+        let src = sdr_remote_core::source_text::production_code(include_str!("engine.rs"));
+        assert_eq!(src.matches("let written = audio.write_playback_stereo(&playback_buf, &bin_r_buf);").count(), 1);
+        assert_eq!(src.matches("playback_loss.note(len, written, Instant::now())").count(), 1);
+        assert_eq!(src.matches("capture_loss.note_total(audio.capture_dropped(), Instant::now())").count(), 2, "every tick, and once more before a new device");
+    }
 }

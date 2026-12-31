@@ -318,25 +318,7 @@ fn guess_mode(freq_hz: u64, comment: &str) -> String {
 
 /// Map frequency to a band number (meters). Returns 0 for unknown.
 pub fn freq_to_band(freq_hz: u64) -> u16 {
-    let khz = freq_hz / 1000;
-    match khz {
-        1800..=2000 => 160,
-        3500..=3800 => 80,
-        // Same range the client labels as 60m. The band is channelised and the
-        // channels differ per country - on a US channel outside 5351-5367 this
-        // returned 0, so a VFO parked there matched no spot at all while the
-        // client's own display called it 60m.
-        5250..=5450 => 60,
-        7000..=7300 => 40,
-        10100..=10150 => 30,
-        14000..=14350 => 20,
-        18068..=18168 => 17,
-        21000..=21450 => 15,
-        24890..=24990 => 12,
-        28000..=29700 => 10,
-        50000..=54000 => 6,
-        _ => 0,
-    }
+    sdr_remote_core::band_plan::band_metres(freq_hz)
 }
 
 /// ARGB color for a mode string (for TCI SPOT command).

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -25,6 +25,9 @@ const RING_CAPACITY: usize = 48_000 * 2;
 
 struct CaptureCallback {
     producer: ringbuf::HeapProd<f32>,
+    /// Samples the ring had no room for (waarborg 11): counted here, said by
+    /// the engine (`AudioBackend::capture_dropped`).
+    dropped: Arc<AtomicU64>,
     error: Arc<AtomicBool>,
     gate: Arc<AtomicBool>,
     gate_delay_samples: Arc<AtomicU32>,
@@ -61,7 +64,10 @@ impl AudioInputCallback for CaptureCallback {
             return DataCallbackResult::Continue;
         }
 
-        self.producer.push_slice(data);
+        let pushed = self.producer.push_slice(data);
+        if pushed < data.len() {
+            self.dropped.fetch_add((data.len() - pushed) as u64, Ordering::Relaxed);
+        }
 
         DataCallbackResult::Continue
     }
@@ -187,6 +193,7 @@ pub struct OboeAudioBackend {
     swr_alarm: Arc<AtomicU32>,
     pa_drive_alarm: Arc<AtomicU32>,
     ptt_dropped_alarm: Arc<AtomicU32>,
+    capture_dropped: Arc<AtomicU64>,
     capture_sample_rate: u32,
     playback_sample_rate: u32,
     // Keep streams alive: dropped when OboeAudioBackend is dropped
@@ -206,10 +213,12 @@ impl OboeAudioBackend {
         let swr_alarm = Arc::new(AtomicU32::new(0));
         let pa_drive_alarm = Arc::new(AtomicU32::new(0));
         let ptt_dropped_alarm = Arc::new(AtomicU32::new(0));
+        let capture_dropped = Arc::new(AtomicU64::new(0));
 
         // Capture stream (microphone)
         let capture_cb = CaptureCallback {
             producer: capture_producer,
+            dropped: capture_dropped.clone(),
             error: audio_error.clone(),
             gate: capture_gate.clone(),
             gate_delay_samples: capture_gate_delay_samples.clone(),
@@ -283,6 +292,7 @@ impl OboeAudioBackend {
             swr_alarm,
             pa_drive_alarm,
             ptt_dropped_alarm,
+            capture_dropped,
             capture_sample_rate,
             playback_sample_rate,
             _capture_stream: capture_stream,
@@ -318,6 +328,10 @@ impl AudioBackend for OboeAudioBackend {
 
     fn capture_buffer_level(&self) -> Option<usize> {
         Some(self.capture_consumer.occupied_len())
+    }
+
+    fn capture_dropped(&self) -> u64 {
+        self.capture_dropped.load(Ordering::Relaxed)
     }
 
     fn set_capture_gate(&mut self, open: bool) {

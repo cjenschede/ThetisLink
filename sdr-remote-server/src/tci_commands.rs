@@ -49,7 +49,9 @@ impl TciConnection {
             let cmd = format!("rx_nr_enable_ex:0,true,{};", level);
             self.send(&cmd).await;
         }
-        self.nr_level = level;
+        if self.is_connected() {
+            self.nr_level = level;
+        }
     }
 
     pub async fn set_anf(&mut self, on: bool) {
@@ -122,7 +124,9 @@ impl TciConnection {
             let cmd = format!("rx_nr_enable_ex:1,true,{};", level);
             self.send(&cmd).await;
         }
-        self.rx2_nr_level = level;
+        if self.is_connected() {
+            self.rx2_nr_level = level;
+        }
     }
 
     pub async fn set_rx2_anf(&mut self, on: bool) {
@@ -196,12 +200,6 @@ impl TciConnection {
         self.sql_level = sql_level_from_db(db);
     }
 
-    pub async fn set_nb_enable(&mut self, on: bool) {
-        let cmd = format!("rx_nb_enable:0,{};", if on { "true" } else { "false" });
-        self.send(&cmd).await;
-        self.nb_enable = on;
-    }
-
     /// Set NB level: 0=off, 1=NB1, 2=NB2
     pub async fn set_nb(&mut self, level: u8) {
         // Stock .14/.15 supports rx_nb_enable_ex without advertising the cap.
@@ -211,8 +209,10 @@ impl TciConnection {
         let enabled = level > 0;
         let cmd = format!("rx_nb_enable_ex:0,{},{};", if enabled { "true" } else { "false" }, level);
         self.send(&cmd).await;
-        self.nb_enable = enabled;
-        self.nb_level = level;
+        if self.is_connected() {
+            self.nb_enable = enabled;
+            self.nb_level = level;
+        }
     }
 
     pub async fn set_cw_keyer_speed(&mut self, wpm: u8) {
@@ -294,19 +294,15 @@ impl TciConnection {
         self.rx2_sql_level = sql_level_from_db(db);
     }
 
-    pub async fn set_rx2_nb_enable(&mut self, on: bool) {
-        let cmd = format!("rx_nb_enable:1,{};", if on { "true" } else { "false" });
-        self.send(&cmd).await;
-        self.rx2_nb_enable = on;
-    }
-
     pub async fn set_rx2_nb(&mut self, level: u8) {
         // Stock .14/.15 supports rx_nb_enable_ex without advertising the cap.
         // See set_nb() - same Thetis gotcha, send the real level instead of .max(1).
         let enabled = level > 0;
         let cmd = format!("rx_nb_enable_ex:1,{},{};", if enabled { "true" } else { "false" }, level);
         self.send(&cmd).await;
-        self.rx2_nb_enable = enabled;
+        if self.is_connected() {
+            self.rx2_nb_level = level;
+        }
     }
 
     pub async fn set_rx2_binaural(&mut self, on: bool) {
@@ -426,13 +422,6 @@ impl TciConnection {
                 sweep_type, start, end, step, settle_ms);
             self.send(&cmd).await;
         }
-    }
-
-    pub async fn set_ctun(&mut self, rx: u32, enabled: bool) {
-        // Stock .14/.15 supports rx_ctun_ex without advertising the cap.
-        let cmd = format!("rx_ctun_ex:{},{};", rx, enabled);
-        self.send(&cmd).await;
-        if rx == 0 { self.ctun = enabled; }
     }
 
     pub async fn set_vfo_sync(&mut self, enabled: bool) {

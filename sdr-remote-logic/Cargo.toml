@@ -7,12 +7,27 @@ license.workspace = true
 [dependencies]
 sdr-remote-core = { path = "../sdr-remote-core" }
 sdr-remote-quic = { path = "../sdr-remote-quic" }
+# The radio functions (`radio_function.rs`); a crate without dependencies.
+sdr-remote-surface = { path = "../sdr-remote-surface" }
 tokio = { workspace = true }
 ringbuf = { workspace = true }
 log = { workspace = true }
 anyhow = { workspace = true }
 chrono = "0.4"
+# The pictures on a module's screens (`panel_device`, feature "render").
+ab_glyph = { version = "0.2", optional = true }
+# The font of the screens (`panel_device::screen_font`): the monospace face egui ships, the same bytes on every front-end.
+epaint_default_fonts = { version = "0.29.1", optional = true }
+
+[features]
+# `Command` printable in other crates' tests. Only for tests: `Connect` carries a password.
+testing = []
+# The module threads of the control surfaces (`panel_device`): their screens are drawn here.
+render = ["dep:ab_glyph", "dep:epaint_default_fonts", "sdr-remote-surface/render"]
 
 [dev-dependencies]
+# Reading back the size of a screen's picture (`panel_device` tests), and making the pictures of
+# the icon folder (`panel_icons` tests).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # The stand-in relay, for the engine's tests through the relay.
 sdr-remote-quic = { path = "../sdr-remote-quic", features = ["testing"] }

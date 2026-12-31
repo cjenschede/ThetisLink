@@ -37,6 +37,19 @@ impl eframe::App for ServerApp {
         // Finish a recall that had to wait for a device to appear.
         self.apply_pending_layout(ctx);
 
+        // The audio device lists the thread brought in (`audio_lists`); while it still asks, look
+        // again in a quarter of a second.
+        if let Some((inputs, outputs)) = self.audio_lists.take() {
+            self.audio_inputs = inputs;
+            self.audio_outputs = outputs;
+        }
+        if let Some(ports) = self.serial_port_list.take() {
+            self.serial_ports = ports;
+        }
+        if self.audio_lists.asking() || self.serial_port_list.asking() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+
         // UI scale. Two directions, on purpose:
         //  - our setting -> egui, so a stored choice applies on startup and on change;
         //  - egui -> our setting, so egui's own Ctrl+/Ctrl-/Ctrl+0 is picked up and
@@ -49,12 +62,23 @@ impl eframe::App for ServerApp {
                 self.ui_zoom_pending = false;
             } else {
                 self.ui_zoom = egui_zoom.clamp(0.5, 2.0);
+                // Beyond the range egui's own keys go on (to 5.0): hand the clamped scale back, or
+                // the two stay apart and this writes the conf every frame.
+                if self.ui_zoom != egui_zoom {
+                    ctx.set_zoom_factor(self.ui_zoom);
+                }
                 self.save_window_positions();
             }
         }
 
+        // A stop from outside (`exit_signal`): close the window, which stops the server and waits
+        // for it (`Drop for ServerApp`), as when the operator closes it.
+        if crate::exit_signal::STOP.take_close() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+
         // Auto-start on first frame if configured
-        if self.pending_autostart {
+        if self.pending_autostart && !crate::exit_signal::STOP.asked() {
             self.pending_autostart = false;
             self.start_server();
         }
@@ -64,7 +88,7 @@ impl eframe::App for ServerApp {
         // and this path ensures the UI shows the new name in the same frame
         // without a server restart.
         {
-            let live_labels = crate::config::load().amplitec_labels.clone();
+            let live_labels = crate::config::load_for_the_screen().amplitec_labels;
             if live_labels != self.amplitec_labels {
                 self.amplitec_labels = live_labels;
             }
@@ -82,7 +106,7 @@ impl eframe::App for ServerApp {
         // did not work until the operator manually shut down and restarted the server.
         if auto_restart_requested() {
             self.save_window_positions();
-            self.stop_server_and_wait(Duration::from_millis(2500));
+            self.stop_server_and_wait(super::startup::RESTART_SERVER_WAIT);
             // Drop all hardware Arcs -> cpal streams, serial ports and
             // TCI connection are closed via their own Drop impls.
             self.yaesu = None;
@@ -93,11 +117,14 @@ impl eframe::App for ServerApp {
             self.ultrabeam = None;
             self.rotor = None;
             self.status_panel_state = None;
+            // The radios' threads let go of their ports and sound cards a pass of their loop
+            // later; the new process lists the cards at once (`radio_threads_running`).
+            self.wait_for_the_radios(super::startup::RESTART_RADIO_WAIT);
             // Give the OS time to release USB-HID + audio-device handles
             // before the new child enumeration starts. Empirically: 500-800
             // ms is enough on Windows; 600 ms is a safe middle ground
             // between "audio still claimed" and "operator notices the pause".
-            std::thread::sleep(Duration::from_millis(600));
+            std::thread::sleep(super::startup::RESTART_OS_RELEASE);
             spawn_replacement_and_exit();
         }
         // Track main window size and position
@@ -216,38 +243,44 @@ impl eframe::App for ServerApp {
                             }
                         }
                         ui.label(rust_i18n::t!("srv_audio_in").to_string());
-                        egui::ComboBox::from_id_salt("yaesu_audio")
+                        let list = egui::ComboBox::from_id_salt("yaesu_audio")
                             .selected_text(if self.yaesu_audio_device.is_empty() { rust_i18n::t!("srv_none").to_string() } else { self.yaesu_audio_device.clone() })
                             .width(200.0)
                             .show_ui(ui, |ui| {
                                 if ui.selectable_label(self.yaesu_audio_device.is_empty(), rust_i18n::t!("srv_none").to_string()).clicked() {
                                     self.yaesu_audio_device.clear();
                                 }
-                                for name in crate::yaesu::available_audio_inputs() {
+                                for name in self.audio_inputs.clone() {
                                     if ui.selectable_label(name == self.yaesu_audio_device, &name).clicked() {
                                         self.yaesu_audio_device = name;
                                     }
                                 }
                             });
+                        if list.response.clicked() {
+                            self.audio_lists.ask(crate::yaesu::available_audio_lists);
+                        }
                     });
                     // TX/output device: separately selectable so the transmit audio always
                     // goes to the right codec. Empty = same as
                     // the input; choose this when the capture/render endpoints have different names.
                     ui.horizontal(|ui| {
                         ui.label(rust_i18n::t!("srv_audio_out_tx").to_string());
-                        egui::ComboBox::from_id_salt("yaesu_audio_out")
+                        let list = egui::ComboBox::from_id_salt("yaesu_audio_out")
                             .selected_text(if self.yaesu_audio_output_device.is_empty() { rust_i18n::t!("srv_same_as_input").to_string() } else { self.yaesu_audio_output_device.clone() })
                             .width(200.0)
                             .show_ui(ui, |ui| {
                                 if ui.selectable_label(self.yaesu_audio_output_device.is_empty(), rust_i18n::t!("srv_same_as_input").to_string()).clicked() {
                                     self.yaesu_audio_output_device.clear();
                                 }
-                                for name in crate::yaesu::available_audio_outputs() {
+                                for name in self.audio_outputs.clone() {
                                     if ui.selectable_label(name == self.yaesu_audio_output_device, &name).clicked() {
                                         self.yaesu_audio_output_device = name;
                                     }
                                 }
                             });
+                        if list.response.clicked() {
+                            self.audio_lists.ask(crate::yaesu::available_audio_lists);
+                        }
                     });
 
                     ui.add_space(4.0);
@@ -288,35 +321,41 @@ impl eframe::App for ServerApp {
                             }
                         }
                         ui.label(rust_i18n::t!("srv_audio_in").to_string());
-                        egui::ComboBox::from_id_salt("yaesu2_audio")
+                        let list = egui::ComboBox::from_id_salt("yaesu2_audio")
                             .selected_text(if self.yaesu2_audio_device.is_empty() { rust_i18n::t!("srv_none").to_string() } else { self.yaesu2_audio_device.clone() })
                             .width(200.0)
                             .show_ui(ui, |ui| {
                                 if ui.selectable_label(self.yaesu2_audio_device.is_empty(), rust_i18n::t!("srv_none").to_string()).clicked() {
                                     self.yaesu2_audio_device.clear();
                                 }
-                                for name in crate::yaesu::available_audio_inputs() {
+                                for name in self.audio_inputs.clone() {
                                     if ui.selectable_label(name == self.yaesu2_audio_device, &name).clicked() {
                                         self.yaesu2_audio_device = name;
                                     }
                                 }
                             });
+                        if list.response.clicked() {
+                            self.audio_lists.ask(crate::yaesu::available_audio_lists);
+                        }
                     });
                     ui.horizontal(|ui| {
                         ui.label(rust_i18n::t!("srv_audio_out_tx").to_string());
-                        egui::ComboBox::from_id_salt("yaesu2_audio_out")
+                        let list = egui::ComboBox::from_id_salt("yaesu2_audio_out")
                             .selected_text(if self.yaesu2_audio_output_device.is_empty() { rust_i18n::t!("srv_same_as_input").to_string() } else { self.yaesu2_audio_output_device.clone() })
                             .width(200.0)
                             .show_ui(ui, |ui| {
                                 if ui.selectable_label(self.yaesu2_audio_output_device.is_empty(), rust_i18n::t!("srv_same_as_input").to_string()).clicked() {
                                     self.yaesu2_audio_output_device.clear();
                                 }
-                                for name in crate::yaesu::available_audio_outputs() {
+                                for name in self.audio_outputs.clone() {
                                     if ui.selectable_label(name == self.yaesu2_audio_output_device, &name).clicked() {
                                         self.yaesu2_audio_output_device = name;
                                     }
                                 }
                             });
+                        if list.response.clicked() {
+                            self.audio_lists.ask(crate::yaesu::available_audio_lists);
+                        }
                     });
                     self.render_radio_model_settings(ui, 1);
                     ui.label(egui::RichText::new(rust_i18n::t!("srv_radio2_note").to_string()).size(10.0).color(Color32::GRAY));
@@ -700,8 +739,22 @@ impl eframe::App for ServerApp {
 
                     ui.add_space(8.0);
 
+                    // The server the Settings button stopped still holds the ports and the sound cards for a
+                    // moment: the start waits for it, at most `STOPPING_WAIT`.
+                    let old = self.old_server();
+                    match old {
+                        super::startup::OldServer::Gone => {}
+                        super::startup::OldServer::Stopping => {
+                            ui.label(egui::RichText::new(rust_i18n::t!("srv_stopping").to_string()).color(egui::Color32::GRAY));
+                            ctx.request_repaint_after(Duration::from_millis(100));
+                        }
+                        super::startup::OldServer::Late => {
+                            ui.colored_label(egui::Color32::from_rgb(255, 165, 0), rust_i18n::t!("srv_stopping_late").to_string());
+                            ctx.request_repaint_after(Duration::from_millis(500));
+                        }
+                    }
                     // The same answer the lines above came from.
-                    let may_start = refusal.is_none();
+                    let may_start = refusal.is_none() && old != super::startup::OldServer::Stopping;
                     if ui.add_enabled(may_start, egui::Button::new(rust_i18n::t!("srv_save_start").to_string())).clicked() {
                         self.start_server();
                     }
@@ -823,10 +876,12 @@ impl eframe::App for ServerApp {
                     // `Drop for ServerApp`.
                     sdr_remote_theme::rule(ui);
                     if ui.button(rust_i18n::t!("srv_settings").to_string()).clicked() {
-                        // Stop server (thread finishes in background)
+                        // Stop server (thread finishes in background; the start waits for it, `old_server`)
                         if let Some(tx) = self.shutdown_tx.take() {
                             let _ = tx.send(true);
                         }
+                        self.stopping_since = Some(std::time::Instant::now());
+                        self.stopping_given_free = false;
                         self.yaesu = None;
                         self.amplitec = None;
                         self.tuner = None;
@@ -858,6 +913,8 @@ impl eframe::App for ServerApp {
 
         // Tuner secondary window
         if matches!(self.mode, Mode::Running) && self.show_tuner_window {
+            // The Tune key: the window's Tune and a macro's tune step take the client's route.
+            let tune_key = self.status_panel_state.as_ref().and_then(|s| s.tune_key.get().cloned());
             if let Some(ref tuner_ref) = self.tuner {
                 let status = tuner_ref.status();
 
@@ -931,7 +988,7 @@ impl eframe::App for ServerApp {
                         }
                         egui::CentralPanel::default().show(ctx, |ui| {
                             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                            render_tuner_panel(ui, &tuner_for_window, &status, &mut self.show_tuner_log);
+                            render_tuner_panel(ui, tune_key.as_ref(), &status, &mut self.show_tuner_log);
 
                             ui.add_space(4.0);
                             sdr_remote_theme::rule(ui);
@@ -960,7 +1017,7 @@ impl eframe::App for ServerApp {
                                     render_macro_button(
                                         ui, i, &self.macro_slots, &macro_status,
                                         &self.macro_runner, &self.macro_cat_tx,
-                                        &self.tuner,
+                                        &tune_key,
                                     );
                                 }
                             });
@@ -970,7 +1027,7 @@ impl eframe::App for ServerApp {
                                     render_macro_button(
                                         ui, i, &self.macro_slots, &macro_status,
                                         &self.macro_runner, &self.macro_cat_tx,
-                                        &self.tuner,
+                                        &tune_key,
                                     );
                                 }
                             });
@@ -1097,6 +1154,8 @@ impl eframe::App for ServerApp {
                                     ui, &amplitec_for_window, &status,
                                     &labels,
                                     &mut self.amplitec_max_w, &mut self.amplitec_tx_blocked,
+                                    &mut self.amplitec_b_radio,
+                                    &mut self.amplitec_tune_watts,
                                     &log_entries, &mut self.show_amplitec_log,
                                     rx_only_unguarded,
                                 );
@@ -1106,9 +1165,13 @@ impl eframe::App for ServerApp {
                                     // table to the clients (read-only display).
                                     let mw = self.amplitec_max_w;
                                     let tb = self.amplitec_tx_blocked;
+                                    let b_radio = self.amplitec_b_radio;
+                                    let tune_watts = self.amplitec_tune_watts;
                                     crate::config::modify_config(|cfg| {
                                         cfg.amplitec_max_w = mw;
                                         cfg.amplitec_tx_blocked = tb;
+                                        cfg.amplitec_b_radio = b_radio;
+                                        cfg.amplitec_tune_watts = tune_watts;
                                     });
                                 }
                             });
@@ -1210,7 +1273,7 @@ impl eframe::App for ServerApp {
                                     crate::pa_policy::PA_SPE,
                                 );
                                 render_spe_panel(ui, &spe_for_window, &status, &log_entries,
-                                    &mut self.show_spe_log, &mut self.spe_peak_power, &mut self.spe_peak_time, drive_pct,
+                                    &mut self.show_spe_log, &mut self.spe_held_power, drive_pct,
                                     &self.active_pa, spe_operate_allowed);
                             });
                         });
@@ -1276,7 +1339,7 @@ impl eframe::App for ServerApp {
                                     crate::pa_policy::PA_RF2K,
                                 );
                                 render_rf2k_panel(ui, &rf2k_for_window, &status,
-                                    &mut self.rf2k_peak_power, &mut self.rf2k_peak_time,
+                                    &mut self.rf2k_held_power,
                                     &self.active_pa, &mut self.rf2k_confirm_fw_close, rf2k_operate_allowed,
                                     self.drive_level.load(Ordering::Relaxed));
                                 render_rf2k_debug_section(ui, &rf2k_for_window, &status,
@@ -1581,7 +1644,8 @@ impl ServerApp {
         // press a button to learn what the server works out on its own at start.
         // Once per session and per port: a radio that is off must not put this
         // into a loop.
-        if self.probe_model[s].is_none() && !self.probe_busy[s] && !self.probe_attempted[s] {
+        // Not while the server the Settings button stopped still holds the port (`old_server`).
+        if self.probe_model[s].is_none() && !self.probe_busy[s] && !self.probe_attempted[s] && self.old_server() != super::startup::OldServer::Stopping {
             self.start_model_probe(slot);
         }
         if self.probe_busy[s] {
@@ -1707,8 +1771,8 @@ impl ServerApp {
     /// thread, so the answer comes back over a channel and the screen shows a
     /// spinner until it does.
     ///
-    /// The port is free here: the settings screen only exists while the server is
-    /// stopped. Should a probe still be finishing when Save & Start opens the
+    /// The port is free here: the settings screen asks it by itself only once the
+    /// server the Settings button stopped is gone (`old_server`). Should a probe still be finishing when Save & Start opens the
     /// same port, the radio's own reconnect loop picks it up a moment later - it
     /// already handles a port that is briefly busy.
     fn start_model_probe(&mut self, slot: u8) {

@@ -198,6 +198,9 @@ pub enum PttFace {
     RxOnly,
     /// The USB cable is gone while we key the radio.
     UsbLost,
+    /// Its carrier tunes a StockCorner: from the PTT that decided the tune until it is over
+    /// (`TunerShows::tune_ptt`). Over a refusal, for the press that started it is refused.
+    Tune,
     /// A CW run of ours keys this transmitter (`cw_on_air`).
     Cw,
     /// The server still reads this radio's settings: it starts no
@@ -220,6 +223,8 @@ pub struct PttFaceInputs {
     pub unavailable: bool,
     pub rx_only: bool,
     pub usb_lost: bool,
+    /// This transmitter's carrier tunes (`RadioState::tune_ptt`).
+    pub tune: bool,
     pub cw_sign: bool,
     /// The radio is still loading (`YaesuStatePacket::loading` != 0).
     pub loading: bool,
@@ -238,6 +243,8 @@ pub fn ptt_face(i: PttFaceInputs) -> PttFace {
         PttFace::RxOnly
     } else if i.usb_lost {
         PttFace::UsbLost
+    } else if i.tune {
+        PttFace::Tune
     } else if i.cw_sign {
         PttFace::Cw
     } else if i.mic_missing {
@@ -271,6 +278,21 @@ mod ptt_face_tests {
         assert_eq!(ptt_face(PttFaceInputs { loading: true, ..no_mic }), PttFace::NoMic);
         assert_eq!(ptt_face(PttFaceInputs { unavailable: true, ..no_mic }), PttFace::Unavailable);
         assert_eq!(ptt_face(PttFaceInputs { rx_only: true, ..no_mic }), PttFace::RxOnly);
+    }
+
+    /// A transmitter whose carrier tunes says "Tune", over a refusal, a missing microphone and the
+    /// rest, under the faces that say it cannot transmit at all.
+    #[test]
+    fn a_tune_shows_on_its_ptt() {
+        let tune = PttFaceInputs { tune: true, ..Default::default() };
+        assert_eq!(ptt_face(tune), PttFace::Tune);
+        assert_eq!(ptt_face(PttFaceInputs { refused: true, ..tune }), PttFace::Tune, "the press that started it is refused");
+        assert_eq!(ptt_face(PttFaceInputs { mic_missing: true, ..tune }), PttFace::Tune, "a carrier needs no microphone");
+        assert_eq!(ptt_face(PttFaceInputs { loading: true, own_tx: false, ..tune }), PttFace::Tune);
+        assert_eq!(ptt_face(PttFaceInputs { cw_sign: true, ..tune }), PttFace::Tune);
+        assert_eq!(ptt_face(PttFaceInputs { usb_lost: true, ..tune }), PttFace::UsbLost);
+        assert_eq!(ptt_face(PttFaceInputs { rx_only: true, ..tune }), PttFace::RxOnly);
+        assert_eq!(ptt_face(PttFaceInputs { unavailable: true, ..tune }), PttFace::Unavailable);
     }
 
     #[test]
@@ -399,11 +421,25 @@ mod tests {
         // The whole wiring, every tick and not only on the edge.
         assert_eq!(engine.matches("\
                     yaesu_tx[1].ptt(yaesu2_ptt);
-                    state.smeter_tx = meter_window.step(ptt, state.server_tx, start.elapsed().as_millis() as u64);
+                    let own_tx = meter_window.step(ptt, state.server_tx, start.elapsed().as_millis() as u64);
+                    state.step_meter(own_tx, Instant::now());
                     state.tx_window_open = meter_window.open();
                     state.auto_ref_paused = auto_ref_hold.step(state.tx_window_open || state.other_tx, start.elapsed().as_millis() as u64);").count(), 1);
         assert_eq!(engine.matches("state.tx_window_open = ").count(), 1);
-        assert_eq!(engine.matches("state.smeter_tx = ").count(), 1);
+        assert_eq!(engine.matches("state.smeter_tx = ").count(), 0);
+        // The end of a Tune takes its watts off at once, not when they lapse.
+        assert_eq!(engine.matches("state.tune_meter.tunes(state.thetis_tune, Instant::now());").count(), 1);
+        // The same tick: each microphone level of its own transmitter, and the amplifiers' power held.
+        for line in [
+            "state.quiet_microphones(ptt, [yaesu_ptt, yaesu2_ptt]);",
+            "state.hold_amplifier_power(&mut held_power, Instant::now());",
+            "held_power = Default::default();",
+            "let goes_to = crate::roger::radios_of_frame(roger_tone.as_ref().map(|(_, ch, _)| *ch), multi_tx, [yaesu_ptt, yaesu2_ptt]);",
+            "state.take_radio_microphone(goes_to, level, beep_level);",
+            "for ([to_slot0, to_slot1], mut frame) in [(goes_to.voice, voice), (goes_to.beep, beep)] {",
+        ] {
+            assert_eq!(engine.matches(line).count(), 1, "{line}");
+        }
         // Every Thetis meter on the desktop draws its scale from it, and the
         // phone's PTT flag is left to what is not a meter.
         for (name, ui) in [
@@ -428,7 +464,7 @@ mod tests {
         // The desktop's peak needle and spectrum take their cue from the meter
         // (P3-P7).
         let sync = include_str!("../../sdr-remote-client/src/ui/sync_state.rs");
-        assert!(sync.contains("            state.smeter,\n            state.smeter_tx || state.other_tx,\n        );"), "the peak needle's cue");
+        assert!(sync.contains("&mut self.smeter_peak_time, state.smeter, state.smeter_tx || state.other_tx);"), "the peak needle's cue");
         // The desktop no longer switches its spectrum at TX; all four
         // automatic references pause on the engine's word (build 176).
         assert_eq!(sync.matches("self.auto_ref_paused = state.auto_ref_paused;").count(), 1);
@@ -444,15 +480,18 @@ mod tests {
         for (name, ui) in [("rx_controls.rs", rx_controls), ("update.rs", update_rs)] {
             assert_eq!(ui.matches("ui.add_enabled_ui(!ptt_active, |ui| controls::render_mode_selector(ui, ctx))").count(), 1, "{name}");
         }
-        let persistence = include_str!("../../sdr-remote-client/src/ui/persistence.rs");
-        assert_eq!(persistence.matches("let block_mode = matches!(vfo, Vfo::A) && self.thetis_mode_locked();").count(), 1);
+        // A band taken back on RX1 waits too, on the desktop and the phone alike (`band_memory`).
+        let bands = include_str!("band_memory.rs");
+        assert_eq!(bands.matches("let block_mode = !rx2 && h.thetis_mode_locked();").count(), 1);
         let update = include_str!("../../sdr-remote-client/src/ui/update.rs");
         assert_eq!(update.matches("tx_spectrum_saved").count(), 0, "no transmit settings to save any more (build 176)");
         // The phone's copies of the spectrum defaults and the auto-ref wait:
         // two languages, so held equal here.
         use crate::state::{SPECTRUM_AUTO_REF_DEFAULT, SPECTRUM_RANGE_DEFAULT_DB};
-        assert_eq!(main.matches(&format!("prefs.getFloat(\"spectrum_range\", {}f)", SPECTRUM_RANGE_DEFAULT_DB as i32)).count(), 1);
-        assert_eq!(main.matches(&format!("prefs.getBoolean(\"auto_ref_enabled\", {})", SPECTRUM_AUTO_REF_DEFAULT)).count(), 1);
+        // RX1's view is in the ViewModel, where the panels set it too.
+        assert_eq!(view_model.matches(&format!("viewPrefs.getFloat(\"spectrum_range\", {}f)", SPECTRUM_RANGE_DEFAULT_DB as i32)).count(), 1);
+        assert_eq!(view_model.matches(&format!("viewPrefs.getBoolean(\"auto_ref_enabled\", {})", SPECTRUM_AUTO_REF_DEFAULT)).count(), 1);
+        assert_eq!(main.matches("getFloat(\"spectrum_range\"").count() + main.matches("getBoolean(\"auto_ref_enabled\"").count(), 0, "read in one place");
 
     }
 

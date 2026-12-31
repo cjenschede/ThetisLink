@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use log::{debug, info, warn};
+
+use crate::antenna_air::AntennaAir;
 use serde::{Deserialize, Serialize};
 
 /// RF2K-S power amplifier HTTP controller.
@@ -14,6 +16,8 @@ use serde::{Deserialize, Serialize};
 pub struct Rf2k {
     cmd_tx: mpsc::Sender<Rf2kCmd>,
     status: Arc<Mutex<Rf2kStatus>>,
+    /// Whether something transmits: no other antenna then.
+    air: Arc<AntennaAir>,
 }
 
 /// Observed operate-mode for the drive observer.
@@ -322,16 +326,42 @@ impl Rf2k {
         let status = Arc::new(Mutex::new(Rf2kStatus::default()));
 
         let status_for_thread = status.clone();
+        let air = Arc::new(AntennaAir::default());
+        let air_for_thread = air.clone();
         let base_url = format!("http://{}", addr);
 
         std::thread::Builder::new()
             .name("rf2k-http".to_string())
             .spawn(move || {
-                rf2k_thread(cmd_rx, status_for_thread, &base_url, cat_tx, thetis_drive_level);
+                rf2k_thread(cmd_rx, status_for_thread, air_for_thread, &base_url, cat_tx, thetis_drive_level);
             })
             .expect("Failed to spawn RF2K thread");
 
-        Self { cmd_tx, status }
+        Self { cmd_tx, status, air }
+    }
+
+    /// Whether something transmits, as the network loop and the client commands read it.
+    pub fn air(&self) -> &AntennaAir {
+        &self.air
+    }
+
+    /// Whether it may go to another antenna now, for the buttons of the server screen.
+    pub fn antenna_may_switch(&self) -> bool {
+        antenna_may_switch(self.air.noted(), &self.status.lock().unwrap())
+    }
+
+    /// A request for an antenna (type 0 internal 1 to 4, 1 external), the one way to it: refused
+    /// while something transmits. The HTTP thread looks once more before it sends
+    /// (`antenna_now`), since a command can wait there behind a slow answer.
+    pub fn request_antenna(&self, antenna_type: u8, number: u8, from: &str) -> bool {
+        let name = antenna_name(antenna_type, number);
+        if !self.antenna_may_switch() {
+            warn!("RF2K-S: antenna {name} ({from}) refused: something is on the air, or the amplifier does not answer");
+            return false;
+        }
+        info!("RF2K-S: antenna {name} asked ({from})");
+        self.send_command(Rf2kCmd::SetAntenna { antenna_type, number });
+        true
     }
 
     pub fn send_command(&self, cmd: Rf2kCmd) {
@@ -343,9 +373,48 @@ impl Rf2k {
     }
 }
 
+/// Whether the amplifier may go to another antenna: not while something transmits, by our own
+/// account or by the power it measures (30 W, as for its tuner: below that the reading of an idle
+/// amplifier may lie), nor while it does not answer: its own account is old then. Its interface
+/// does not say whether its PTT input is on.
+fn antenna_may_switch(on_the_air: bool, amplifier: &Rf2kStatus) -> bool {
+    !on_the_air && amplifier.connected && amplifier.forward_w < 30
+}
+
+/// The last look at an antenna command, right before it is sent: `air_free` reads the air at
+/// this moment (`AntennaAir::free_now`). Sends it or says why not.
+fn antenna_now(
+    (antenna_type, number): (u8, u8),
+    tune_carrier: bool,
+    air_free: impl FnOnce() -> bool,
+    amplifier: &Rf2kStatus,
+    send: impl FnOnce() -> Result<(), String>,
+) -> bool {
+    let name = antenna_name(antenna_type, number);
+    if tune_carrier || !antenna_may_switch(!air_free(), amplifier) {
+        warn!("RF2K-S: antenna {name} refused right before it was sent: something transmits, or that is not known");
+        return false;
+    }
+    match send() {
+        Ok(()) => {
+            info!("RF2K-S: antenna {name} sent");
+            true
+        }
+        Err(e) => {
+            warn!("RF2K-S: antenna {name} not taken by the amplifier: {e}");
+            false
+        }
+    }
+}
+
+fn antenna_name(antenna_type: u8, number: u8) -> String {
+    if antenna_type == 1 { "Ext".to_string() } else { number.to_string() }
+}
+
 fn rf2k_thread(
     cmd_rx: mpsc::Receiver<Rf2kCmd>,
     status: Arc<Mutex<Rf2kStatus>>,
+    air: Arc<AntennaAir>,
     base_url: &str,
     cat_tx: Option<tokio::sync::mpsc::Sender<String>>,
     thetis_drive_level: Option<Arc<AtomicU8>>,
@@ -392,6 +461,15 @@ fn rf2k_thread(
                 // Wait for Pi to enter AUTO_TUNING state before polling
                 std::thread::sleep(Duration::from_millis(2000));
                 tune_carrier_active = true;
+            }
+            Ok(Rf2kCmd::SetAntenna { antenna_type, number }) => {
+                let mut amplifier = status.lock().unwrap().clone();
+                // After a poll that failed what it said of its PTT and power is old.
+                amplifier.connected &= consecutive_failures == 0;
+                if antenna_now((antenna_type, number), tune_carrier_active, || air.free_now(), &amplifier, || put_antenna(&client, base_url, antenna_type, number)) {
+                    // Brief delay then poll
+                    std::thread::sleep(Duration::from_millis(100));
+                }
             }
             Ok(cmd) => {
                 let is_drive_config = matches!(cmd, Rf2kCmd::SetDriveConfig(_));
@@ -633,6 +711,22 @@ fn poll_status(client: &reqwest::blocking::Client, base_url: &str) -> Result<Rf2
     Ok(s)
 }
 
+/// Asks the amplifier for an antenna; a refusal of its own is an error too.
+fn put_antenna(client: &reqwest::blocking::Client, base_url: &str, antenna_type: u8, number: u8) -> Result<(), String> {
+    let body = if antenna_type == 1 {
+        serde_json::json!({"type": "EXTERNAL"})
+    } else {
+        serde_json::json!({"type": "INTERNAL", "number": number})
+    };
+    client
+        .put(format!("{}/antennas/active", base_url))
+        .json(&body)
+        .send()
+        .and_then(|r| r.error_for_status())
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 fn execute_command(client: &reqwest::blocking::Client, base_url: &str, cmd: &Rf2kCmd) {
     let result = match cmd {
         Rf2kCmd::SetOperate(operate) => {
@@ -651,19 +745,8 @@ fn execute_command(client: &reqwest::blocking::Client, base_url: &str, cmd: &Rf2
                 .map(|_| ())
                 .map_err(|e| e.to_string())
         }
-        Rf2kCmd::SetAntenna { antenna_type, number } => {
-            let body = if *antenna_type == 1 {
-                serde_json::json!({"type": "EXTERNAL"})
-            } else {
-                serde_json::json!({"type": "INTERNAL", "number": *number})
-            };
-            client
-                .put(format!("{}/antennas/active", base_url))
-                .json(&body)
-                .send()
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        }
+        // Only through `antenna_now`, which looks at the air first.
+        Rf2kCmd::SetAntenna { .. } => Err("an antenna is not sent from here".to_string()),
         Rf2kCmd::ErrorReset => {
             client
                 .post(format!("{}/error/reset", base_url))
@@ -1481,6 +1564,156 @@ impl DriveObserverState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No way to another antenna goes round the transmit check: the command is made in one place
+    /// and looked at once more where it is sent.
+    #[test]
+    fn no_antenna_switch_while_something_transmits() {
+        let amplifier = |forward_w| Rf2kStatus { connected: true, forward_w, ..Rf2kStatus::default() };
+        for (on_the_air, watts, may) in [(false, 0, true), (true, 0, false), (false, 29, true), (false, 30, false), (true, 500, false)] {
+            assert_eq!(antenna_may_switch(on_the_air, &amplifier(watts)), may, "{on_the_air} {watts}");
+        }
+        assert!(!antenna_may_switch(false, &Rf2kStatus { connected: false, ..amplifier(0) }), "it does not answer");
+        let (cmd_tx, sent) = mpsc::channel();
+        let r = Rf2k { cmd_tx, status: Arc::new(Mutex::new(amplifier(0))), air: Arc::default() };
+        for _ in 0..2 {
+            r.air().note(true);
+            assert!(!r.request_antenna(0, 2, "client") && sent.try_recv().is_err(), "transmitting");
+            r.air().note(false);
+            r.status.lock().unwrap().forward_w = 30;
+            assert!(!r.request_antenna(1, 1, "client") && sent.try_recv().is_err(), "power through it");
+            r.status.lock().unwrap().forward_w = 0;
+            r.status.lock().unwrap().connected = false;
+            assert!(!r.request_antenna(1, 1, "client") && sent.try_recv().is_err(), "it does not answer");
+            r.status.lock().unwrap().connected = true;
+            assert!(r.request_antenna(1, 1, "client"));
+            assert!(matches!(sent.try_recv(), Ok(Rf2kCmd::SetAntenna { antenna_type: 1, number: 1 })));
+        }
+        let code = |src: &str| src.split("mod tests {").next().unwrap().replace("\r\n", "\n");
+        let (rf2k, network, screen) = (code(include_str!("rf2k.rs")), include_str!("network.rs").replace("\r\n", "\n"), include_str!("ui/rf2k.rs"));
+        assert_eq!(rf2k.matches("send_command(Rf2kCmd::SetAntenna {").count(), 1);
+        assert_eq!(network.matches("SetAntenna").count() + screen.matches("SetAntenna").count(), 0, "only through request_antenna");
+        assert_eq!(screen.matches(".request_antenna(").count(), 2);
+        // The client's way reads the air itself, right before it asks; the loop keeps it for the rest.
+        let client = network.find("rf2k_ref.air().note(on_the_air);").unwrap();
+        assert!(network[..client].trim_end().ends_with("let on_the_air = self.ptt.lock().await.tx_now().on_the_air();"));
+        assert!(network[client..].find("rf2k_ref.request_antenna(").unwrap() < 900);
+        assert_eq!(rf2k.matches("put_antenna(").count(), 2, "itself and the thread, through antenna_now");
+        assert_eq!(rf2k.matches("/antennas/active\", base_url))\n        .json").count(), 1);
+    }
+
+    /// The last look at a command: not sent while the air, the amplifier itself or its own tune
+    /// says transmitting, nor while it does not answer. Twice.
+    #[test]
+    fn an_antenna_waiting_behind_a_slow_answer_is_looked_at_again() {
+        use std::cell::Cell;
+        let free = Cell::new(true);
+        let sent = Cell::new(0);
+        let send = || {
+            sent.set(sent.get() + 1);
+            Ok(())
+        };
+        let idle = Rf2kStatus { connected: true, ..Rf2kStatus::default() };
+        for pass in 1..=2 {
+            free.set(false);
+            assert!(!antenna_now((0, 2), false, || free.get(), &idle, send), "transmitting began");
+            free.set(true);
+            assert!(!antenna_now((0, 2), true, || free.get(), &idle, send), "its own tune carrier");
+            assert!(!antenna_now((0, 2), false, || free.get(), &Rf2kStatus { forward_w: 30, ..idle.clone() }, send), "power");
+            assert!(!antenna_now((0, 2), false, || free.get(), &Rf2kStatus { connected: false, ..idle.clone() }, send), "no answer");
+            assert_eq!(sent.get(), pass - 1, "nothing went out");
+            assert!(antenna_now((1, 1), false, || free.get(), &idle, send));
+            assert_eq!(sent.get(), pass);
+            assert!(!antenna_now((1, 1), false, || free.get(), &idle, || Err("409".into())), "a refusal of the amplifier is no switch");
+        }
+    }
+
+    /// The real thread with the real HTTP and the real transmitter state, though the loop's own
+    /// note says receive all along: of antennas 1 to 6 only those asked in receive, with the
+    /// amplifier answering, reach it. Each is handled before the state changes again: the thread
+    /// has polled twice since.
+    #[test]
+    fn the_thread_reads_the_air_before_it_sends() {
+        use crate::ptt::PttController;
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicBool, AtomicU32};
+        let v = r#"{"value": 0, "max_value": 0, "unit": ""}"#;
+        let all = format!(
+            r#"{{"temperature": {v}, "voltage": {v}, "current": {v}, "forward": {v}, "reflected": {v}, "swr": {v}, "band": {v}, "frequency": {v},
+                "status": "", "mode": "AUTO", "type": "INTERNAL", "number": 1, "operate_mode": "STANDBY", "has_drive": false, "drive_power": 0,
+                "ssb": [], "am": [], "cont": []}}"#
+        );
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let (puts, polls, answers) = (Arc::new(Mutex::new(Vec::<String>::new())), Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(true)));
+        let (puts2, polls2, answers2) = (puts.clone(), polls.clone(), answers.clone());
+        std::thread::spawn(move || {
+            for s in listener.incoming() {
+                let Ok(mut s) = s else { return };
+                let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+                let mut buf = [0u8; 2048];
+                let mut got = String::new();
+                while let Ok(n) = s.read(&mut buf) {
+                    got.push_str(&String::from_utf8_lossy(&buf[..n]));
+                    let whole = got.split_once("\r\n\r\n").is_some_and(|(head, body)| !head.starts_with("PUT") || !body.is_empty());
+                    if n == 0 || whole {
+                        break;
+                    }
+                }
+                if got.starts_with("GET /power") {
+                    polls2.fetch_add(1, Ordering::SeqCst);
+                }
+                let mut code = if answers2.load(Ordering::SeqCst) { "200 OK" } else { "503 Busy" };
+                if got.starts_with("PUT /antennas/active") {
+                    let body = got.split_once("\r\n\r\n").unwrap().1.to_string();
+                    if body.contains("\"number\":9") {
+                        code = "409 Conflict";
+                    } else {
+                        puts2.lock().unwrap().push(body);
+                    }
+                }
+                let _ = s.write_all(format!("HTTP/1.1 {code}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{all}", all.len()).as_bytes());
+            }
+        });
+        let r = Rf2k::new(&addr, None, None);
+        let polled_twice = || {
+            let (from, until) = (polls.load(Ordering::SeqCst), Instant::now() + Duration::from_secs(20));
+            while polls.load(Ordering::SeqCst) < from + 2 {
+                assert!(Instant::now() < until, "the thread stands still");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let ptt = Arc::new(tokio::sync::Mutex::new(PttController::new_tci(None, None)));
+        r.air().read_from(Arc::downgrade(&ptt));
+        polled_twice();
+        polled_twice();
+        for first in [1u8, 4] {
+            ptt.blocking_lock().transmit_for_test(true);
+            assert!(r.request_antenna(0, first, "test"), "the loop's note still says receive");
+            polled_twice();
+            ptt.blocking_lock().transmit_for_test(false);
+            assert!(r.request_antenna(0, first + 1, "test"));
+            polled_twice();
+            // One poll without an answer: what it last said of itself is old.
+            answers.store(false, Ordering::SeqCst);
+            polls.fetch_add(0, Ordering::SeqCst);
+            let from = polls.load(Ordering::SeqCst);
+            while polls.load(Ordering::SeqCst) == from {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            r.send_command(Rf2kCmd::SetAntenna { antenna_type: 0, number: first + 2 });
+            polled_twice();
+            answers.store(true, Ordering::SeqCst);
+            polled_twice();
+            polled_twice();
+        }
+        let sent: Vec<bool> = (1..=6).map(|n| puts.lock().unwrap().iter().any(|b| b.contains(&format!("\"number\":{n}")))).collect();
+        assert_eq!((sent, puts.lock().unwrap().len()), (vec![false, true, false, false, true, false], 2));
+        // A refusal of the amplifier is an error, not a switch.
+        let client = reqwest::blocking::Client::new();
+        assert!(put_antenna(&client, &format!("http://{addr}"), 0, 9).is_err());
+        assert!(put_antenna(&client, &format!("http://{addr}"), 0, 1).is_ok());
+    }
 
     /// The Pi names its rows; the row order is `rf2k_drive`'s. `row_mut` is
     /// where they meet, and this ties it to `CATEGORY_NAMES`.

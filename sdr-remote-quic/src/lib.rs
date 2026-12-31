@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#![deny(unused_must_use)] // a result that must be used and is not: a loss nobody sees (waarborg 11)
 
 //! The direct path over QUIC.
 //!

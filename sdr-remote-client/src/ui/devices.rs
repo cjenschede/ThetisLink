@@ -2,105 +2,7 @@
 
 use super::*;
 
-/// Visual state for `antenna_button`.
-#[derive(Clone, Copy)]
-enum AntennaState {
-    Active,
-    Blocked,
-    Inactive,
-}
-
-/// Two-line antenna button - visually identical to the server version
-/// (`sdr-remote-server::ui::amplitec::antenna_button`) so client and
-/// server share the same look. No rename context menu here:
-/// labels are managed only on the server, clients show the current
-/// CSV broadcast.
-fn antenna_button(
-    ui: &mut egui::Ui,
-    enabled: bool,
-    pos: u8,
-    alias: &str,
-    state: AntennaState,
-    max_width: f32,
-) -> egui::Response {
-    use egui::{vec2, Align2, FontId, Sense, Stroke};
-
-    let pos_text = format!("Ant{}", pos);
-    let alias_text = alias.trim();
-
-    let style = ui.style().clone();
-    let pos_font: FontId = egui::TextStyle::Small.resolve(&style);
-    let alias_font: FontId = egui::TextStyle::Button.resolve(&style);
-
-    let pos_galley = ui.painter().layout_no_wrap(
-        pos_text.clone(),
-        pos_font.clone(),
-        Color32::PLACEHOLDER,
-    );
-    let alias_galley = ui.painter().layout_no_wrap(
-        alias_text.to_string(),
-        alias_font.clone(),
-        Color32::PLACEHOLDER,
-    );
-
-    let pad_x = 10.0_f32;
-    let pad_y = 4.0_f32;
-    let gap = 1.0_f32;
-    let natural_w = pos_galley.size().x.max(alias_galley.size().x) + pad_x * 2.0;
-    let width = natural_w.min(max_width).max(24.0);
-    let height = pos_galley.size().y + alias_galley.size().y + pad_y * 2.0 + gap;
-
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
-
-    let visuals = ui.visuals();
-    let (mut fill, stroke_color) = match state {
-        AntennaState::Active => (Color32::from_rgb(100, 160, 230), visuals.widgets.active.fg_stroke.color),
-        AntennaState::Blocked => (
-            Color32::from_rgb(180, 180, 180),
-            visuals.widgets.inactive.fg_stroke.color,
-        ),
-        AntennaState::Inactive => (
-            visuals.widgets.inactive.bg_fill,
-            visuals.widgets.inactive.fg_stroke.color,
-        ),
-    };
-    if enabled && response.hovered() {
-        fill = fill.linear_multiply(1.15);
-    }
-
-    let painter = ui.painter();
-    painter.rect_filled(rect, 4.0, fill);
-    painter.rect_stroke(rect, 4.0, Stroke::new(1.0, stroke_color));
-
-    let (pos_color, alias_color) = match state {
-        AntennaState::Active => (Color32::WHITE, Color32::from_rgb(220, 230, 245)),
-        AntennaState::Blocked => (Color32::from_rgb(120, 120, 120), Color32::from_rgb(160, 160, 160)),
-        AntennaState::Inactive => (Color32::from_rgb(20, 20, 30), Color32::from_rgb(90, 90, 100)),
-    };
-
-    let center_x = rect.center().x;
-    let top_y = rect.top() + pad_y + pos_galley.size().y * 0.5;
-    let bottom_y = rect.bottom() - pad_y - alias_galley.size().y * 0.5;
-    painter.text(
-        egui::pos2(center_x, top_y),
-        Align2::CENTER_CENTER,
-        &pos_text,
-        pos_font,
-        pos_color,
-    );
-    if !alias_text.is_empty() {
-        painter.text(
-            egui::pos2(center_x, bottom_y),
-            Align2::CENTER_CENTER,
-            alias_text,
-            alias_font,
-            alias_color,
-        );
-    }
-
-    response
-}
+use sdr_remote_theme::antenna::{antenna_button, antenna_state, AntennaState};
 
 impl SdrRemoteApp {
     pub(super) fn render_devices_screen(&mut self, ui: &mut egui::Ui) {
@@ -160,6 +62,8 @@ impl SdrRemoteApp {
         });
         super::helpers::rule(ui);
 
+        let (may_switch_a, may_switch_b) = (self.amplitec_port_usable(false), self.amplitec_port_usable(true));
+
         // Port A - TX+RX
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -174,17 +78,10 @@ impl SdrRemoteApp {
             let spacing = ui.spacing().item_spacing.x;
             let max_btn_w = ((available - 5.0 * spacing) / 6.0).max(24.0);
             for pos in 1..=6u8 {
-                let is_active = self.amplitec_switch_a == pos;
-                let is_blocked = self.amplitec_switch_b == pos;
+                let state = antenna_state(pos, self.amplitec_switch_a, self.amplitec_switch_b);
+                let is_blocked = state == AntennaState::Blocked;
                 let label = self.amplitec_label_a(pos);
-                let state = if is_active {
-                    AntennaState::Active
-                } else if is_blocked {
-                    AntennaState::Blocked
-                } else {
-                    AntennaState::Inactive
-                };
-                let resp = antenna_button(ui, self.amplitec_connected, pos, &label, state, max_btn_w);
+                let resp = antenna_button(ui, may_switch_a, pos, &label, state, max_btn_w);
                 if resp.clicked() {
                     let _ = self.cmd_tx.send(Command::SetAmplitecSwitchA(pos));
                 }
@@ -209,17 +106,10 @@ impl SdrRemoteApp {
             let spacing = ui.spacing().item_spacing.x;
             let max_btn_w = ((available - 5.0 * spacing) / 6.0).max(24.0);
             for pos in 1..=6u8 {
-                let is_active = self.amplitec_switch_b == pos;
-                let is_blocked = self.amplitec_switch_a == pos;
+                let state = antenna_state(pos, self.amplitec_switch_b, self.amplitec_switch_a);
+                let is_blocked = state == AntennaState::Blocked;
                 let label = self.amplitec_label_b(pos);
-                let state = if is_active {
-                    AntennaState::Active
-                } else if is_blocked {
-                    AntennaState::Blocked
-                } else {
-                    AntennaState::Inactive
-                };
-                let resp = antenna_button(ui, self.amplitec_connected, pos, &label, state, max_btn_w);
+                let resp = antenna_button(ui, may_switch_b, pos, &label, state, max_btn_w);
                 if resp.clicked() {
                     let _ = self.cmd_tx.send(Command::SetAmplitecSwitchB(pos));
                 }
@@ -297,6 +187,41 @@ impl SdrRemoteApp {
             });
     }
 
+    /// Where the StockCorner's Tune key goes: by the SDR, by the Yaesu on B, or both.
+    pub(super) fn tune_key_at(&self) -> sdr_remote_logic::tune_key_at::TuneKeyAt {
+        sdr_remote_logic::tune_key_at::tune_key_at(self.tuner_can_tune, self.tuner_connected, self.tune_at)
+    }
+
+    /// The StockCorner's Tune key, wherever `tune_key_at` puts it: one look and one press. The
+    /// state is the server's (it says idle when the frequency drifted from the last tune). `small`
+    /// in a Yaesu window, under its audio key beside its PTT; the radio's own ATU Tune is in the
+    /// same window, so there its words say StockCorner ("SC") and the two Tunes are not one word.
+    pub(super) fn stockcorner_tune_key(&mut self, ui: &mut egui::Ui, small: bool) {
+        let (tune_color, tune_text) = match self.tuner_state {
+            // Tuning = blue
+            1 => (Color32::from_rgb(60, 120, 220), if small { rust_i18n::t!("yaesu_sc_tune_tuning") } else { rust_i18n::t!("main_tune_tuning") }),
+            // Done OK = green
+            2 => (Color32::from_rgb(50, 180, 50), if small { rust_i18n::t!("yaesu_sc_tune_ok") } else { rust_i18n::t!("main_tune_ok") }),
+            // Timeout/Aborted = orange
+            3 | 4 => (Color32::from_rgb(220, 160, 40), if small { rust_i18n::t!("yaesu_sc_tune_failed") } else { rust_i18n::t!("main_tune_failed") }),
+            // Idle = grey
+            _ => (Color32::from_rgb(80, 80, 80), if small { rust_i18n::t!("yaesu_sc_tune") } else { rust_i18n::t!("main_tune") }),
+        };
+        let tune_text = tune_text.to_string();
+        let (size, min) = if small { (11.0, Vec2::new(54.0, 20.0)) } else { (16.0, Vec2::new(70.0, 36.0)) };
+        let tune_btn = egui::Button::new(RichText::new(tune_text).size(size).color(Color32::WHITE))
+            .fill(tune_color)
+            .min_size(min);
+        let hover = if small { rust_i18n::t!("yaesu_stockcorner_tune_hover") } else { rust_i18n::t!("main_tune_hover") };
+        if ui.add(tune_btn).on_hover_text(hover.to_string()).clicked() {
+            if self.tuner_state == 1 {
+                let _ = self.cmd_tx.send(Command::TunerAbort);
+            } else {
+                let _ = self.cmd_tx.send(Command::TunerTune);
+            }
+        }
+    }
+
     pub(super) fn render_device_tuner(&mut self, ui: &mut egui::Ui, amber: Color32) {
         ui.horizontal(|ui| {
             ui.heading(rust_i18n::t!("dev_jc4s_title").to_string());
@@ -372,6 +297,13 @@ impl SdrRemoteApp {
         }
     }
 
+    /// Sends an Ultrabeam frequency and direction from the screen; one being chosen on a control
+    /// goes.
+    pub(super) fn ub_set(&mut self, khz: u16, direction: u8) {
+        self.ub_chosen = None;
+        let _ = self.cmd_tx.send(Command::UbSetFrequency(khz, direction));
+    }
+
     fn render_tuner_live(&mut self, ui: &mut egui::Ui, t: &sdr_remote_core::tuner_settings::TunerLive, amber: Color32) {
         use sdr_remote_core::tuner_settings::TunerSetting;
         sdr_remote_theme::group(ui).show(ui, |ui| {
@@ -405,13 +337,14 @@ impl SdrRemoteApp {
                         .step_by(setting.step() as f64)
                         .suffix(if setting.in_ms() { " ms" } else { " V" })
                         .fixed_decimals(if setting.in_ms() { 0 } else { 2 });
+                    // Also for a tuner whose board is away, which the line above says; a key has no room
+                    // to say it and turns nothing then (`tuner_on_panel`).
                     let r = ui.add(slider).on_hover_text(hover);
                     if r.dragged() {
-                        self.tuner_edit = Some(TunerEdit { slot: t.slot, setting, value: v, released: None });
+                        self.tuner_slid(t.slot, setting, v, true);
                     }
                     if r.drag_stopped() || (r.changed() && !r.dragged()) {
-                        self.tuner_edit = Some(TunerEdit { slot: t.slot, setting, value: v, released: Some(std::time::Instant::now()) });
-                        let _ = self.cmd_tx.send(Command::TunerSetting { slot: t.slot, setting, value: v });
+                        self.tuner_slid(t.slot, setting, v, false);
                     }
                 });
             }
@@ -547,16 +480,6 @@ impl SdrRemoteApp {
 
         ui.add_space(4.0);
 
-        // Peak hold: update peak, decay after 1 second
-        let now = Instant::now();
-        if self.spe_power_w > self.spe_peak_power {
-            self.spe_peak_power = self.spe_power_w;
-            self.spe_peak_time = now;
-        } else if now.duration_since(self.spe_peak_time).as_millis() > 1000 {
-            self.spe_peak_power = self.spe_power_w;
-            self.spe_peak_time = now;
-        }
-
         // Auto-scale based on power level: L=500W, M=1000W, H=1500W
         let (max_w, divisions): (f32, &[(f32, &str)]) = match self.spe_power_level {
             0 => (500.0, &[(0.0, "0"), (100.0, "100"), (200.0, "200"), (300.0, "300"), (400.0, "400"), (500.0, "500")]),
@@ -582,7 +505,7 @@ impl SdrRemoteApp {
         ui.painter().rect_filled(fill_rect, 2.0, bar_color);
 
         // Peak hold marker (thin white line)
-        let peak_frac = (self.spe_peak_power as f32 / max_w).clamp(0.0, 1.0);
+        let peak_frac = (self.spe_held_power_w as f32 / max_w).clamp(0.0, 1.0);
         if peak_frac > 0.01 {
             let peak_x = bar_rect.left() + bar_w * peak_frac;
             ui.painter().line_segment(
@@ -592,11 +515,11 @@ impl SdrRemoteApp {
         }
 
         // Watt text inside bar
-        if self.spe_power_w > 0 {
+        if self.spe_held_power_w > 0 {
             ui.painter().text(
                 bar_rect.center(),
                 egui::Align2::CENTER_CENTER,
-                format!("{}W", self.spe_power_w),
+                format!("{}W", self.spe_held_power_w),
                 egui::FontId::proportional(12.0),
                 Color32::WHITE,
             );
@@ -704,6 +627,7 @@ impl SdrRemoteApp {
         // Row 2: Antenna buttons + Band + Freq
         ui.horizontal(|ui| {
             let int_ant = self.rf2k_antenna_type == 0;
+            let may_switch = self.rf2k_antenna_usable();
             for (nr, cmd) in [(1u8, Command::Rf2kAnt1), (2, Command::Rf2kAnt2),
                               (3, Command::Rf2kAnt3), (4, Command::Rf2kAnt4)] {
                 let is_active = int_ant && self.rf2k_antenna_number == nr;
@@ -714,7 +638,7 @@ impl SdrRemoteApp {
                 } else {
                     egui::Button::new(&label)
                 };
-                if ui.add_enabled(self.rf2k_connected, btn).clicked() {
+                if ui.add_enabled(may_switch, btn).clicked() {
                     let _ = self.cmd_tx.send(cmd);
                 }
             }
@@ -725,7 +649,7 @@ impl SdrRemoteApp {
             } else {
                 egui::Button::new("Ext")
             };
-            if ui.add_enabled(self.rf2k_connected, ext_btn).clicked() {
+            if ui.add_enabled(may_switch, ext_btn).clicked() {
                 let _ = self.cmd_tx.send(Command::Rf2kAntExt);
             }
 
@@ -735,16 +659,6 @@ impl SdrRemoteApp {
                 ui.label(format!("{} kHz", self.rf2k_frequency_khz));
             }
         });
-
-        // Power bar with peak hold
-        let now = Instant::now();
-        if self.rf2k_forward_w > self.rf2k_peak_power {
-            self.rf2k_peak_power = self.rf2k_forward_w;
-            self.rf2k_peak_time = now;
-        } else if now.duration_since(self.rf2k_peak_time).as_millis() > 1000 {
-            self.rf2k_peak_power = self.rf2k_forward_w;
-            self.rf2k_peak_time = now;
-        }
 
         // Auto-scale: 200, 500, 1000, 1500W
         let max_w: f32 = if self.rf2k_max_forward_w > 1000 { 1500.0 }
@@ -767,7 +681,7 @@ impl SdrRemoteApp {
         ui.painter().rect_filled(fill_rect, 2.0, bar_color);
 
         // Peak hold marker
-        let peak_frac = (self.rf2k_peak_power as f32 / max_w).clamp(0.0, 1.0);
+        let peak_frac = (self.rf2k_held_power_w as f32 / max_w).clamp(0.0, 1.0);
         if peak_frac > 0.01 {
             let peak_x = bar_rect.left() + bar_w * peak_frac;
             ui.painter().line_segment(
@@ -776,11 +690,11 @@ impl SdrRemoteApp {
             );
         }
 
-        if self.rf2k_forward_w > 0 {
+        if self.rf2k_held_power_w > 0 {
             ui.painter().text(
                 bar_rect.center(),
                 egui::Align2::CENTER_CENTER,
-                format!("{}W", self.rf2k_forward_w),
+                format!("{}W", self.rf2k_held_power_w),
                 egui::FontId::proportional(12.0),
                 Color32::WHITE,
             );
@@ -808,17 +722,10 @@ impl SdrRemoteApp {
         }
 
         // Tuner controls
-        let tuner_edit = self.rf2k_connected && !self.rf2k_operate && self.rf2k_forward_w < 30;
+        let tuner_edit = self.rf2k_tuner_editable();
         let is_manual = self.rf2k_tuner_mode == 2;
         ui.horizontal(|ui| {
-            let mode_text = match self.rf2k_tuner_mode {
-                0 => "OFF",
-                1 => "BYP",
-                2 => "MAN",
-                3 | 5 => "TUNING",
-                4 => "AUTO",
-                _ => "?",
-            };
+            let mode_text = super::radio_state::rf2k_tuner_mode_name(self.rf2k_tuner_mode);
             let mode_color = match self.rf2k_tuner_mode {
                 3 | 5 => Color32::from_rgb(200, 200, 50),
                 4 => Color32::from_rgb(50, 180, 50),
@@ -842,7 +749,7 @@ impl SdrRemoteApp {
             }
 
             // Bypass - shows current state
-            let is_bypass = self.rf2k_tuner_mode == 1 || self.rf2k_tuner_setup == "BYPASS";
+            let is_bypass = self.rf2k_bypassed();
             let byp_btn = if is_bypass {
                 egui::Button::new(RichText::new(rust_i18n::t!("dev_bypass").to_string()).strong())
                     .fill(Color32::from_rgb(255, 170, 40)).small()
@@ -1201,11 +1108,7 @@ impl SdrRemoteApp {
         // Direction buttons
         ui.horizontal(|ui| {
             ui.label(rust_i18n::t!("dev_direction").to_string());
-            let dirs: [(String, u8); 3] = [
-                (rust_i18n::t!("dev_normal").to_string(), 0u8),
-                ("180\u{00B0}".to_string(), 1),
-                ("BiDir".to_string(), 2),
-            ];
+            let dirs = super::radio_state::UB_DIRECTIONS.map(|d| (super::radio_state::ub_direction_name(d), d));
             for (label, dir) in &dirs {
                 let is_active = self.ub_direction == *dir;
                 let btn = if is_active {
@@ -1215,7 +1118,7 @@ impl SdrRemoteApp {
                     egui::Button::new(label.as_str())
                 };
                 if ui.add_enabled(self.ub_connected, btn).clicked() {
-                    let _ = self.cmd_tx.send(Command::UbSetFrequency(self.ub_frequency_khz, *dir));
+                    self.ub_set(self.ub_frequency_khz, *dir);
                 }
             }
         });
@@ -1227,12 +1130,13 @@ impl SdrRemoteApp {
                 if ui.add_enabled(self.ub_connected && self.ub_frequency_khz > 0,
                     egui::Button::new(label)).clicked() {
                     let new_khz = (self.ub_frequency_khz as i32 + step).max(1800).min(54000) as u16;
-                    let _ = self.cmd_tx.send(Command::UbSetFrequency(new_khz, self.ub_direction));
+                    self.ub_set(new_khz, self.ub_direction);
                 }
             }
             super::helpers::rule(ui);
             let (track_hz, track_label) = self.ub_track_vfo();
-            let track_khz = (track_hz / 1000) as u16;
+            // In range before the cast: a VFO on 70 cm would wrap into it as a u16.
+            let track_khz = (track_hz / 1000).min(u16::MAX as u64) as u16;
             let can_sync = self.ub_connected && track_khz >= 1800 && track_khz <= 54000
                 && track_khz != self.ub_frequency_khz;
             let sync_btn = egui::Button::new(RichText::new(rust_i18n::t!("dev_sync_fmt", label = track_label).to_string()).strong())
@@ -1240,7 +1144,7 @@ impl SdrRemoteApp {
             if ui.add_enabled(can_sync, sync_btn).on_hover_text(
                 rust_i18n::t!("dev_set_ultrabeam_to", label = track_label, khz = track_khz).to_string()
             ).clicked() {
-                let _ = self.cmd_tx.send(Command::UbSetFrequency(track_khz, self.ub_direction));
+                self.ub_set(track_khz, self.ub_direction);
             }
             ui.checkbox(&mut self.ub_auto_track, rust_i18n::t!("dev_auto").to_string())
                 .on_hover_text(rust_i18n::t!("dev_auto_track_fmt", label = track_label).to_string());
@@ -1277,14 +1181,10 @@ impl SdrRemoteApp {
         // Band presets
         ui.horizontal_wrapped(|ui| {
             ui.label(rust_i18n::t!("dev_band_colon").to_string());
-            let presets: &[(&str, u16)] = &[
-                ("40m", 7100), ("30m", 10125), ("20m", 14175), ("17m", 18118),
-                ("15m", 21225), ("12m", 24940), ("10m", 28500), ("6m", 50150),
-            ];
-            for &(name, center_khz) in presets {
+            for (name, center_khz) in sdr_remote_core::ultrabeam::BANDS {
                 if ui.add_enabled(self.ub_connected,
                     egui::Button::new(name)).clicked() {
-                    let _ = self.cmd_tx.send(Command::UbSetFrequency(center_khz, self.ub_direction));
+                    self.ub_set(center_khz, self.ub_direction);
                 }
             }
         });
@@ -1412,6 +1312,7 @@ impl SdrRemoteApp {
         // Compass circle - click to GoTo
         if let Some(goto) = Self::render_compass(ui, angle_deg, target_deg, self.rotor_connected) {
             let _ = self.cmd_tx.send(Command::RotorGoTo(goto));
+            self.surface_rotor_target = None;
         }
 
         ui.add_space(4.0);
@@ -1420,6 +1321,7 @@ impl SdrRemoteApp {
         ui.horizontal(|ui| {
             if ui.add_enabled(self.rotor_connected, egui::Button::new(rust_i18n::t!("dev_stop").to_string()).min_size(egui::vec2(70.0, 30.0))).clicked() {
                 let _ = self.cmd_tx.send(Command::RotorStop);
+                self.surface_rotor_target = None;
             }
 
             ui.label(rust_i18n::t!("dev_goto").to_string());
@@ -1432,6 +1334,7 @@ impl SdrRemoteApp {
                     let angle_x10 = (deg * 10.0).round() as u16;
                     if angle_x10 <= 3600 {
                         let _ = self.cmd_tx.send(Command::RotorGoTo(angle_x10));
+                        self.surface_rotor_target = None;
                     }
                 }
             }
@@ -1527,26 +1430,6 @@ impl SdrRemoteApp {
     }
 }
 
-/// The tuner slider the operator moves, or let go of: drawn with its own value
-/// while dragged, and for a moment after the release, until the server's value
-/// (which follows the command) has come back, so the slider does not jump back.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct TunerEdit {
-    pub slot: u8,
-    pub setting: sdr_remote_core::tuner_settings::TunerSetting,
-    pub value: f32,
-    pub released: Option<std::time::Instant>,
-}
-
-/// How long a released slider shows its own value.
-const TUNER_EDIT_HOLD: std::time::Duration = std::time::Duration::from_secs(1);
-
-impl TunerEdit {
-    pub fn showing(&self, now: std::time::Instant) -> bool {
-        self.released.is_none_or(|at| now.saturating_duration_since(at) < TUNER_EDIT_HOLD)
-    }
-}
-
 /// The label and the hover text of a tuner setting.
 fn tuner_setting_texts(setting: sdr_remote_core::tuner_settings::TunerSetting) -> (String, String) {
     use sdr_remote_core::tuner_settings::TunerSetting;
@@ -1562,7 +1445,7 @@ fn tuner_setting_texts(setting: sdr_remote_core::tuner_settings::TunerSetting) -
 
 #[cfg(test)]
 mod tuner_edit_tests {
-    use super::TunerEdit;
+    use crate::ui::radio_state::TunerEdit;
     use sdr_remote_core::tuner_settings::TunerSetting;
     use std::time::{Duration, Instant};
 
@@ -1579,6 +1462,8 @@ mod tuner_edit_tests {
         assert!(!let_go.showing(t0 + Duration::from_millis(1100)));
         let src = &sdr_remote_core::source_text::production_code(include_str!("devices.rs"));
         assert!(src.contains("if r.drag_stopped() || (r.changed() && !r.dragged()) {"));
-        assert_eq!(src.matches("Command::TunerSetting {").count(), 1);
+        assert_eq!(src.matches("Command::TunerSetting {").count(), 0, "through `set_tuner`");
+        let run = &sdr_remote_core::source_text::production_code(include_str!("../../../sdr-remote-logic/src/radio_function.rs"));
+        assert_eq!(run.matches("Command::TunerSetting {").count(), 1);
     }
 }

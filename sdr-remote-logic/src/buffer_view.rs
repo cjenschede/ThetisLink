@@ -29,13 +29,14 @@ use crate::state::RadioState;
 /// sends it again well within this while the view is drawn; three heartbeats.
 pub const BUFFER_VIEW_ASK_FOR: Duration = Duration::from_millis(1500);
 
-/// The capabilities a heartbeat carries: the buffer view while it is asked
-/// for, its receive buffer with it (build 17).
+/// The capabilities a heartbeat carries: the power of a Tune always, the buffer
+/// view while it is asked for, its receive buffer with it (build 17).
 pub fn heartbeat_capabilities(wanted_until: Option<Instant>, now: Instant) -> Capabilities {
+    let always = Capabilities::NONE.with(Capabilities::TUNE_POWER);
     if wanted_until.is_some_and(|until| now < until) {
-        Capabilities::NONE.with(Capabilities::BUFFER_VIEW).with(Capabilities::RX_BUFFER_VIEW)
+        always.with(Capabilities::BUFFER_VIEW).with(Capabilities::RX_BUFFER_VIEW)
     } else {
-        Capabilities::NONE
+        always
     }
 }
 
@@ -361,12 +362,15 @@ mod tests {
     #[test]
     fn the_heartbeat_asks_only_while_the_view_is_drawn() {
         let t0 = Instant::now();
-        assert_eq!(heartbeat_capabilities(None, t0), Capabilities::NONE);
+        assert_eq!(heartbeat_capabilities(None, t0), Capabilities::NONE.with(Capabilities::TUNE_POWER));
         let until = Some(t0 + BUFFER_VIEW_ASK_FOR);
         assert!(heartbeat_capabilities(until, t0).has(Capabilities::BUFFER_VIEW));
         assert!(heartbeat_capabilities(until, t0).has(Capabilities::RX_BUFFER_VIEW), "the receive buffer with it");
         assert!(!heartbeat_capabilities(until, t0 + BUFFER_VIEW_ASK_FOR).has(Capabilities::RX_BUFFER_VIEW), "lapsed with it");
         assert!(!heartbeat_capabilities(until, t0 + BUFFER_VIEW_ASK_FOR).has(Capabilities::BUFFER_VIEW), "lapsed");
+        for asked in [None, until] {
+            assert!(heartbeat_capabilities(asked, t0).has(Capabilities::TUNE_POWER), "and the power of a Tune always");
+        }
         assert_eq!(samples_to_ms(960, 48_000, 1), 20);
         assert_eq!(samples_to_ms(1920, 48_000, 2), 20, "a stereo ring holds two samples per instant");
         assert_eq!(samples_to_ms(0, 0, 0), 0, "no rate: no division by zero");

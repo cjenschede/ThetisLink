@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- The control panels, by maker and product, so that no other device of these makers gets the offer
+     (sdr-remote-surface masterhub::known; a test holds the two equal): the MasterHub modules 0x2516
+     (Base, 15 keys, faders, 3 knobs, 2 rollers, Dial), the Streonor S6 Mini 0x1500:0x3006 and the
+     N4 Pro 0x5548:0x1021. -->
+<resources>
+    <usb-device vendor-id="9494" product-id="502" />
+    <usb-device vendor-id="9494" product-id="510" />
+    <usb-device vendor-id="9494" product-id="512" />
+    <usb-device vendor-id="9494" product-id="514" />
+    <usb-device vendor-id="9494" product-id="516" />
+    <usb-device vendor-id="9494" product-id="518" />
+    <usb-device vendor-id="5376" product-id="12294" />
+    <usb-device vendor-id="21832" product-id="4129" />
+</resources>

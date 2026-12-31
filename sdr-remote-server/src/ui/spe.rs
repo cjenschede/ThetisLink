@@ -13,8 +13,7 @@ pub(super) fn render_spe_panel(
     status: &spe_expert::SpeStatus,
     log_entries: &[(String, String)],
     show_log: &mut bool,
-    peak_power: &mut u16,
-    peak_time: &mut std::time::Instant,
+    held_power: &mut sdr_remote_core::held_power::HeldPower,
     drive_level: u8,
     active_pa: &Arc<AtomicU8>,
     // May this PA be switched INTO Operate? `active_pa` is a permission: two
@@ -149,15 +148,7 @@ pub(super) fn render_spe_panel(
 
     ui.add_space(4.0);
 
-    // Peak hold: update peak, decay after 1 second
-    let now = std::time::Instant::now();
-    if status.forward_power > *peak_power {
-        *peak_power = status.forward_power;
-        *peak_time = now;
-    } else if now.duration_since(*peak_time).as_millis() > 1000 {
-        *peak_power = status.forward_power;
-        *peak_time = now;
-    }
+    let peak_power = held_power.take(status.forward_power, std::time::Instant::now());
 
     // Auto-scale based on power level: L=500W, M=1000W, H=1500W
     let (max_w, divisions): (f32, &[(f32, &str)]) = match status.power_level {
@@ -184,7 +175,7 @@ pub(super) fn render_spe_panel(
     ui.painter().rect_filled(fill_rect, 2.0, bar_color);
 
     // Peak hold marker (thin white line)
-    let peak_frac = (*peak_power as f32 / max_w).clamp(0.0, 1.0);
+    let peak_frac = (peak_power as f32 / max_w).clamp(0.0, 1.0);
     if peak_frac > 0.01 {
         let peak_x = bar_rect.left() + bar_w * peak_frac;
         ui.painter().line_segment(

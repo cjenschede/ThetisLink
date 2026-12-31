@@ -262,6 +262,10 @@ impl OpusDecoder {
 }
 
 
+/// The bitrate a new wideband transmit encoder starts at; a caller that changes
+/// it (the Yaesu path, per mode) starts its own bookkeeping from this one.
+pub const WIDEBAND_TX_BITRATE_BPS: i32 = 24_000;
+
 /// Opus encoder configured for 16kHz mono VOIP with FEC (wideband)
 pub struct OpusEncoderWideband {
     encoder: Encoder,
@@ -275,7 +279,7 @@ impl OpusEncoderWideband {
 
         // 24 kbps: good quality for wideband voice
         encoder
-            .set_bitrate(Bitrate::BitsPerSecond(24_000))
+            .set_bitrate(Bitrate::BitsPerSecond(WIDEBAND_TX_BITRATE_BPS))
             .context("set bitrate")?;
         encoder
             .set_bandwidth(Bandwidth::Wideband)

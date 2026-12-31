@@ -43,6 +43,12 @@ pub fn tx_gain_from_fraction(frac: f32) -> f32 {
     tx_gain_factor(TX_GAIN_DB_MIN + frac.min(1.0) * (TX_GAIN_DB_MAX - TX_GAIN_DB_MIN))
 }
 
+/// The way back from `tx_gain_from_fraction`: the knob position 0..1 of a factor (off is 0).
+pub fn fraction_of_tx_gain(factor: f32) -> f32 {
+    if !(factor > 0.0) { return 0.0; }
+    ((tx_gain_db(factor) - TX_GAIN_DB_MIN) / (TX_GAIN_DB_MAX - TX_GAIN_DB_MIN)).clamp(0.0, 1.0)
+}
+
 /// A Yaesu radio keeps its mic gain stored as a quarter of the factor: it was
 /// boosted four times at the end of the chain, and the stored number keeps that
 /// meaning so a profile sounds as loud as before and an older version reads it.
@@ -56,6 +62,16 @@ pub fn clamp_yaesu_mic_gain(stored: f32) -> f32 {
 #[cfg(test)]
 mod tx_gain_tests {
     use super::*;
+
+    /// A knob position goes to a factor and back.
+    #[test]
+    fn a_gain_knob_position_comes_back_from_its_factor() {
+        for i in 1..=20 {
+            let frac = i as f32 / 20.0;
+            assert!((fraction_of_tx_gain(tx_gain_from_fraction(frac)) - frac).abs() < 1e-4, "{frac}");
+        }
+        assert_eq!(fraction_of_tx_gain(0.0), 0.0);
+    }
 
     /// dB and factor go back and forth; the bottom is off; the old ranges fit.
     #[test]
@@ -77,6 +93,7 @@ mod tx_gain_tests {
 
 /// Commands sent from UI to engine via mpsc channel.
 /// Replaces SharedState write operations.
+#[cfg_attr(feature = "testing", derive(Debug))]
 pub enum Command {
     /// Ask the connected server for its own problem-report attachment, cleaned
     /// on its side. Answered in numbered parts; the result lands in

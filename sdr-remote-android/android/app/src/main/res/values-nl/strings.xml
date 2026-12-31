@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 <!-- Nederlandse vertaling. Ham-afkortingen/mode-namen/product-namen blijven Engels. -->
 <resources>
     <!-- De taal waarin Android dit bestand heeft gekozen. Gaat naar de Rust-kant,
@@ -68,6 +69,8 @@
     <string name="settings_mic_bt">BT-headset</string>
     <string name="settings_none">(geen)</string>
     <string name="settings_mic_tx_hint">Schakelt TX-profiel automatisch bij mic-wissel</string>
+    <string name="tx_profile_missing">TX-profiel \'%1$s\' van deze microfoon staat niet in deze radiosoftware; kies er een in Instellingen. Het TX-profiel blijft zoals het is.</string>
+    <string name="settings_mic_profile_other_software">(geen hier; %1$s)</string>
     <string name="settings_mic_gate_delay">Mic-gate-vertraging (experimenteel):</string>
     <string name="settings_gate_radio_software_mic">%1$s telefoonmic</string>
     <string name="settings_gate_yaesu_mic">Yaesu telefoonmic</string>
@@ -144,6 +147,7 @@
 
     <!-- PttButton -->
     <string name="ptt_tx_in_use">TX in gebruik</string>
+    <string name="ptt_tune">Tune</string>
 
     <!-- RadioControls -->
     <string name="radio_power_shutdown">AFSLUITEN!</string>
@@ -370,4 +374,18 @@
          nothing on this screen refuses to work over it. -->
     <string name="stats_build_mismatch">De server draait %1$s en deze app %2$s: dat hoort dezelfde build te zijn.</string>
     <string name="stats_build_too_old">een build die te oud is om te zeggen welke</string>
+    <string name="panels_title">Bedieningspanelen (USB):</string>
+    <string name="panels_import">Panelenbestand importeren</string>
+    <string name="panels_hint">Het bestand thetislink-surfaces.conf van de desktop. Indelen gebeurt op de desktop.</string>
+    <string name="panels_knob_step">Afstemstap per draaiklik:</string>
+    <string name="panels_file_none">Nog geen panelenbestand</string>
+    <string name="panels_file_read">Panelenbestand gelezen</string>
+    <string name="panels_file_unread">Panelenbestand gelezen; %1$d regels niet: %2$s</string>
+    <string name="panels_file_failed">Het bestand kon niet gelezen worden</string>
+    <string name="panels_icons_import">Iconenmap importeren</string>
+    <string name="panels_icons_read">%1$d plaatjes voor de toetsen</string>
+    <string name="panels_icons_skipped">%1$d plaatjes voor de toetsen; %2$d andere bestanden niet meegenomen</string>
+    <string name="panels_icons_none">Nog geen plaatjes voor de toetsen</string>
+    <string name="panels_icons_failed">De map kon niet gelezen worden</string>
+    <string name="panels_icons_hint">Een map met &lt;functie&gt;.png-bestanden, zoals naast de desktopclient (icons).</string>
 </resources>

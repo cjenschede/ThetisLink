@@ -119,7 +119,7 @@ impl SdrRemoteApp {
             ui.label("VFO A:");
             let vol_slider = egui::Slider::new(&mut self.vfo_a_volume, 0.001..=1.0)
                 .logarithmic(true)
-                .custom_formatter(|v, _| format!("{:.0}%", v * 100.0));
+                .custom_formatter(|v, _| super::radio_state::volume_text(v));
             let resp = ui.add(vol_slider).on_hover_text(rust_i18n::t!("main_hover_set_mix_volume").to_string());
             let scrolled = helpers::slider_wheel(ui, &resp, &mut self.vfo_a_volume, 0.001..=1.0, 0.02);
             if resp.changed() || scrolled {
@@ -164,9 +164,7 @@ impl SdrRemoteApp {
         // Only mutate local state if dispatch actually sent a command
         // (not on Disconnected / SendFailed) - otherwise UI state drifts vs. server state.
         if let Some((click, true)) = mode_action {
-            self.mode = click.mode;
-            self.filter_changed_at = None;
-            self.tci_control_changed_at = Some(Instant::now());
+            self.mode_taken_here(false, click.mode);
         }
 
         // -- Frequency step buttons (via controls::render_freq_step_controls) --
@@ -208,15 +206,15 @@ impl SdrRemoteApp {
                 ui.add_space(10.0);
 
                 // NR cycle
-                let nr_label = if self.nr_level == 0 { "NR".to_string() } else { format!("NR{}", self.nr_level) };
+                let nr_label = sdr_remote_logic::nr_steps::button_text(self.nr_level, self.radio_is_hpsdr_rs);
                 let nr_btn = if self.nr_level > 0 {
-                    egui::Button::new(RichText::new(&nr_label).strong())
+                    egui::Button::new(RichText::new(nr_label).strong())
                         .fill(Color32::from_rgb(100, 160, 230))
                 } else {
-                    egui::Button::new(&nr_label)
+                    egui::Button::new(nr_label)
                 };
                 if ui.add(nr_btn).on_hover_text(rust_i18n::t!("main_hover_nr").to_string()).clicked() {
-                    let new_val = if self.nr_level >= 4 { 0 } else { self.nr_level + 1 };
+                    let new_val = sdr_remote_logic::nr_steps::next(self.nr_level, self.radio_is_hpsdr_rs);
                     let _ = self.cmd_tx.send(Command::SetControl(ControlId::NoiseReduction, new_val as u16));
                     self.nr_level = new_val;
                 }
@@ -472,7 +470,7 @@ impl SdrRemoteApp {
             ui.label("VFO B:");
             let vol_slider = egui::Slider::new(&mut self.vfo_b_volume, 0.001..=1.0)
                 .logarithmic(true)
-                .custom_formatter(|v, _| format!("{:.0}%", v * 100.0));
+                .custom_formatter(|v, _| super::radio_state::volume_text(v));
             let resp = ui.add(vol_slider).on_hover_text(rust_i18n::t!("main_hover_set_mix_volume").to_string());
             let scrolled = helpers::slider_wheel(ui, &resp, &mut self.vfo_b_volume, 0.001..=1.0, 0.02);
             if resp.changed() || scrolled {
@@ -509,18 +507,10 @@ impl SdrRemoteApp {
             },
         );
         if let Some((click, true)) = mode_action {
-            self.rx2_mode = click.mode;
-            // Mirror the RX1 mode buttons.
-            // On click of an RX2 mode button we again accept
-            // server-side filter updates (the server's rx_filter_band
-            // after a mode switch overwrites the locally-adjusted filter
-            // edges that applied to the old mode profile). Without this
-            // reset the sync-loop compare on `state.mode_rx2 !=
-            // self.rx2_mode` is false because the optimistic `self.rx2_mode =
-            // click.mode` above already ran; so
-            // `rx2_filter_changed_at = Some(...)` stays set and the
-            // sync-loop ignores the incoming Rx2FilterLow/High ControlIds.
-            self.rx2_filter_changed_at = None;
+            // Taken here and held, as RX1's. The filter edges are taken again: the server's
+            // edges after a mode switch overwrite the ones adjusted for the old mode, and the
+            // sync loop's own mode-change reset does not fire, for the mode is already the new one.
+            self.mode_taken_here(true, click.mode);
         }
 
         // -- Frequency step buttons (via controls::render_freq_step_controls) --
@@ -549,12 +539,7 @@ impl SdrRemoteApp {
 
         // -- Filter bandwidth control --
         {
-            // Fallback to RX1 filter if RX2 filter not available (Thetis ZZRL/ZZRH may not respond)
-            let (fl, fh) = if self.rx2_filter_low_hz != 0 || self.rx2_filter_high_hz != 0 {
-                (self.rx2_filter_low_hz, self.rx2_filter_high_hz)
-            } else {
-                (self.filter_low_hz, self.filter_high_hz)
-            };
+            let (fl, fh) = self.rx2_filter_edges();
 
             ui.horizontal(|ui| {
                 if let Some((low, high)) = filter_width_buttons(ui, self.rx2_mode, fl, fh) {
@@ -569,16 +554,16 @@ impl SdrRemoteApp {
 
                 ui.add_space(10.0);
 
-                // NR cycle: OFF -> NR1 -> NR2 -> NR3 -> NR4 -> OFF
-                let nr_label = if self.rx2_nr_level == 0 { "NR".to_string() } else { format!("NR{}", self.rx2_nr_level) };
+                // NR cycle: the steps of the radio software
+                let nr_label = sdr_remote_logic::nr_steps::button_text(self.rx2_nr_level, self.radio_is_hpsdr_rs);
                 let nr_btn = if self.rx2_nr_level > 0 {
-                    egui::Button::new(RichText::new(&nr_label).strong())
+                    egui::Button::new(RichText::new(nr_label).strong())
                         .fill(Color32::from_rgb(100, 160, 230))
                 } else {
-                    egui::Button::new(&nr_label)
+                    egui::Button::new(nr_label)
                 };
                 if ui.add(nr_btn).on_hover_text(rust_i18n::t!("main_hover_nr").to_string()).clicked() {
-                    let new_val = if self.rx2_nr_level >= 4 { 0 } else { self.rx2_nr_level + 1 };
+                    let new_val = sdr_remote_logic::nr_steps::next(self.rx2_nr_level, self.radio_is_hpsdr_rs);
                     let _ = self.cmd_tx.send(Command::SetControl(ControlId::Rx2NoiseReduction, new_val as u16));
                     self.rx2_nr_level = new_val;
                 }
@@ -820,10 +805,10 @@ impl SdrRemoteApp {
             } else {
                 (&self.rx2_full_spectrum_bins, self.rx2_full_spectrum_center_hz, self.rx2_full_spectrum_span_hz)
             };
-            let rx2_full_span = if self.full_spectrum_enabled { self.rx2_full_spectrum_span_hz } else { self.rx2_spectrum_span_hz } as f64;
+            let (rx2_full_span, rx2_span_hz) = self.visible_span_hz(true);
             let wf_window = super::spectrum::WaterfallWindow {
                 center_hz: rx2_smooth_center as f64,
-                span_hz: self.rx2_waterfall.display_span_hz(rx2_full_span / (self.rx2_spectrum_zoom as f64).max(1.0)),
+                span_hz: rx2_span_hz,
                 row_span_hz: rx2_full_span,
             };
             // Fallback to RX1 filter values if RX2 filter not available (ZZRL/ZZRH unsupported)

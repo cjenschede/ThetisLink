@@ -84,3 +84,44 @@ pub(crate) fn with_timeout<T: Send + 'static>(
     rx.recv_timeout(timeout)
         .unwrap_or_else(|_| Err("Timeout: the COM port did not respond".to_string()))
 }
+
+#[cfg(test)]
+mod amp_peak_tests {
+    /// The RF2K-S and the SPE windows hold their forward power through `HeldPower`, the one rule of
+    /// every screen (the desktop and the phone hold theirs there too): each its own forward power, on
+    /// the clock of now, and no hold of its own.
+    #[test]
+    fn an_amplifier_window_holds_its_power_as_every_screen_does() {
+        for (name, src, watts) in [("rf2k.rs", include_str!("rf2k.rs"), "status.forward_w"), ("spe.rs", include_str!("spe.rs"), "status.forward_power")] {
+            let src = sdr_remote_core::source_text::production_code(src);
+            assert_eq!(src.matches(&format!("let peak_power = held_power.take({watts}, std::time::Instant::now());")).count(), 1, "{name} takes its power here");
+            assert_eq!(src.matches("held_power.take(").count(), 1, "{name}: once");
+            assert_eq!(src.matches("held_power: &mut sdr_remote_core::held_power::HeldPower").count(), if name == "rf2k.rs" { 2 } else { 1 }, "{name}: kept by the app");
+            for own in ["peak_time", "as_millis() > 1000", "Duration::from_secs("] {
+                assert_eq!(src.matches(own).count(), 0, "{name} has no hold of its own ({own})");
+            }
+        }
+        // Where the held power is drawn: the tick on each bar, the RF2K-S's scale and its number beside it.
+        for (name, src, drawn) in [
+            ("rf2k.rs", include_str!("rf2k.rs"), &["(max_fwd, fwd_divs): (f32, &[(f32, &str)]) = if peak_power > 1000 {", "} else if peak_power > 500 {", "} else if peak_power > 200 {", "let peak_frac = (peak_power as f32 / max_fwd).clamp(0.0, 1.0);", "Some(peak_frac), fwd_divs, max_fwd);", "let fwd_value = format!(\"({} W / {} W)\", status.forward_w, peak_power);"][..]),
+            ("spe.rs", include_str!("spe.rs"), &["let peak_frac = (peak_power as f32 / max_w).clamp(0.0, 1.0);", "let peak_x = bar_rect.left() + bar_w * peak_frac;", "[egui::pos2(peak_x, bar_rect.top()), egui::pos2(peak_x, bar_rect.bottom())],"][..]),
+        ] {
+            let src = sdr_remote_core::source_text::production_code(src);
+            for line in drawn {
+                assert_eq!(src.matches(line).count(), 1, "{name} draws the held power: {line}");
+            }
+        }
+        // And each window is given its own amplifier's.
+        let squeeze = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        let update = squeeze(&sdr_remote_core::source_text::production_code(include_str!("update.rs")));
+        for (call, holder) in [
+            ("render_spe_panel(ui, &spe_for_window, &status, &log_entries, &mut self.show_spe_log, &mut self.spe_held_power, drive_pct,", "&mut self.spe_held_power"),
+            ("render_rf2k_panel(ui, &rf2k_for_window, &status, &mut self.rf2k_held_power,", "&mut self.rf2k_held_power"),
+        ] {
+            assert_eq!(update.matches(call).count(), 1, "{call}");
+            assert_eq!(update.matches(holder).count(), 1, "{holder} goes to one window");
+        }
+        let app = sdr_remote_core::source_text::production_code(include_str!("mod.rs"));
+        assert_eq!(app.matches("_held_power: sdr_remote_core::held_power::HeldPower,").count(), 2, "one for each amplifier");
+    }
+}

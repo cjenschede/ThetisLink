@@ -24,11 +24,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import android.content.Context
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -80,6 +77,7 @@ fun FrequencyDisplay(
     mode: Int,
     transmitting: Boolean,
     otherTx: Boolean,
+    session: ULong,
     onFrequencyChange: (Long) -> Unit,
     onModeChange: (Int) -> Unit,
 ) {
@@ -138,7 +136,7 @@ fun FrequencyDisplay(
         Spacer(Modifier.height(4.dp))
 
         // S-meter bar (3-zone: labels above + bar + labels below, with peak hold)
-        SmeterBar(value = smeter, transmitting = transmitting, otherTx = otherTx)
+        SmeterBar(value = smeter, transmitting = transmitting, otherTx = otherTx, session = session)
 
         Spacer(Modifier.height(8.dp))
 
@@ -247,29 +245,20 @@ fun FrequencyDisplay(
     }
 }
 
+/// How long the S meter's peak needle holds: SMETER_PEAK_HOLD_S of the desktop and the panels, in
+/// milliseconds. Two languages, so a test of the app reads this number.
+const val SMETER_PEAK_HOLD_MS = 2000L
+
 /// `value` is dBm in RX mode and watts in TX mode, matching the wire format
 /// where `SmeterPacket.level` is signed deci-units (×10) of the same quantity.
+/// The peak needle holds as on the desktop and the panels (`rememberHeldPeak`): a higher reading at
+/// once, a lower one SMETER_PEAK_HOLD_MS after the last time it was there, cleared while
+/// transmitting (ours or another's), and started over in a new session (`session`, the link's
+/// session generation).
 @Composable
-fun SmeterBar(value: Float, transmitting: Boolean = false, otherTx: Boolean = false) {
-    // Peak hold state: instant attack, 1-second decay.  Default well below S0
-    // so the very first real sample wins.
-    var peakLevel by remember { mutableFloatStateOf(-200f) }
-    var peakTimeMs by remember { mutableLongStateOf(0L) }
-
-    val now = remember(value) { System.currentTimeMillis() }
-    if (!transmitting && !otherTx) {
-        if (value >= peakLevel) {
-            peakLevel = value
-            peakTimeMs = now
-        } else if (now - peakTimeMs > 1000L) {
-            peakLevel = value
-            peakTimeMs = now
-        }
-    }
-    // Reset peak when switching to TX
-    LaunchedEffect(transmitting, otherTx) {
-        if (transmitting || otherTx) { peakLevel = -200f; peakTimeMs = 0L }
-    }
+fun SmeterBar(value: Float, transmitting: Boolean = false, otherTx: Boolean = false, session: ULong = 0u) {
+    // Default well below S0 so the very first real sample wins; a new session begins there again.
+    val peakLevel = rememberHeldPeak(value, SMETER_PEAK_HOLD_MS, -200f, session, transmitting || otherTx)
 
     // 3-zone layout: labels above (10dp) + bar (14dp) + labels below (10dp) = 34dp
     val labelH = 10f  // dp equivalent in canvas coords; scaled below

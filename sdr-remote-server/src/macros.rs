@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use log::{info, warn};
 
-use crate::tuner::{self, Jc4sTuner};
+use crate::amplitec_b::TuneKey;
 
 pub const NUM_MACRO_SLOTS: usize = 24;
 
@@ -229,7 +229,7 @@ impl MacroRunner {
         slot_index: usize,
         def: MacroDef,
         cat_tx: tokio::sync::mpsc::Sender<String>,
-        tuner: Option<Arc<Jc4sTuner>>,
+        tune_key: Option<TuneKey>,
     ) {
         if self.is_running() {
             return;
@@ -262,8 +262,8 @@ impl MacroRunner {
                         info!("Macro [{}] aborted at step {}/{}", label, i + 1, def.actions.len());
                         // If aborting during a tune action, also abort the tuner
                         if matches!(action, MacroAction::Tune) {
-                            if let Some(ref t) = tuner {
-                                t.send_command(tuner::TunerCmd::AbortTune);
+                            if let Some(ref key) = tune_key {
+                                key.abort();
                             }
                         }
                         break;
@@ -296,35 +296,32 @@ impl MacroRunner {
                             }
                         }
                         MacroAction::Tune => {
-                            if let Some(ref t) = tuner {
+                            // The Tune key, as a client presses it: with a Yaesu on port B and a
+                            // StockCorner on its antenna it waits for a PTT of any client first.
+                            if let Some(ref key) = tune_key {
                                 info!("Macro [{}] step {}: tune", label, i + 1);
-                                t.send_command(tuner::TunerCmd::StartTune);
-
-                                // Wait for tune to complete (max 35s)
-                                let timeout = std::time::Duration::from_secs(35);
+                                key.press();
+                                let timeout = crate::amplitec_b::ARMED_FOR + std::time::Duration::from_secs(35);
                                 let start = std::time::Instant::now();
-
-                                // Wait for TUNING state first
+                                // The press reaches the network loop first.
                                 std::thread::sleep(std::time::Duration::from_millis(200));
-
                                 loop {
                                     if abort.load(Ordering::SeqCst) {
-                                        t.send_command(tuner::TunerCmd::AbortTune);
+                                        key.abort();
                                         break;
                                     }
                                     if start.elapsed() > timeout {
                                         warn!("Macro [{}]: tune timeout", label);
                                         break;
                                     }
-                                    let ts = t.status();
-                                    if ts.state != tuner::TUNER_TUNING {
-                                        // Done (ok, timeout, aborted, or idle)
+                                    if !key.busy() {
+                                        // Done (ok, timeout, aborted, or no PTT came)
                                         break;
                                     }
                                     std::thread::sleep(std::time::Duration::from_millis(100));
                                 }
                             } else {
-                                warn!("Macro [{}]: tune action but no tuner configured", label);
+                                warn!("Macro [{}]: tune action but the server is not up yet", label);
                             }
                         }
                     }

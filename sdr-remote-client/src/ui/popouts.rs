@@ -29,6 +29,8 @@ pub(super) enum PopoutKind {
     /// geometry, focus and persistence come for free. The arranger has no row
     /// for it.
     Chat,
+    /// The drawing of the panels (`surface_screen::window`); no row in the arranger either.
+    Panels,
 }
 
 /// The chat window's ViewportId source: also what tells whether it is looked
@@ -50,6 +52,7 @@ impl SdrRemoteApp {
             PopoutKind::Yaesu2 => (self.yaesu2_popout_pos, self.yaesu2_popout_size, self.yaesu2_popout_init_applied),
             PopoutKind::Joined => (self.popout_joined_pos, self.popout_joined_size, self.popout_joined_init_applied),
             PopoutKind::Chat => (self.chat_popout_pos, self.chat_popout_size, self.chat_popout_init_applied),
+            PopoutKind::Panels => (self.surface_window_pos, self.surface_window_size, self.surface_window_init_applied),
         }
     }
 
@@ -63,6 +66,7 @@ impl SdrRemoteApp {
             PopoutKind::Yaesu2 => { self.yaesu2_popout_pos = pos; self.yaesu2_popout_size = size; }
             PopoutKind::Joined => { self.popout_joined_pos = pos; self.popout_joined_size = size; }
             PopoutKind::Chat => { self.chat_popout_pos = pos; self.chat_popout_size = size; }
+            PopoutKind::Panels => { self.surface_window_pos = pos; self.surface_window_size = size; }
         }
     }
 
@@ -76,6 +80,7 @@ impl SdrRemoteApp {
             PopoutKind::Yaesu2 => self.yaesu2_popout_init_applied = v,
             PopoutKind::Joined => self.popout_joined_init_applied = v,
             PopoutKind::Chat => self.chat_popout_init_applied = v,
+            PopoutKind::Panels => self.surface_window_init_applied = v,
         }
     }
 
@@ -93,6 +98,7 @@ impl SdrRemoteApp {
             PopoutKind::Yaesu2 => ("yaesu2_popout", self.yaesu_window_title(1), [465.0, 335.0]),
             PopoutKind::Joined => ("spectrum_popout", "ThetisLink: RX1 + RX2".to_string(), [900.0, 900.0]),
             PopoutKind::Chat => (CHAT_VIEWPORT, "ThetisLink: Chat".to_string(), [520.0, 620.0]),
+            PopoutKind::Panels => ("panels_popout", "ThetisLink: Panels".to_string(), [1100.0, 640.0]),
         }
     }
 
@@ -125,13 +131,22 @@ impl SdrRemoteApp {
             &mut init,
         );
         self.set_popout_init(kind, init);
+        let id = ViewportId::from_hash_of(id_str);
         ctx.show_viewport_immediate(
-            ViewportId::from_hash_of(id_str),
+            id,
             vb,
             |ctx, _class| {
                 if ctx.input(|i| i.viewport().close_requested()) {
                     on_close(self);
                     return;
+                }
+                self.popouts_drawn.push(id);
+                // A move of the arranger for this window, told to it now that it is drawn.
+                let z = ctx.zoom_factor().max(0.01);
+                for (_, pos, size, _) in self.popout_moves.extract_if(.., |m| m.0 == id) {
+                    log::info!("Window {id_str} moved to {:.0},{:.0} {:.0}x{:.0}", pos.x, pos.y, size.x, size.y);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(pos.x / z, pos.y / z)));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(size.x / z, size.y / z)));
                 }
                 if first_open {
                     // Raise the window on a fresh open / reopen / snap so every
@@ -175,7 +190,7 @@ impl SdrRemoteApp {
     /// Close side-effects for a VRX popout: turn its spectrum subscription off
     /// (model B derives the window from that), clear the buffer + texture. VRX
     /// audio (`vrx*_enabled`) stays untouched.
-    fn close_vrx_popout(&mut self, ch: VrxChannel) {
+    pub(super) fn close_vrx_popout(&mut self, ch: VrxChannel) {
         if matches!(ch, VrxChannel::Vrx1) {
             self.vrx_popout_init_applied = false;
             self.vrx1_waterfall_texture = super::spectrum::WaterfallImage::default();
@@ -220,12 +235,9 @@ impl SdrRemoteApp {
 
     /// Close side-effects for the RX2 spectrum popout: turns the RX2 spectrum
     /// fully off (window closed = stop the spectrum). model B derives the window.
-    fn close_rx2_popout(&mut self) {
+    pub(super) fn close_rx2_popout(&mut self) {
         self.rx2_popout_init_applied = false;
-        if self.rx2_spectrum_enabled {
-            self.rx2_spectrum_enabled = false;
-            let _ = self.cmd_tx.send(Command::EnableRx2Spectrum(false));
-        }
+        self.rx2_spectrum_enabled = false;
         self.save_full_config();
     }
 
@@ -274,13 +286,10 @@ impl SdrRemoteApp {
     /// Close side-effects for the RX1 spectrum popout: turns the RX1 spectrum
     /// fully off (by design - closing the window is "stop the spectrum", not
     /// "go inline"; the inline/popout choice is the separate popout toggle).
-    fn close_rx1_popout(&mut self) {
+    pub(super) fn close_rx1_popout(&mut self) {
         self.spectrum_popout = false;
         self.spectrum_popout_init_applied = false;
-        if self.spectrum_enabled {
-            self.spectrum_enabled = false;
-            let _ = self.cmd_tx.send(Command::EnableSpectrum(false));
-        }
+        self.spectrum_enabled = false;
         self.save_full_config();
     }
 
@@ -341,17 +350,11 @@ impl SdrRemoteApp {
     /// Close side-effects for the joined RX1+RX2 popout: window closed = both
     /// spectra fully off (by design: consistent with RX2/VRX, no inline
     /// fallback). `rx2_popout` derives from `rx2_spectrum_enabled` (model B).
-    fn close_joined_popout(&mut self) {
+    pub(super) fn close_joined_popout(&mut self) {
         self.spectrum_popout = false;
         self.popout_joined_init_applied = false;
-        if self.spectrum_enabled {
-            self.spectrum_enabled = false;
-            let _ = self.cmd_tx.send(Command::EnableSpectrum(false));
-        }
-        if self.rx2_spectrum_enabled {
-            self.rx2_spectrum_enabled = false;
-            let _ = self.cmd_tx.send(Command::EnableRx2Spectrum(false));
-        }
+        self.spectrum_enabled = false;
+        self.rx2_spectrum_enabled = false;
         self.save_full_config();
     }
 
@@ -527,19 +530,21 @@ impl SdrRemoteApp {
     }
 
     /// Close side-effects for the Yaesu-1 popout: clear the open flag + init so a
-    /// reopen re-applies geometry, then persist.
-    fn close_yaesu1_popout(&mut self) {
+    /// reopen re-applies geometry, let go of a PTT pressed in it, then persist.
+    pub(super) fn close_yaesu1_popout(&mut self) {
         self.yaesu_popout = false;
         self.yaesu_popout_init_applied = false;
+        self.yaesu_latches[0] = self.yaesu_latches[0].window_gone();
         self.save_full_config();
     }
 
     /// Close side-effects for the Yaesu-2 popout. Uses `save_ptt_config` (the
     /// slot-1 window's closed state lives in the PTT config), matching the
     /// original inline handler.
-    fn close_yaesu2_popout(&mut self) {
+    pub(super) fn close_yaesu2_popout(&mut self) {
         self.yaesu2_popout = false;
         self.yaesu2_popout_init_applied = false;
+        self.yaesu_latches[1] = self.yaesu_latches[1].window_gone();
         self.save_ptt_config(); // persist window closed state
     }
 
@@ -566,6 +571,8 @@ impl SdrRemoteApp {
             );
         let face = ptt_face(PttFaceInputs {
             usb_lost: self.usb_lost_showing(slot),
+            // Its carrier tunes a StockCorner (`tune_ptt`: 1 and 2 are the radios).
+            tune: self.tune_ptt == Some(slot as u8 + 1),
             cw_sign,
             loading: sdr_remote_core::protocol::yaesu_loading_blocks_tx(self.yaesu_loading[slot]),
             own_tx: self.yaesu_ptt_last_sent[slot],
@@ -598,6 +605,11 @@ impl SdrRemoteApp {
                 (Color32::RED, "CW".to_string(), true)
             }
             PttFace::Loading => (Color32::from_rgb(90, 90, 90), rust_i18n::t!("yaesu_loading_button").to_string(), true),
+            // Blue as the Tune key while it tunes, and not locked: the press that holds it lets go.
+            PttFace::Tune => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                (Color32::from_rgb(60, 120, 220), rust_i18n::t!("main_tune").to_string(), false)
+            }
             PttFace::Refused => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(200));
                 (Color32::from_rgb(200, 120, 0), rust_i18n::t!("main_ptt_blocked").to_string(), false)
@@ -728,20 +740,26 @@ impl SdrRemoteApp {
                 super::helpers::rule(ui);
 
                 // Same audio switch as on the main screen: the control window can
-                // stay open with the radio muted.
-                if Self::render_window_audio_toggle(
-                    ui, self.yaesu_enabled, self.connected,
-                    &rust_i18n::t!("main_hover_yaesu_audio", label = self.yaesu_slot_label(0)).to_string(),
-                ) {
-                    self.toggle_yaesu_audio(0);
-                }
+                // stay open with the radio muted. Under it the StockCorner on port B's
+                // antenna when this radio hangs on B, beside the PTT it waits for.
+                ui.vertical(|ui| {
+                    if Self::render_window_audio_toggle(
+                        ui, self.yaesu_enabled, self.connected,
+                        &rust_i18n::t!("main_hover_yaesu_audio", label = self.yaesu_slot_label(0)).to_string(),
+                    ) {
+                        self.toggle_yaesu_audio(0);
+                    }
+                    if self.tune_key_at().yaesu(0) {
+                        self.stockcorner_tune_key(ui, true);
+                    }
+                });
 
                 super::helpers::rule(ui);
 
                 ui.label(rust_i18n::t!("main_volume_label").to_string());
                 let slider = egui::Slider::new(&mut self.yaesu_volume, 0.001..=1.0)
                     .logarithmic(true)
-                    .custom_formatter(|v, _| format!("{:.0}%", v * 100.0));
+                    .custom_formatter(|v, _| super::radio_state::volume_text(v));
                 let resp = ui.add_sized([140.0, 16.0], slider);
                 let scrolled = helpers::slider_wheel(ui, &resp, &mut self.yaesu_volume, 0.001..=1.0, 0.02);
                 if resp.changed() || scrolled {
@@ -831,18 +849,23 @@ impl SdrRemoteApp {
                     self.resampled_sources(1),
                 );
                 super::helpers::rule(ui);
-                // Same audio switch as on the main screen (see slot 0).
-                if Self::render_window_audio_toggle(
-                    ui, self.yaesu2_enabled, self.connected,
-                    &rust_i18n::t!("main_hover_yaesu_audio", label = self.yaesu_slot_label(1)).to_string(),
-                ) {
-                    self.toggle_yaesu_audio(1);
-                }
+                // Same audio switch as on the main screen, and under it B's StockCorner (see slot 0).
+                ui.vertical(|ui| {
+                    if Self::render_window_audio_toggle(
+                        ui, self.yaesu2_enabled, self.connected,
+                        &rust_i18n::t!("main_hover_yaesu_audio", label = self.yaesu_slot_label(1)).to_string(),
+                    ) {
+                        self.toggle_yaesu_audio(1);
+                    }
+                    if self.tune_key_at().yaesu(1) {
+                        self.stockcorner_tune_key(ui, true);
+                    }
+                });
                 super::helpers::rule(ui);
                 ui.label(rust_i18n::t!("main_volume_label").to_string());
                 let slider = egui::Slider::new(&mut self.yaesu2_volume, 0.001..=1.0)
                     .logarithmic(true)
-                    .custom_formatter(|v, _| format!("{:.0}%", v * 100.0));
+                    .custom_formatter(|v, _| super::radio_state::volume_text(v));
                 let resp = ui.add_sized([140.0, 16.0], slider);
                 let scrolled = helpers::slider_wheel(ui, &resp, &mut self.yaesu2_volume, 0.001..=1.0, 0.02);
                 if resp.changed() || scrolled {

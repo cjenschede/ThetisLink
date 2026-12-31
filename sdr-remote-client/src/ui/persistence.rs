@@ -84,6 +84,7 @@ impl SdrRemoteApp {
         }
     }
     pub(super) fn save_full_config(&self) {
+        note_config_saved();
         save_config(
             &self.server_input,
             &self.password_input,
@@ -199,96 +200,29 @@ impl SdrRemoteApp {
         );
     }
 
-    /// Save current RX1 settings for the current band
-    pub(super) fn save_current_band(&mut self, vfo: Vfo) {
-        let (freq, mode, flo, fhi, nr) = match vfo {
-            Vfo::A => (self.frequency_hz, self.mode, self.filter_low_hz, self.filter_high_hz, self.nr_level),
-            Vfo::B => (self.rx2_frequency_hz, self.rx2_mode, self.rx2_filter_low_hz, self.rx2_filter_high_hz, self.rx2_nr_level),
-        };
-        if freq == 0 { return; }
-        let bl = band_label(freq);
-        if bl.is_empty() { return; }
-        // Only edges that fit the mode are kept (build 243); 0..0 restores none.
-        let (flo, fhi) = if (flo, fhi) == (0, 0) || sdr_remote_logic::filter_width::edges_fit_mode(mode, flo, fhi) {
-            (flo, fhi)
-        } else {
-            log::info!("Band memory {}: filter {} .. {} Hz does not fit mode {}: not kept", bl, flo, fhi, mode);
-            (0, 0)
-        };
-        self.band_mem.insert(bl.to_string(), BandMemory {
-            frequency_hz: freq, mode, filter_low_hz: flo, filter_high_hz: fhi, nr_level: nr,
-        });
-    }
-
-    /// Restore band memory for target band, sending all CAT commands
-    pub(super) fn restore_band(&mut self, vfo: Vfo, label: &str, default_freq: u64) {
-        if let Some(mem) = self.band_mem.get(label).cloned() {
-            let (cur_mode, cur_nr) = match vfo {
-                Vfo::A => (self.mode, self.nr_level),
-                Vfo::B => (self.rx2_mode, self.rx2_nr_level),
-            };
-            // Set mode first (filter range depends on mode). Skip a VFO-A (TX)
-            // mode change during own TX: the server drops it (Thetis-bug
-            // workaround) and Thetis won't echo, so an optimistic update would
-            // leave the indication stuck out of sync. RX2 is RX-only.
-            let block_mode = matches!(vfo, Vfo::A) && self.thetis_mode_locked();
-            if mem.mode != cur_mode && !block_mode {
-                let _ = self.cmd_tx.send(match vfo {
-                    Vfo::A => Command::SetMode(mem.mode),
-                    Vfo::B => Command::SetModeRx2(mem.mode),
-                });
-                match vfo { Vfo::A => self.mode = mem.mode, Vfo::B => self.rx2_mode = mem.mode }
-            }
-            let _ = self.cmd_tx.send(match vfo {
-                Vfo::A => Command::SetFrequency(mem.frequency_hz),
-                Vfo::B => Command::SetFrequencyRx2(mem.frequency_hz),
-            });
-            match vfo {
-                Vfo::A => { self.set_pending_freq_a(mem.frequency_hz); }
-                Vfo::B => { self.set_pending_freq_b(mem.frequency_hz); }
-            }
-            // Restore filter - only edges that fit the mode (build 243): Thetis
-            // takes what it is sent, and an LSB with a USB filter came back on
-            // every return to the band. Otherwise Thetis keeps its own filter for
-            // the mode.
-            // The mode Thetis keeps: the remembered one, unless its change was
-            // skipped above while transmitting.
-            let kept_mode = if mem.mode != cur_mode && block_mode { cur_mode } else { mem.mode };
-            let fits = sdr_remote_logic::filter_width::edges_fit_mode(kept_mode, mem.filter_low_hz, mem.filter_high_hz);
-            if (mem.filter_low_hz != 0 || mem.filter_high_hz != 0) && !fits {
-                log::info!("Band memory {}: filter {} .. {} Hz does not fit mode {}: not restored",
-                    label, mem.filter_low_hz, mem.filter_high_hz, kept_mode);
-            }
-            if fits {
-                let (flo_id, fhi_id) = match vfo {
-                    Vfo::A => (ControlId::FilterLow, ControlId::FilterHigh),
-                    Vfo::B => (ControlId::Rx2FilterLow, ControlId::Rx2FilterHigh),
-                };
-                let _ = self.cmd_tx.send(Command::SetControl(flo_id, mem.filter_low_hz as i16 as u16));
-                let _ = self.cmd_tx.send(Command::SetControl(fhi_id, mem.filter_high_hz as i16 as u16));
-                match vfo {
-                    Vfo::A => { self.filter_low_hz = mem.filter_low_hz; self.filter_high_hz = mem.filter_high_hz; self.filter_changed_at = Some(Instant::now()); }
-                    // RX2 gets the same hold as RX1: without it the next server
-                    // state overwrites the restored filter before Thetis has
-                    // echoed it back.
-                    Vfo::B => { self.rx2_filter_low_hz = mem.filter_low_hz; self.rx2_filter_high_hz = mem.filter_high_hz; self.rx2_filter_changed_at = Some(Instant::now()); }
-                }
-            }
-            // Restore NR
-            if mem.nr_level != cur_nr {
-                let nr_id = match vfo { Vfo::A => ControlId::NoiseReduction, Vfo::B => ControlId::Rx2NoiseReduction };
-                let _ = self.cmd_tx.send(Command::SetControl(nr_id, mem.nr_level as u16));
-                match vfo { Vfo::A => self.nr_level = mem.nr_level, Vfo::B => self.rx2_nr_level = mem.nr_level }
-            }
-        } else {
-            let _ = self.cmd_tx.send(match vfo {
-                Vfo::A => Command::SetFrequency(default_freq),
-                Vfo::B => Command::SetFrequencyRx2(default_freq),
-            });
-            match vfo {
-                Vfo::A => { self.set_pending_freq_a(default_freq); }
-                Vfo::B => { self.set_pending_freq_b(default_freq); }
-            }
+    /// A memory button pressed: its frequency on RX1, and its mode - not while transmitting, as
+    /// the server drops a mode change then (the mode buttons and a band taken back know it too).
+    pub(super) fn recall_memory(&mut self, i: usize) {
+        let Some(hz) = self.memories.get(i).and_then(|m| m.frequency_hz) else { return };
+        let _ = self.cmd_tx.send(Command::SetFrequency(hz));
+        self.set_pending_freq_a(hz);
+        if let Some(mode) = self.memories[i].mode.filter(|_| !self.thetis_mode_locked()) {
+            sdr_remote_logic::radio_function::RadioHost::select_sdr_mode(self, false, mode);
         }
     }
+}
+
+/// A save of the settings file, counted for the tests (`CONFIG_SAVES`).
+#[cfg(not(test))]
+fn note_config_saved() {}
+
+#[cfg(test)]
+fn note_config_saved() {
+    CONFIG_SAVES.with(|n| n.set(n.get() + 1));
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often this test's thread saved the settings file (`save_full_config`).
+    pub(crate) static CONFIG_SAVES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }

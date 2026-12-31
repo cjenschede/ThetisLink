@@ -175,6 +175,37 @@ mod tests {
         (0..hz as usize).map(|i| (0.5 * (2.0 * std::f64::consts::PI * f * i as f64 / hz as f64).sin()) as f32).collect()
     }
 
+    /// The first silent frame after a second of a loud tone, from a resampler
+    /// that took the tone and from a fresh one: its peak.
+    fn first_silent_frame_after_a_tone(from: u32, to: u32, fresh: bool) -> f32 {
+        let chunk = (from / 50) as usize;
+        let mut r = resampler(from, to, chunk, UpFilter::Long).unwrap();
+        let tone: Vec<f32> = tone(1000.0, from).iter().map(|v| v * 1.6).collect();
+        for c in tone.chunks_exact(chunk) {
+            r.process(c.to_vec()).unwrap();
+        }
+        if fresh {
+            r = resampler(from, to, chunk, UpFilter::Long).unwrap();
+        }
+        let out = r.process(vec![0.0; chunk]).unwrap();
+        out.iter().fold(0.0f32, |m, v| m.max(v.abs()))
+    }
+
+    /// A transmit resampler holds the end of the last frame it took, and gives
+    /// it out in the next one: an over that starts after a whistle let go
+    /// mid-tone began with a few ms of it at full scale. A fresh resampler does
+    /// not; each over gets one, on the microphone's side (48 to 16 kHz) and on
+    /// the radio's (16 to 48 kHz).
+    #[test]
+    fn a_fresh_resampler_does_not_carry_the_last_over_into_the_next() {
+        for (from, to) in [(48_000, 16_000), (16_000, 48_000)] {
+            let ran_on = first_silent_frame_after_a_tone(from, to, false);
+            let fresh = first_silent_frame_after_a_tone(from, to, true);
+            assert!(ran_on > 0.5, "{from} to {to}: the tone comes out again ({ran_on})");
+            assert!(fresh < 0.001, "{from} to {to}: a fresh one is silent ({fresh})");
+        }
+    }
+
     /// Frame by frame, 20 ms at a time, as every caller feeds it.
     fn through(x: &[f32], from: u32, to: u32, up: UpFilter) -> Vec<f32> {
         let chunk = (from / 50) as usize;

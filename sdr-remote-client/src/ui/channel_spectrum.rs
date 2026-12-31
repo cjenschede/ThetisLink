@@ -80,6 +80,8 @@ pub(crate) struct ChannelSpectrum {
     center_hz: u32,
     span_hz: u32,
     sequence: u16,
+    /// When the last spectrum was taken; `None` before the first of this session.
+    received_at: Option<Instant>,
     waterfall: WaterfallRingBuffer,
     // Full-band backdrop: the DDC row this channel lives in. NOT this channel's
     // own data - it is display background only, and is deliberately kept out of
@@ -111,6 +113,10 @@ pub(crate) struct ChannelSpectrum {
 /// handing each creep on made the waterfall draw itself whole every frame.
 pub(crate) const AUTO_REF_STEP_DB: f32 = 1.0;
 
+/// The S meter of a channel with nothing to read (off, or a new session): its reading and its
+/// needle, below any signal.
+const SMETER_FLOOR_DBM: f32 = -127.0;
+
 impl ChannelSpectrum {
     pub(crate) fn new(channel: ChannelId) -> Self {
         Self {
@@ -119,12 +125,13 @@ impl ChannelSpectrum {
             center_hz: 0,
             span_hz: 0,
             sequence: 0,
+            received_at: None,
             waterfall: WaterfallRingBuffer::new(200),
             backdrop_bins: Vec::new(),
             backdrop_center_hz: 0,
             backdrop_span_hz: 0,
-            smeter_dbm: -127.0,
-            smeter_peak: -127.0,
+            smeter_dbm: SMETER_FLOOR_DBM,
+            smeter_peak: SMETER_FLOOR_DBM,
             smeter_peak_time: Instant::now(),
             smeter_initialized: false,
             smeter_state: SmeterState::NoData,
@@ -149,6 +156,7 @@ impl ChannelSpectrum {
         self.center_hz = snap.center_hz;
         self.span_hz = snap.span_hz;
         self.sequence = snap.sequence;
+        self.received_at = Some(Instant::now());
         // Two layers when a backdrop is available: the wide DDC row underneath,
         // this channel's extracted view on top. That is what keeps the waterfall
         // history filled after tuning or zooming - old rows then still carry data
@@ -195,6 +203,25 @@ impl ChannelSpectrum {
     /// to NoData.
     pub(crate) fn clear(&mut self) {
         self.bins.clear();
+    }
+
+    /// Whether a spectrum with this sequence is new: another than the last, or the first of a
+    /// session, which may carry the number the last session's last one had.
+    pub(crate) fn takes(&self, sequence: u16) -> bool {
+        sequence != self.sequence || self.received_at.is_none()
+    }
+
+    /// How long ago the last spectrum came; `None` before the first of this session.
+    pub(crate) fn age(&self) -> Option<std::time::Duration> {
+        self.received_at.map(|t| t.elapsed())
+    }
+
+    /// A new session: what came in the last one is not this one's, so the next is taken whatever
+    /// its number, and until then a panel shows none; and the S meter's needle starts over at its
+    /// first value, as a channel that was just switched on has it.
+    pub(crate) fn new_session(&mut self) {
+        self.received_at = None;
+        (self.smeter_peak, self.smeter_peak_time) = (SMETER_FLOOR_DBM, Instant::now());
     }
 
     pub(crate) fn sequence(&self) -> u16 {
@@ -250,8 +277,8 @@ impl ChannelSpectrum {
         cal_offset_db: f32,
     ) {
         if !enabled {
-            self.smeter_dbm = -127.0;
-            self.smeter_peak = -127.0;
+            self.smeter_dbm = SMETER_FLOOR_DBM;
+            self.smeter_peak = SMETER_FLOOR_DBM;
             self.smeter_initialized = false;
             self.smeter_state = SmeterState::NoData;
             return;
@@ -287,13 +314,8 @@ impl ChannelSpectrum {
         self.smeter_initialized = true;
         self.smeter_state = SmeterState::Active;
 
-        if self.smeter_dbm >= self.smeter_peak {
-            self.smeter_peak = self.smeter_dbm;
-            self.smeter_peak_time = Instant::now();
-        } else if self.smeter_peak_time.elapsed().as_secs_f32() > 2.0 {
-            self.smeter_peak = self.smeter_dbm;
-            self.smeter_peak_time = Instant::now();
-        }
+        // A VRX channel knows no transmission: its reading is its own bins.
+        sdr_remote_logic::state::smeter_peak_hold(&mut self.smeter_peak, &mut self.smeter_peak_time, self.smeter_dbm, false);
     }
 
     fn compute_smeter(
@@ -634,6 +656,47 @@ mod boundary_guard {
             with_backdrop.bins(), without.bins(),
             "a backdrop must never end up in the channel's own bins"
         );
+    }
+
+    /// A VRX channel's peak needle holds as every meter's does (`smeter_peak_hold`): it takes a
+    /// stronger reading, holds over a weaker one, and lets go after `SMETER_PEAK_HOLD_S`. Twice
+    /// on the same channel.
+    #[test]
+    fn a_vrx_peak_holds_as_the_desktop_s_meters_hold_theirs() {
+        use std::time::{Duration, Instant};
+        let center = 14_200_000u32;
+        let span = 12_000u32;
+        let mut cs = seeded(ChannelId::Vrx1, center, span);
+        let feed = |cs: &mut ChannelSpectrum, level: u16, sequence: u16| {
+            cs.ingest(SpectrumSnapshot { channel: ChannelId::Vrx1, bins: vec![level; 512], center_hz: center, span_hz: span, sequence });
+            cs.update_smeter(true, center as u64, -3_000, 3_000, 0.0);
+        };
+        let mut sequence = 2;
+        for pass in 0..2 {
+            for _ in 0..40 {
+                feed(&mut cs, 50_000, sequence);
+                sequence += 1;
+            }
+            let strong = cs.smeter_dbm();
+            assert_eq!(cs.smeter_peak(), strong, "pass {pass}: the peak takes a stronger reading");
+            feed(&mut cs, 10_000, sequence);
+            sequence += 1;
+            assert!(cs.smeter_dbm() < strong, "pass {pass}: the reading falls");
+            assert_eq!(cs.smeter_peak(), strong, "pass {pass}: the peak holds");
+            cs.smeter_peak_time = Instant::now() - Duration::from_secs_f32(sdr_remote_logic::state::SMETER_PEAK_HOLD_S + 0.1);
+            feed(&mut cs, 10_000, sequence);
+            sequence += 1;
+            assert_eq!(cs.smeter_peak(), cs.smeter_dbm(), "pass {pass}: let go after the hold");
+            // A new session starts it over, below any reading and on a moment of its own.
+            cs.smeter_peak_time = Instant::now() - Duration::from_secs(60);
+            cs.new_session();
+            assert_eq!(cs.smeter_peak(), super::SMETER_FLOOR_DBM, "pass {pass}: started over");
+            assert!(cs.smeter_peak_time.elapsed() < Duration::from_secs(1), "pass {pass}: its moment is the new session's");
+            feed(&mut cs, 10_000, sequence);
+            sequence += 1;
+            assert_eq!(cs.smeter_peak(), cs.smeter_dbm(), "pass {pass}: and the next reading is the peak");
+        }
+        assert_eq!(include_str!("channel_spectrum.rs").matches(&format!("{}127.0", "-")).count(), 1, "the floor written once");
     }
 
     #[test]

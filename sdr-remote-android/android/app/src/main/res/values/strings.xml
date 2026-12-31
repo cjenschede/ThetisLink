@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 <!-- Base (default) strings = English. Locale overrides live in values-<lang>/strings.xml
      (nl, de, fr). Ham abbreviations (SWR, PTT, VFO, AGC, NB, DNR, mode names, ...) are
      kept identical across languages and are NOT resource-ified. -->
@@ -73,6 +74,8 @@
     <string name="settings_mic_bt">BT headset</string>
     <string name="settings_none">(none)</string>
     <string name="settings_mic_tx_hint">Auto-switches TX profile when mic changes</string>
+    <string name="tx_profile_missing">TX profile \'%1$s\' for this microphone is not in this radio software; choose one in Settings. The TX profile stays as it is.</string>
+    <string name="settings_mic_profile_other_software">(none here; %1$s)</string>
     <string name="settings_mic_gate_delay">Mic gate delay (experimental):</string>
     <string name="settings_gate_radio_software_mic">%1$s phone mic</string>
     <string name="settings_gate_yaesu_mic">Yaesu phone mic</string>
@@ -149,6 +152,7 @@
 
     <!-- PttButton -->
     <string name="ptt_tx_in_use">TX in use</string>
+    <string name="ptt_tune">Tune</string>
 
     <!-- RadioControls -->
     <string name="radio_power_shutdown">SHUTDOWN!</string>
@@ -377,4 +381,18 @@
          nothing on this screen refuses to work over it. -->
     <string name="stats_build_mismatch">The server runs %1$s and this app is %2$s: they should be the same build.</string>
     <string name="stats_build_too_old">a build too old to say which</string>
+    <string name="panels_title">Control panels (USB):</string>
+    <string name="panels_import">Import panel file</string>
+    <string name="panels_hint">The desktop\'s thetislink-surfaces.conf. Layouts are set up on the desktop.</string>
+    <string name="panels_knob_step">Tuning step of a knob click:</string>
+    <string name="panels_file_none">No panel file yet</string>
+    <string name="panels_file_read">Panel file read</string>
+    <string name="panels_file_unread">Panel file read; %1$d lines not: %2$s</string>
+    <string name="panels_file_failed">The file could not be read</string>
+    <string name="panels_icons_import">Import icon folder</string>
+    <string name="panels_icons_read">%1$d pictures for the keys</string>
+    <string name="panels_icons_skipped">%1$d pictures for the keys; %2$d other files left out</string>
+    <string name="panels_icons_none">No pictures for the keys yet</string>
+    <string name="panels_icons_failed">The folder could not be read</string>
+    <string name="panels_icons_hint">A folder of &lt;function&gt;.png files, as next to the desktop client (icons).</string>
 </resources>

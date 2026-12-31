@@ -86,6 +86,19 @@ pub(super) fn parse_responses(
                 }
             }
             "RM" => {
+                // RM5 = PO meter, both radios: 991A `RM5vvv;`, FTX-1 `RM5vvv000;` (the
+                // three digits after the 5 are the reading, 000-255).
+                if payload.starts_with('5') {
+                    if let Some(raw) = payload.get(1..4).and_then(|v| v.parse::<u16>().ok()) {
+                        // An answer that comes in after the release is not a reading of a
+                        // transmission any more.
+                        let mut st = status.lock().unwrap();
+                        if st.ptt_commanded {
+                            st.po = raw.min(255) as u8;
+                            st.po_peak = Some(st.po_peak.unwrap_or(0).max(st.po));
+                        }
+                    }
+                }
                 // 991A RM6 = raw SWR meter (000-255). DIAGNOSTIC ONLY now; the alarm
                 // comes from the official RI0 Hi-SWR flag (see the "RI" arm). We keep
                 // the raw value so the RI0 log can show what RM6 read at the same moment
@@ -476,5 +489,72 @@ pub(super) fn parse_responses(
     // Prevent buffer from growing unbounded if no semicolons arrive
     if buf.len() > 1024 {
         buf.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The switches and levels read back here are exactly those the clients take a sent control
+    /// as (`YaesuCtrlKind`): a client shows a value at once only where the radio's answer lands.
+    #[test]
+    fn what_is_read_back_is_what_a_client_shows_at_once() {
+        use sdr_remote_core::protocol::YaesuCtrlKind;
+        let src = sdr_remote_core::source_text::production_code(include_str!("parse.rs"));
+        let numbers = |head: &str, tail: &str| -> std::collections::BTreeSet<u8> {
+            src.match_indices(head)
+                .filter_map(|(at, _)| {
+                    let rest = &src[at + head.len()..];
+                    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+                    rest[digits.len()..].starts_with(tail).then(|| digits.parse().ok()).flatten()
+                })
+                .collect()
+        };
+        let read_switches = numbers("1u32 << ", ";");
+        let read_levels = numbers("feature_levels[", "]");
+        let kind = |k: fn(u8) -> bool| (0..32u8).filter(|c| k(*c)).collect::<std::collections::BTreeSet<u8>>();
+        assert!(!read_switches.is_empty() && !read_levels.is_empty());
+        assert_eq!(read_switches, kind(|c| YaesuCtrlKind::of(c) == YaesuCtrlKind::Switch(c)));
+        assert_eq!(read_levels, kind(|c| YaesuCtrlKind::of(c) == YaesuCtrlKind::Level(c)));
+    }
+
+    fn feed(model: RadioModel, keyed: bool, text: &str) -> YaesuState {
+        let status = Arc::new(Mutex::new(YaesuState::default()));
+        status.lock().unwrap().ptt_commanded = keyed;
+        let mut buf = text.to_string();
+        parse_responses(&mut buf, &status, "[t]", model, &mut HashSet::new(), &mut false);
+        let s = status.lock().unwrap().clone();
+        s
+    }
+
+    /// The PO meter in the form of each radio (991A `RM5vvv;`, FTX-1 `RM5vvv000;`), its peak, and
+    /// nothing while ThetisLink does not key the radio; `RM6` is not PO.
+    #[test]
+    fn the_po_meter_is_read_in_both_forms_while_keyed() {
+        for (model, text) in [(RadioModel::Ft991a, "RM5173;"), (RadioModel::Ftx1, "RM5173000;")] {
+            let s = feed(model, true, text);
+            assert_eq!((s.po, s.po_peak), (173, Some(173)), "{model:?}");
+            let s = feed(model, false, text);
+            assert_eq!((s.po, s.po_peak), (0, None), "not keyed, {model:?}");
+        }
+        let s = feed(RadioModel::Ft991a, true, "RM5200;RM5050;");
+        assert_eq!((s.po, s.po_peak), (50, Some(200)), "the peak stays");
+        let s = feed(RadioModel::Ft991a, true, "RM5000;");
+        assert_eq!(s.po_peak, Some(0), "an answer of 000 is an answer");
+        let s = feed(RadioModel::Ft991a, true, "RM6173;");
+        assert_eq!((s.po, s.po_peak), (0, None), "RM6 is the SWR meter");
+    }
+
+    /// At the end of a transmission the highest reading is given once for the log line, also when
+    /// the radio only answered 000; while keyed, nothing.
+    #[test]
+    fn the_po_peak_is_logged_once_per_transmission() {
+        let mut s = feed(RadioModel::Ft991a, true, "RM5000;");
+        assert_eq!(super::super::po_transmission_ended(&mut s), None, "still keyed");
+        s.ptt_commanded = false;
+        assert_eq!(super::super::po_transmission_ended(&mut s), Some(0));
+        assert_eq!(super::super::po_transmission_ended(&mut s), None, "once");
+        assert_eq!(s.po, 0);
     }
 }
